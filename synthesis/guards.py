@@ -842,9 +842,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         return None
     waits = sends.unplaced(tool, tool_input, session) if shares and can_approve else ""
     if waits:
-        return ("The principal has approved this post, and its file is not in that slot yet: run `"
-                f"{paths.home() / 'bin/synthesis'} sends upload {waits}` alone on its line, outside the harness's sandbox, then make this "
-                "identical call again. Neither needs a new code.")
+        return waits
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = _upload_description(tool_input, files) if upload else ""
     said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else

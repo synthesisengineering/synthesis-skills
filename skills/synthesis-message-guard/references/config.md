@@ -668,17 +668,19 @@ each wait for a code, though the principal has read the words, the place and the
 
 The input names the conversation (`channel_id`) and may hold `initial_comment`, `title` and `thread_ts`. It holds no
 `file_id`, since the slot is asked for after the approval, so none expires while the principal reads. The command reads the
-file as it is then: its real path, size and SHA-256 are in the digest and in the listing. Once the code has opened the
-batch, in the same chat:
+file as it is then: its real path, size and SHA-256 are in the digest and in the listing. An empty file is refused, since
+Slack gives no slot for one. Once the code has opened the batch, in the same chat:
 
-1. Call that connector's `slack_get_file_upload_url` with the file's name as `filename`, its size in bytes as
-   `content_length`, and nothing else. It needs no code.
+1. Call that connector's `slack_get_file_upload_url`, in the chat itself and not in a sub-agent, with the file's name as
+   `filename`, its size in bytes as `content_length`, and nothing else. It needs no code. Each entry takes a slot of its
+   own: one that was used for another entry is refused.
 2. Run `<synthesis home>/bin/synthesis sends upload <digest prefix>:<the entry's number>:<the file ID>`, by its full path,
    alone on the line and outside the harness's sandbox, since no shell inside one can use an approval or, in Codex, reach
    the network. It waits for no second code there. The guard lets it go only for an unsent entry of a batch open in this
    chat, while the file still has the approved bytes, and with a file ID this chat's own record shows that connector giving
    for that name and size. The program posts those bytes to the slot's address on files.slack.com, follows no redirect and
-   never prints the address.
+   never prints the address. Give a large file on a slow connection more time than the harness's own limit for a command
+   (two minutes in Claude Code unless the call names another): an upload that was stopped shared nothing and is run again.
 3. Make the call it prints, exactly. It goes once, on the same code. Then read the conversation and the file back.
 
 Nothing is shared before the third step. When a slot has expired (Slack answers 401 after about an hour) or an upload

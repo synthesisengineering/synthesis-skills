@@ -11,6 +11,7 @@ import hashlib
 import http.server
 import json
 import re
+import socket
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -185,11 +186,12 @@ def test_a_failed_slot_is_replaced_on_the_same_code(chat, slack, capsys):
     done, said = ran(capsys, line(data))
     assert done == 2 and "401" in said and "the same code covers it" in said
     waits = chat.judge(chat.share, {**POST, "file_id": "F0EXAMPLE1"})
-    assert "Neither needs a new code" in waits and line(data) in waits and not asks(waits)
+    assert "No step needs a new code" in waits and line(data) in waits and not asks(waits)
     slack["status"] = 200
     chat.slot("F0EXAMPLE2", slack["address"])
     assert chat.run(line(data, "F0EXAMPLE2")) is None and ran(capsys, line(data, "F0EXAMPLE2"))[0] == 0
-    assert not asks(chat.judge(chat.share, {**POST, "file_id": "F0EXAMPLE1"}))  # the failed slot is no post of the entry's
+    failed = chat.judge(chat.share, {**POST, "file_id": "F0ANOTHER1"})  # a slot that is none of the entry's: it is told where the file is
+    assert "the slot its file is in, F0EXAMPLE2" in failed and not asks(failed)
     assert chat.judge(chat.share, {**POST, "file_id": "F0EXAMPLE2"}) is None
 
 
@@ -202,7 +204,107 @@ def test_a_redirect_is_never_followed(chat, slack, capsys):
     assert done == 2 and "307" in said and len(slack["sent"]) == 1
 
 
+def test_a_large_file_is_timed_by_the_block(chat, slack, capsys, monkeypatch):
+    """A connection's time limit is one for each send, so a file handed over whole had to go within it on a slow connection."""
+    chat.file.write_bytes(b"%PDF-1.7 a long guide\n" * 50_000)
+    data, whole, sends_of = chat.opened(), chat.file.stat().st_size, []
+    chat.slot(address=slack["address"], given={"filename": chat.file.name, "content_length": whole})
+    send = socket.socket.sendall
+    monkeypatch.setattr(socket.socket, "sendall", lambda self, block, *more: (sends_of.append(len(block)), send(self, block, *more))[1])
+    assert chat.run(line(data)) is None and ran(capsys, line(data))[0] == 0
+    assert slack["sent"][0][2] == chat.file.read_bytes() and sum(sends_of) > whole and max(sends_of) <= 65536
+
+
 # --- what stops it ---------------------------------------------------------------------------------------------
+
+
+def two_reports(tmp_path):
+    """Two files of one name and one size, each for its own place."""
+    entries = []
+    for folder, place, text in (("a", "C0CLIENT01", b"for the reader  "), ("b", "C0INTERNAL", b"our own figures ")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "report.pdf").write_bytes(text)
+        entries.append({"input": {**POST, "channel_id": place}, "file": str(tmp_path / folder / "report.pdf")})
+    return entries, {"filename": "report.pdf", "content_length": 16}
+
+
+def test_a_slot_takes_the_file_of_one_entry_only(chat, slack, capsys, tmp_path):
+    entries, given = two_reports(tmp_path)
+    data = chat.opened(*(chat.entry(**e) for e in entries))
+    chat.slot(address=slack["address"], given=given)
+    assert chat.run(line(data)) is None and ran(capsys, line(data))[0] == 0
+    refused = chat.run(line(data, number=2))
+    assert "was used for another entry" in refused and not asks(refused)
+    told = chat.judge(chat.share, {**entries[1]["input"], "file_id": "F0EXAMPLE1"})  # its post is told to ask for a slot first
+    assert json.dumps(given) in told and f"{data['digest'][:12]}:2:<the file ID it gives>" in told and not asks(told)
+    chat.slot("F0EXAMPLE2", slack["address"], given)
+    assert chat.run(line(data, "F0EXAMPLE2", 2)) is None and ran(capsys, line(data, "F0EXAMPLE2", 2))[0] == 0
+    assert [body for _, _, body in slack["sent"]] == [b"for the reader  ", b"our own figures "]
+    assert all(chat.judge(chat.share, {**e["input"], "file_id": f"F0EXAMPLE{n}"}) is None for n, e in enumerate(entries, 1))
+
+
+def test_two_lines_judged_at_once_put_one_file_into_a_slot(chat, slack, capsys, tmp_path):
+    entries, given = two_reports(tmp_path)
+    data = chat.opened(*(chat.entry(**e) for e in entries))
+    chat.slot(address=slack["address"], given=given)
+    assert chat.run(line(data)) is None and chat.run(line(data, number=2)) is None
+    assert ran(capsys, line(data, number=2))[0] == 0
+    done, said = ran(capsys, line(data))
+    assert done == 2 and "was used for another entry" in said and [body for _, _, body in slack["sent"]] == [b"our own figures "]
+
+
+def test_a_slot_of_an_ended_batch_or_an_earlier_grant_stays_its_entrys(chat, slack, capsys):
+    data = chat.opened()
+    chat.slot(address=slack["address"])
+    assert chat.run(line(data)) is None and ran(capsys, line(data))[0] == 0
+    sends.close_mark()
+    later = chat.opened(chat.entry(input={**POST, "channel_id": "C0EXAMPLE2"}), name="guide-2")
+    assert "was used for another entry" in chat.run(line(later))
+    chat.opened()  # the first batch again: its own entry may put the same file into its own slot once more
+    assert chat.run(line(data)) is None and "was used for another entry" in chat.run(line(later))
+
+
+@pytest.mark.parametrize("ident", [None, "", "F0EXAMPLE1"])
+def test_a_post_made_before_its_file_went_spends_nothing(chat, slack, capsys, ident):
+    data = chat.opened()
+    early = chat.judge(chat.share, {**POST, "file_id": ident})
+    assert json.dumps(ASKED) in early and "then run" in early and not asks(early) and sends.batches()[0]["spent"] == {}
+    assert json.dumps(ASKED) in chat.judge(chat.share, POST)
+    slot = chat.slot(address=slack["address"])
+    assert chat.run(line(data)) is None and ran(capsys, line(data))[0] == 0
+    assert chat.judge(chat.share, {**POST, "file_id": slot}) is None
+
+
+@pytest.mark.parametrize("gone", ["the code's request", "the ledger's spend"])
+def test_an_entry_that_can_no_longer_go_asks_for_a_code_of_its_own(chat, gone):
+    """Else its post would point to an upload that is then refused, and no code would ever be offered."""
+    data, call = chat.opened(), {**POST, "file_id": chat.slot()}
+    assert line(data) in chat.judge(chat.share, call)
+    if gone == "the code's request":
+        sends._requests_file().write_text("", encoding="utf-8")
+    else:
+        sends._spends_file().write_text(json.dumps({"digest": data["digest"], "entry": 0, "at": time.time(), "session": "S-chat", "mark": "m"}) + "\n")
+    assert asks(chat.judge(chat.share, call)) and "names no unsent entry" in chat.run(line(data))
+
+
+def test_a_name_that_only_looks_like_the_files_is_shown_exactly(chat, tmp_path):
+    file = tmp_path / "Screenshot at 9.00.00\u202fAM.png"
+    file.write_bytes(BYTES)
+    data = chat.opened(chat.entry(file=str(file)))
+    chat.slot(given={**ASKED, "filename": file.name.replace("\u202f", " ")})
+    assert r"9.00.00\u202fAM.png" in chat.run(line(data))
+    chat.slot("F0EXAMPLE2", given={**ASKED, "filename": file.name})
+    assert chat.run(line(data, "F0EXAMPLE2")) is None
+
+
+def test_the_hold_names_the_entry_whose_slot_the_call_names(chat, tmp_path):
+    second = tmp_path / "Map.pdf"
+    second.write_bytes(b"%PDF-1.7 a map\n")
+    data = chat.opened(chat.entry(), chat.entry(file=str(second)))
+    chat.slot("F0EXAMPLE2", given={"filename": "Map.pdf", "content_length": 15})
+    assert f"`{line(data, 'F0EXAMPLE2', 2)}`" in chat.judge(chat.share, {**POST, "file_id": "F0EXAMPLE2"})
+    chat.slot("F0EXAMPLE1")
+    assert f"`{line(data)}`" in chat.judge(chat.share, {**POST, "file_id": "F0EXAMPLE1"})
 
 
 def test_a_file_changed_after_the_approval_never_goes(chat, slack, capsys):
@@ -329,6 +431,12 @@ def test_a_batch_prepared_by_hand_says_nothing_false_of_its_file(chat, said):
     batch["entries"][0]["file"].update(said)
     with pytest.raises(ValueError, match="whose bytes changed"):
         sends._reviewable(batch, chat.session)  # as the hook reviews what a shell command prepared
+
+
+def test_an_empty_file_is_refused_before_a_code(chat):
+    chat.file.write_bytes(b"")
+    with pytest.raises(ValueError, match="names the empty file"):
+        chat.batch()
 
 
 def test_an_entry_that_names_a_slot_and_no_file_is_refused_as_before(chat):

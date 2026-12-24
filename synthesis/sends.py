@@ -824,6 +824,8 @@ def _file_problem(tool: str, given: dict, file) -> str:
     if not (isinstance(file, dict) and set(file) == {"path", "bytes", "sha256"} and isinstance(file["path"], str)
             and os.path.isabs(file["path"]) and type(file["bytes"]) is int and re.fullmatch(r"[0-9a-f]{64}", str(file["sha256"]))):
         return 'names its file as no "file": "<its absolute path>"'
+    if not file["bytes"]:
+        return f"names the empty file {_shown(file['path'])}, for which Slack gives no slot"
     return "" if {"channel_id"} <= set(given) <= {"channel_id", "initial_comment", "title", "thread_ts"} and all(
             isinstance(v, str) for v in given.values()) else (
         "is no post with its file: its input names the conversation (channel_id) and what is shown there (initial_comment, "
@@ -957,8 +959,8 @@ def batch_request(batch: dict, file: str) -> str:
                 "sends script --entry <digest prefix>:<its number>` prints, which sends only those words; a Return there, or a click "
                 "with no summary or one that says it sends, waits for its own code."
                 if any(e.get("channel") in ("messenger", "linkedin") for e in batch["entries"]) else "") + (
-                f" An entry with a file then goes in three steps, on this code alone: ask its connector for a slot ({SLOTS}, with the "
-                f"file's name and size); run `{paths.home() / 'bin/synthesis'} sends upload <digest prefix>:<its number>:<the file ID>` "
+                f" An entry with a file then goes in three steps, on this code alone: ask its connector for a slot of its own ({SLOTS}, with "
+                f"the file's name and size); run `{paths.home() / 'bin/synthesis'} sends upload <digest prefix>:<its number>:<the file ID>` "
                 "alone on the line and outside the harness's sandbox, with no second code; make the call that prints. A slot that expired or "
                 "failed is replaced by a new one." if any("file" in e for e in batch["entries"]) else "") + f"\n{batch_listing(batch, show=True)}")
 
@@ -1023,7 +1025,7 @@ def open_batch(batch: dict, grant: dict, session_id: str) -> dict:
             raise ValueError(f"an earlier grant of batch {digest[:12]} left state that cannot be read ({file}), so which of "
                              "its entries went cannot be told: it is not opened again")
         typed = min(now, float(grant.get("at") or now))  # a spend needs the code typed in the last 12 hours (round 4's notes)
-        data = {**batch, "digest": digest, "granted": now, "until": typed + MAX_HOURS * 3600, "spent": earlier["spent"],
+        data = {**batch, "digest": digest, "granted": now, "until": typed + MAX_HOURS * 3600, "spent": earlier["spent"], "slots": earlier.get("slots") or {},
                 "session": session_id, "code": str(grant.get("code") or ""), "asked": float(grant.get("asked") or now)}
         paths.write_json(file, data)
         for old in file.parent.glob("*.json"):  # bounded: a batch's record outlives its 12 hours by a month
@@ -1040,9 +1042,9 @@ def describe_batch(data: dict) -> str:
 
 
 def _placed(data: dict, i: int) -> dict:
-    """An entry as its call must be: a post with its file names the slot its bytes went into, which no call can before they did."""
-    entry = data["entries"][i]
-    return {**entry, "input": {**entry["input"], "file_id": (data.get("uploaded") or {}).get(str(i))}} if "file" in entry else entry
+    """An entry as its call must be: a post with its file names the slot its bytes went into, and is no call's before they did."""
+    entry, slot = data["entries"][i], (data.get("uploaded") or {}).get(str(i))
+    return entry if "file" not in entry else {**entry, "input": {**entry["input"], "file_id": slot}} if slot else {**entry, "tool": ""}
 
 
 def _mark(digest: str, key: str, name: str, value) -> None:
@@ -1059,6 +1061,18 @@ def _slot(entry: dict) -> tuple:
     return entry["tool"][:-len(SHARES)] + SLOTS, {"filename": os.path.basename(entry["file"]["path"]), "content_length": entry["file"]["bytes"]}
 
 
+def _can_go(data: dict, i: int, session: dict | None) -> bool:
+    """Whether an open batch's entry can still go: unsent in its state and the ledger, its code typed in this session's record."""
+    return str(i) not in data["spent"] and (data["digest"], i) not in _spends(net=True) and _backed(data, session)
+
+
+def _taken(slot: str, digest: str, entry: int) -> bool:
+    """Whether a slot was used for another entry, of this batch or any other, ended ones too: two entries whose files share a
+    name and a size would else put one's bytes under the other's post (A70's review)."""
+    states = map(paths.read_json, _batch_file("").parent.glob("*.json"))
+    return any((d.get("digest"), d["slots"][slot]) != (digest, entry) for d in states if slot in (d.get("slots") or {}))
+
+
 def hand_over(reference: str, session: dict | None, after) -> str | None:
     """The hook's answer to `synthesis sends upload <digest prefix>:<entry>:<file ID>`, alone on its line. None: the bytes the
     principal approved with their post may go, within a minute, into the slot this session's own record shows the entry's
@@ -1068,13 +1082,16 @@ def hand_over(reference: str, session: dict | None, after) -> str | None:
     data = next((d for d in batches() if d["session"] == origin["session_id"] and d["digest"].startswith(named[1])), {}) if named and origin else {}
     i = int(named[2]) - 1 if data else 0
     entry = data["entries"][i] if data and i < len(data["entries"]) else {}
-    if "file" not in entry or str(i) in data["spent"] or (data["digest"], i) in _spends(net=True) or not _backed(data, session):
+    if "file" not in entry or not _can_go(data, i, session):
         return ("Nothing was uploaded: this names no unsent entry with a file of a batch open in this chat. Name it as `synthesis sends "
                 "status` and the listing do: <digest prefix>:<its number>:<the file ID its slot has>.")
     tool, asked = _slot(entry)
     if not guards.slot_address(origin["transcript_path"], tool, asked, named[3]):
         return (f"Nothing was uploaded: this chat's own record shows no answer of {tool} that gives the file ID {named[3]} for exactly "
-                f"{json.dumps(asked, ensure_ascii=False)}. Call it with that input in this chat, then run this line with the ID it gives.")
+                f"{json.dumps(asked)}. Call it with exactly that input in this chat itself, since a sub-agent's answer is in its own "
+                "record, then run this line with the ID it gives.")
+    if _taken(named[3], data["digest"], i):
+        return f"Nothing was uploaded: the slot {named[3]} was used for another entry. Ask {tool} for one of this entry's own; the same code covers it."
     problem = _changed(entry["file"])
     if problem:
         return f"Nothing was uploaded: the entry {problem}. Restore that file, or show the principal the new one in a new batch."
@@ -1086,6 +1103,7 @@ def _put(address: str, body: bytes, kind: str) -> None:
     """Post a file's bytes to a slot, following no redirect; ValueError where Slack did not take them. The address is the
     slot's secret, so nothing said here holds it."""
     import http.client
+    import io
     import urllib.error
     import urllib.request
     from synthesis import judge
@@ -1093,15 +1111,15 @@ def _put(address: str, body: bytes, kind: str) -> None:
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *_):
             return None
-    ask = urllib.request.Request(address, data=body, method="POST", headers={"Content-Type": kind})
+    ask = urllib.request.Request(address, data=io.BytesIO(body), method="POST", headers={"Content-Type": kind, "Content-Length": str(len(body))})
     try:
-        with urllib.request.build_opener(Stay, urllib.request.HTTPSHandler(context=judge._tls())).open(ask, timeout=100) as answer:
+        with urllib.request.build_opener(Stay, urllib.request.HTTPSHandler(context=judge._tls())).open(ask, timeout=100) as answer:  # for each block
             code = answer.status
     except urllib.error.HTTPError as exc:
         code = exc.code
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError(f"the slot could not be reached ({type(getattr(exc, 'reason', exc)).__name__}): a sandbox that has no network "
-                         "stops it, so run it outside that sandbox") from None
+        raise ValueError(f"the file did not go ({type(getattr(exc, 'reason', exc)).__name__}): run the line outside the harness's sandbox, "
+                         "which may have no network, or once more where the connection broke") from None
     if code != 200:
         raise ValueError(f"Slack answered {code}, as it does for an expired slot or another size: ask for a new slot; the same code covers it")
 
@@ -1114,10 +1132,15 @@ def upload(reference: str) -> str:
     with approvals.alone():
         data = next((d for d in batches() if reference in (d.get("goes") or {})), {})
         go = data["goes"].pop(reference) if data else {"at": 0}
+        late = not 0 <= time.time() - go["at"] < TICKET_SECONDS
+        taken = not late and _taken(go["slot"], data["digest"], go["entry"])  # two lines judged at once: the first to come here has it
         if data:
+            data["slots"] = {**(data.get("slots") or {}), **({} if late or taken else {go["slot"]: go["entry"]})}
             paths.write_json(_batch_file(data["digest"]), data)
-    if not 0 <= time.time() - go["at"] < TICKET_SECONDS:
+    if late:
         raise ValueError("the guard let no such upload go in the last minute: run this command alone on its line, in the chat that opened the batch")
+    if taken:
+        raise ValueError(f"the slot {go['slot']} was used for another entry: ask for one of this entry's own")
     entry = data["entries"][go["entry"]]
     (tool, asked), file = _slot(entry), entry["file"]
     with open(file["path"], "rb") as handle:
@@ -1132,11 +1155,22 @@ def upload(reference: str) -> str:
 
 
 def unplaced(tool: str, given: dict, session: dict | None) -> str:
-    """The upload an unsent entry of this session's open batch still needs before this call of its post; "" for none."""
-    me, words = str((session or {}).get("session_id") or ""), {k: v for k, v in given.items() if k != "file_id"}
-    return next((f"{d['digest'][:12]}:{i}:{given.get('file_id')}" for d in batches() if me and d["session"] == me
-                 for i, e in enumerate(d["entries"], 1) if "file" in e and str(i - 1) not in d["spent"] and e["tool"] == tool
-                 and _same(e["input"], words)), "")
+    """What an unsent entry of this session's open batch still needs before this call of its post: the upload into the slot the
+    call names, where that is the entry's own; else the slot its file is in, or a slot first. "" where no entry is this post."""
+    from synthesis import guards
+    me, words, ident = _send_context(session), {k: v for k, v in given.items() if k != "file_id"}, str(given.get("file_id"))
+    said, lead, tail = "", "The principal has approved this post, and its file is not in that slot yet: ", ". No step needs a new code."
+    for d, i, e in ((d, i, e) for d in batches() if me and d["session"] == me["session_id"] for i, e in enumerate(d["entries"])):
+        if "file" not in e or e["tool"] != tool or not _same(e["input"], words) or not _can_go(d, i, session):
+            continue
+        (maker, asked), placed = _slot(e), (d.get("uploaded") or {}).get(str(i))
+        line = f"run `{paths.home() / 'bin/synthesis'} sends upload {d['digest'][:12]}:{i + 1}:"
+        then = "` alone on its line, outside the harness's sandbox, then make the call it prints"
+        if guards.slot_address(me["transcript_path"], maker, asked, ident) and not _taken(ident, d["digest"], i):
+            return f"{lead}{line}{ident}{then}{tail}"
+        said = said or (f"make this call with the slot its file is in, {placed}" if placed else
+                        f"call {maker} with exactly {json.dumps(asked)}, then {line}<the file ID it gives>{then}")
+    return said and lead + said + tail
 
 
 def batch_spend(match, session: dict | None = None, spend: bool = True, after=None) -> str:
