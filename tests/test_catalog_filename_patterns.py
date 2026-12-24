@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from synthesis import guards
+from synthesis import guards, shell_patterns
 
 
 @pytest.fixture
@@ -51,6 +51,12 @@ def selected_files(root, command):
     (r"book\(blue\).md", {"book(blue).md"}),
     ('"spring notes.md"', {"spring notes.md"}),
     ("'shelf[1]'/card-*.md", {"shelf[1]/card-01.md"}),
+    ("{journal,stock}-[8a]*", {"journal-apr.txt", "stock-8.csv"}),
+    ("stock-{[28],1[01]}.csv", {"stock-2.csv", "stock-8.csv", "stock-11.csv"}),
+    ("{travel/{fall,spring},shelf1}/ca@(rd|rds)*", {"travel/fall/cards.tsv", "travel/spring/cards.tsv", "shelf1/card-02.md"}),
+    ("image-[!{1,_}].png", {"image-1.png", "image-a.png", "image-b.png", "image-_.png"}),
+    ("'{journal,stock}'-[8a]*", set()),
+    ("stock-1^2^csv", {"stock-11.csv"}),
 ])
 def test_reads_catalog_names_in_the_working_directory(reading_room, pattern, expected):
     assert selected_files(reading_room, "cat " + pattern) == expected
@@ -68,6 +74,32 @@ def test_a_quoted_new_output_name_keeps_its_brackets(reading_room):
     names = guards._shell_writes("printf page > 'invoice[4].tsv'", str(reading_room))
     assert set(map(str, names)) == {str(expected)}
     assert not expected.exists()
+
+
+@pytest.mark.parametrize("line", (
+    "git rev-parse HEAD^{commit}", "git cat-file -p v1.0~2^{tree}", "git log --oneline v1.0^{commit}..stash@{0}^{}", "git diff HEAD^^ HEAD",
+    "ls travel/{fall,2026-12-1[5-9]}*", "wc -l {journal,stock}-*(N)",
+))
+def test_a_line_that_only_reads_passes_with_braces_beside_a_pattern_character(reading_room, line):
+    assert guards.check("Bash", {"command": line}, {}, str(reading_room)) is None
+
+
+@pytest.mark.parametrize("word", ("{1..3}/card[s]*", "stock-{2,8[.]csv", "stock-}[2]", "{" * 30 + "}" * 30 + "[a]", ",".join("{a,b}" * 7) + "[a]"))
+def test_braces_no_reading_can_tell_are_reported(reading_room, word):
+    selected_files(reading_room, "cat " + word)
+    assert guards._CALL["unmatched"]
+
+
+def test_one_output_to_a_list_of_names_is_reported(reading_room):
+    guards._shell_writes("printf page > {journal,stock}-[8a].txt", str(reading_room))
+    assert guards._CALL["unmatched"] == "{journal,stock}-[8a].txt"
+
+
+def test_a_long_word_of_braces_is_read_in_a_bounded_time():
+    began = time.process_time()
+    for word in ("{}" * 2000 + "[a]", "{" * 2000 + "}" * 2000 + "[a]", ("{" * 20 + "}" * 20) * 100 + "[a]", "{a,b}" * 6 + "x" * 3900 + "[a]"):
+        assert shell_patterns.scan(word, 0, True, guards._close)
+    assert time.process_time() - began < 1
 
 
 def test_directory_limit_reports_an_unfinished_selection(reading_room, monkeypatch):

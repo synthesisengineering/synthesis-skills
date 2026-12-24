@@ -111,6 +111,10 @@ project or user requires sooner.
   the release) and continue from what it shows.
 - Local state alone cannot make a remote effect exactly-once; the read-back is
   what prevents a duplicate.
+- Send the same write again under the same idempotency key only where the service
+  documents that a repeated key returns the first result. Where there is no such
+  contract and no reliable way to look the write up, the outcome stays unknown:
+  stop before a second write.
 - Reversing an action needs its own authority, like the action itself.
 - Unknown outcomes stay unknown in the plan until a read-back establishes them.
 

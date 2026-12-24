@@ -130,7 +130,8 @@ second sandbox inside it. Two kinds of test therefore run differently when the g
   core tests that read the process table with `ps`, a setuid program a sandbox refuses to start
   unless its profile exempts it, ask for `need_sandbox`. A job on the Mac
   leaves them out (`SYNTHESIS_SANDBOX_TESTS=elsewhere`), and the `need-sandbox` job runs only
-  them on GitHub's Mac in the same run, on each Python the groups run on. Where the groups run
+  them on GitHub's Mac in the same run, on each Python the groups run on, one after the other in
+  one job. Where the groups run
   on GitHub's machines, their own jobs run every test and that job is skipped. Either way each
   test runs once for each system and Python: lint tests count it, and hold that the job's
   condition agrees with the groups' routing.
@@ -175,7 +176,8 @@ alone can do after the variable changes: run every job again.
   released: the tool refuses unless the tree is clean, the manifests and CHANGELOG agree, HEAD is the tip of GitHub's
   `main` (read with git's own config left out; a tag of the version GitHub already has must name HEAD), the version is
   no older than the running runtime or GitHub's highest version tag, and CI passed for HEAD there. While HEAD's own run
-  has not ended, the run of the pull request whose merge HEAD is stands for it, only where GitHub and a fresh clone show
+  has not ended, or where it failed only because GitHub gave some of its jobs no machine, the run of the pull request
+  whose merge HEAD is stands for it, only where GitHub and a fresh clone show
   that it tested exactly HEAD's files and passed every job, none skipped; the release skill's reference lists what must
   be shown, and what is not shown waits for HEAD's own run. It then makes a fresh clone of the
   repository from GitHub at that commit in the protected releases folder, and everything after comes from that clone.

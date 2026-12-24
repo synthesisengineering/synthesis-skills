@@ -16,7 +16,8 @@ For software, use [software delivery](../../synthesis-thinking-framework/referen
 ## When the count stops the run
 
 `cycle --advanced` refuses to record an advance when the run's own items outran
-the principal's ([plan-file.md](plan-file.md#origins-and-the-count)), and the
+the principal's, or the principal's open items rose two days running or had no new
+low in three ([plan-file.md](plan-file.md#origins-and-the-count)), and the
 turn-end check asks for the same thing instead of the next item. Start nothing
 new until the principal answers: the stop holds the whole run, the one exception
 to rule 8, and a wake that finds it does no work. Bring the principal the one line
@@ -43,4 +44,5 @@ The count reads the quote's first word:
 
 An answer of continue or narrow holds for 24 hours from the time it was given.
 After that the count asks again if the run's own work still outruns the
-principal's.
+principal's. A run that stood still is asked again only after three more days
+without a new low.

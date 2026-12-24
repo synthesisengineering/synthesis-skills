@@ -119,7 +119,8 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
 - **Cycle ledger**: one line per wake, appended with the `cycle` helper.
 - **Backlog count**: the open principal items, one line a day
   (`- 2026-11-16: 7 open principal item(s)`), which `cycle` writes at each day's
-  first wake (see [Origins and the count](#origins-and-the-count)).
+  first wake (see [Origins and the count](#origins-and-the-count)). Released work that
+  waits for its first real use follows on the same line.
 - **Mission, Principal outcome, Standing instructions, Constraints and decisions
   already made, Coordination, Proportionality, Cross-agent orchestration and
   round-trip budget, Budget, Decisions log, Sufficiency checkpoint**: as in the
@@ -139,6 +140,12 @@ after the marker. Use a short name without brackets.
   prevents integration. Identify that boundary and the next check in the row.
 - `[wait: reason]` requires a real dependency, including a frozen tree under test.
   Separate an independent check from the wait when one can run.
+- `[wait: first real use, back 2026-12-16]` is the wait of work that is released and
+  installed, and that nothing can finish until the principal uses it once in their own
+  work. Name the release in the row, who will see that first use, and the date the item
+  comes back to the principal if it has not happened, at most a month ahead. The
+  [day's count](#origins-and-the-count) writes it beside the open items until then.
+  Never stage a use to close one.
 
 After the marker, put `[critical]` on work needed to prevent harm or meet a
 hard deadline, or `[unblocks]` on a prerequisite. Name what it unblocks in
@@ -243,13 +250,24 @@ before the evidence dash.
 closed, by their `closed <time>`, and self-generated items added, by their
 `added <time>`. It prints both and writes them on the wake's ledger line. At each
 day's first wake it also writes the open principal items under `## Backlog count`,
-one line a day; that count must fall day by day.
+one line a day; that count must fall day by day. Work that is released and waits only
+for the principal's first real use (`[wait: first real use, back <date>]`) is written
+beside them, as `5 open principal item(s), 2 released and waiting for first real use`,
+so that shipping lowers the count and nothing drops out of sight. From its date, or with
+no date the count can read or one more than 31 days ahead, it is an open item like any
+other.
 
 **When it stops the run.** When the run added more self-generated items than it
 closed principal ones in the last 24 hours, or the open principal items rose two
 days running (the counts of the day before yesterday, yesterday and today, each
 higher than the one before, with no day missing), the count stops the run until the
-principal answers. It holds past its 24 hours: while the count's blocker is open and
+principal answers. So it does when the run stands still: it has an item it could work on,
+and on none of its last three days did the open items get below the lowest count it had
+reached before them. Those are the days the count was written, today among them, so days
+the run did not work do not count, and they start again from the principal's last answer.
+A run whose every open item waits on something outside it is not asked. This rule reads
+what the other two miss: new requests that arrive as fast as others close, with nothing
+of the run's own added and no two days rising. It holds past its 24 hours: while the count's blocker is open and
 alerted with no answer after it, the run stays stopped, and the line says the
 question is still waiting for an answer. `cycle --advanced` refuses to record the
 advance and prints the one line to bring the principal, which ends "Continue,

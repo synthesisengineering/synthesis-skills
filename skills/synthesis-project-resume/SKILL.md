@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.2"
+  version: "2.0.3"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -76,8 +76,9 @@ per synthesis-project-management, then continue as a fresh resume.
    sessions on the project. When project commits are missing locally, the
    refresh shows the fetched commit and its saved checkpoint fields alongside
    the local brief. You can read both copies while someone else is editing.
-3. When the checkout is clean and only behind, fast-forward to the fetched
-   upstream with `git merge --ff-only '@{upstream}'` from that repository. Run
+3. When the checkout is only behind, bring it to the fetched upstream with
+   `synthesis worktree land <repo>`, as the refresh says. It moves the checkout
+   only where no uncommitted work lies, and names what waits. Run
    `synthesis resume <id> --refresh` again and verify the newest session entry.
    Preserve local changes and resolve any reported conflict with its owner before writing.
 4. Read CONTEXT.md, the plan, REFERENCE.md, the two most recent session files,

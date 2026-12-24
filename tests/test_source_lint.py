@@ -386,7 +386,8 @@ def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
     core, skills = [p for p in parts if p.startswith("tests/")], [p for p in parts if p.startswith("skills/")]
     assert core and skills and len(core) + len(skills) == len(parts) == len(set(parts))
     assert "run: python -m pytest -q ${{ matrix.part }}\n" in workflow
-    assert workflow.count("run: python -m pytest -q tests/ skills/\n") == 1  # named once, by the job that runs only the sandbox tests
+    # Named by the job that runs only the sandbox tests, once for each of its Pythons.
+    assert workflow.count("run: python -m pytest -q tests/ skills/\n") == len(sandbox_job_pythons()) == 2
     assert list((ROOT / "tests").glob("test_*.py")) and unrun_core_tests(ROOT, core) == []
     assert unrun_skill_tests(ROOT, skills) == []
     from fnmatch import fnmatchcase
@@ -654,6 +655,20 @@ def test_the_need_sandbox_job_runs_exactly_when_the_macos_groups_go_to_the_mac(w
         assert (route(**{**run, "os": "macos-latest", "part": part}) == SELF_HOSTED_MAC) == on_the_mac, (why, part)
 
 
+def sandbox_job_pythons() -> list:
+    """The Pythons the need-sandbox job runs its tests on, in order, read from its steps: the one setup-python installs,
+    and Apple's from the step that puts it first on PATH."""
+    current, ran = None, []
+    for step in ci_workflow()["jobs"]["need-sandbox"]["steps"]:
+        if step.get("uses", "").startswith("actions/setup-python@"):
+            current = step["with"]["python-version"]
+        elif step.get("name", "").startswith("Apple's /usr/bin/python3"):
+            current = "apple"
+        elif "-m pytest" in step.get("run", ""):
+            ran.append(current)
+    return ran
+
+
 def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_groups_run():
     """A self-hosted Mac's runner is inside the operating system's sandbox, and the system starts no second sandbox
     inside a first (2026-12-20, the three groups run inside it: 46 tests that ask for `need_sandbox` could not start and
@@ -670,37 +685,50 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_group
     said = {where: github_expression(group["env"]["SYNTHESIS_SANDBOX_TESTS"], {"runner": {"environment": where}})
             for where in ("self-hosted", "github-hosted")}
     assert said == {"self-hosted": "elsewhere", "github-hosted": ""}
-    only = extra["steps"][-1]
-    assert only["run"] == "python -m pytest -q tests/ skills/"  # every part goes to the Mac, and each lies under one of the two
+    for only in (step for step in extra["steps"] if "-m pytest" in step.get("run", "")):
+        assert only["run"] == "python -m pytest -q tests/ skills/"  # every part goes to the Mac, and each lies under one of the two
+        assert only["env"] == {"SYNTHESIS_REQUIRE_SANDBOX": "1", "SYNTHESIS_SANDBOX_TESTS": "only"}
     assert all(part.startswith(("tests/", "skills/")) for part in matrix["part"])
-    assert only["env"] == {"SYNTHESIS_REQUIRE_SANDBOX": "1", "SYNTHESIS_SANDBOX_TESTS": "only"}
     assert extra["runs-on"] == "macos-latest" and extra["timeout-minutes"] == 10  # never a Mac whose sandbox holds the run
-    assert sum("SYNTHESIS_SANDBOX_TESTS" in str(step) for job in jobs.values() for step in job["steps"]) == 2
+    assert sum("SYNTHESIS_SANDBOX_TESTS" in str(step) for job in jobs.values() for step in job["steps"]) == 3
     for why, run in (("on the Mac", dict(event="push", head=None)), ("on GitHub's machines", dict(event="push", head=None, listed="[]"))):
         runs = sandbox_job_runs(**run)
         assert runs == (why == "on the Mac")
         for os_name, python in pairs:
             for part in matrix["part"]:
                 in_its_part = route(os=os_name, part=part, **run) != SELF_HOSTED_MAC  # on the Mac the job says `elsewhere`
-                in_the_job = runs and os_name == "macos-latest" and python in extra["strategy"]["matrix"]["python"]
+                in_the_job = sandbox_job_pythons().count(python) if runs and os_name == "macos-latest" else 0
                 assert in_its_part + in_the_job == 1, (why, os_name, python, part)
 
 
-def test_the_need_sandbox_job_sets_python_up_as_the_groups_jobs_do_and_fetches_nothing_else():
+def test_the_need_sandbox_job_sets_each_python_up_as_the_groups_jobs_do_and_fetches_nothing_else():
+    """One job, so a run needs one of GitHub's Macs: as one job for each Python, 31 of 85 found none (2026-12-21 to 23)."""
     jobs = ci_workflow()["jobs"]
     mine, theirs = jobs["need-sandbox"]["steps"], jobs["test"]["steps"]
 
-    def step(steps: list, mark: str) -> dict:
-        return next(s for s in steps if mark in str(s.get("uses", "")) + str(s.get("name", "")))
-    for mark in ("actions/checkout@", "Apple's /usr/bin/python3", "The test runner, with a floor"):
-        assert step(mine, mark) == step(theirs, mark), mark
-    setup, groups = step(mine, "actions/setup-python@"), step(theirs, "actions/setup-python@")
-    assert {**setup, "if": ""} == {**groups, "if": ""} and setup["if"] == "matrix.python != 'apple'"  # GitHub's machine always
-    assert len(mine) == 5  # no Chrome and no connector packages: no test it runs needs either
+    def steps(of: list, mark: str) -> list:
+        return [s for s in of if mark in s.get("uses", "") + s.get("name", "")]
+    assert steps(mine, "actions/checkout@") == steps(theirs, "actions/checkout@")
+    (setup,), (groups,) = steps(mine, "actions/setup-python@"), steps(theirs, "actions/setup-python@")
+    assert setup["uses"] == groups["uses"] and "if" not in setup  # GitHub's machine always
+    (apple,), (groups_apple,) = steps(mine, "Apple's /usr/bin/python3"), steps(theirs, "Apple's /usr/bin/python3")
+    floor, = steps(theirs, "The test runner, with a floor")
+    assert apple["run"] == groups_apple["run"]
+    assert [s["run"] for s in steps(mine, "The test runner, with a floor")] == [floor["run"]] * 2
+    assert len(mine) == 7  # no Chrome and no connector packages: no test it runs needs either
     matrix = jobs["test"]["strategy"]["matrix"]
     left_out = {(entry["os"], entry["python"]) for entry in matrix["exclude"]}
-    assert jobs["need-sandbox"]["strategy"] == {"fail-fast": False, "matrix": {
-        "python": [p for p in matrix["python"] if ("macos-latest", p) not in left_out]}}
+    assert "strategy" not in jobs["need-sandbox"]
+    assert sandbox_job_pythons() == [p for p in matrix["python"] if ("macos-latest", p) not in left_out]
+
+
+def test_the_sandbox_jobs_second_python_runs_whatever_became_of_the_first():
+    """Both Pythons share a job, so a test that fails on the first must not hide what the second says; and what runs on
+    Apple's Python runs only once that Python is the one first on PATH."""
+    steps = ci_workflow()["jobs"]["need-sandbox"]["steps"]
+    at = next(i for i, step in enumerate(steps) if step.get("id") == "apple")
+    assert steps[at]["name"].startswith("Apple's /usr/bin/python3") and all("if" not in step for step in steps[:at])
+    assert [step["if"] for step in steps[at:]] == ["${{ !cancelled() }}"] + ["${{ !cancelled() && steps.apple.outcome == 'success' }}"] * 2
 
 
 @pytest.mark.parametrize("result, on_the_mac, passes", [
@@ -973,7 +1001,7 @@ def test_ci_runs_the_supported_deepseek_engine_in_one_hosted_job():
 
 
 def test_only_the_skills_parts_fetch_chrome_and_a_runner_that_provides_it_is_not_made_to():
-    """The browser tests are all in skills' folders, so only those three parts fetch Chrome's headless shell (about 90 MB
+    """The browser tests are all in skills' folders, so only those four parts fetch Chrome's headless shell (about 90 MB
     each time); a self-hosted runner that already provides one, in its own environment, is not made to fetch another."""
     chrome = next(step for step in ci_workflow()["jobs"]["test"]["steps"] if "@puppeteer/browsers" in str(step.get("run", "")))
     assert chrome["if"] == "startsWith(matrix.part, 'skills/')"

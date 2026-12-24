@@ -128,6 +128,26 @@ def test_a_star_stays_inside_its_segment_and_a_claim_covers_what_lies_beneath_it
         board.claim("H", [f"{tmp_path}/g/b/c"])
 
 
+def test_the_holders_of_many_paths_come_from_one_reading_of_the_board_as_from_one_for_each(tmp_path):
+    """The guard and the commit check read the board once and ask it about each file (A98): each claim answers as
+    `overlaps` says, by whichever name a path is given."""
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    (tmp_path / "real" / "plan.md").write_text("plan\n")
+    claims = {"folder": "real/notes", "file": "link/plan.md", "pattern": "preps/2026-1*-??", "tree": "site/**"}
+    for name, claim in claims.items():
+        board.claim(name, [str(tmp_path / claim)])
+    seats, named = board.sessions(), set()
+    for path in ("link", "real/*", "real/notes/a.md", "link/notes", "real/plan.md", "link/plan.md/x", "preps/2026-11-02/a.md",
+                 "preps/2026-2-02", "site", "site/a/b", "sites", "elsewhere"):
+        held = [s.session for s in board.holders(str(tmp_path / path), among=seats)]
+        assert held == [s.session for s in board.holders(str(tmp_path / path))]
+        assert held == sorted(name for name, claim in claims.items() if any(
+            board.overlaps(c, str(tmp_path / path)) for c in board.load(name).claims)), path
+        named.update(held)
+    assert named == set(claims)
+
+
 def test_a_claim_on_a_path_not_made_yet_covers_what_is_made_under_it_and_a_file_stays_exact(tmp_path):
     """Claim first, then create: a folder made after its claim is covered without remembering `/**`."""
     board.claim("A", [f"{tmp_path}/new-project"])

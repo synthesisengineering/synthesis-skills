@@ -5387,6 +5387,52 @@ PLUGIN_BUDGET += 3 + 40 + 46 + 38
 # lines where it was 3). relied_on.py, 2: its docstring 1, the home put in for a leading ~ 1.
 PLUGIN_BUDGET += 2 + 2
 
+# 5.77.0 A run of the release commit that failed only because GitHub gave some of its jobs no machine counts as one that
+# has not ended (A95, seen live on 2026-12-23). PLUGIN, 18 more, all release.py: ci_state 4 (its docstring 1, the jobs no
+# machine took 1, the reason it prints 1, the refusal that says to run them again 1); listed_jobs, every job of a run or
+# none, 8 (its def 1, its docstring 1, its read 1, its checks 2, its return 1 and the 2 blank lines after it), which
+# takes 3 out of pull_request_run; unserved_jobs 8 (its def 1, its docstring 3, its read 1, its count 1 and the 2 blank
+# lines after it); no_runner 1, which reads the machine's name too.
+PLUGIN_BUDGET += 4 + 8 - 3 + 8 + 1
+# The count of an autopilot run asks when the backlog stands still, and counts released work beside the open items
+# (the principal's request of 2026-12-19). CORE, 12 more, all autopilot.py: FIRST_USE, the mark of released work and its
+# date, 1; tally 8 (its docstring 3, the released item and whether the run has one it could work on 2, the days since the
+# principal's last answer 2, the rule 1); stop_line's reason 3. PLUGIN, those and 1 more in autopilot_cli.py: the words
+# beside the day's count.
+CORE_BUDGET += 12
+PLUGIN_BUDGET += 13
+# Words the guard took for filename patterns, read as the shell reads them (A98, counted on 2026-12-23: 425 of them held
+# lines in two weeks on one Mac). CORE, 53 more. guards.py, 14: _lex 2 (one redirect to several files stays untold); _put
+# 8 (its docstring 1, a value built from another variable 5, the part of it no reading can tell 2); _variable_readings 4
+# (a value made from the variable's own earlier one). shell_patterns.py, 39: EXPANSION 4 (its reason 1, itself 1 and the
+# 2 blank lines after it); _brace_words 23 (its def 1, its docstring 3, finding a brace 5, its list 6, what cannot be
+# told 2, a list's words 3, braces that are text 1 and the 2 blank lines after it); scan 8 (its docstring 1, an expansion
+# taken whole 5, a class's own braces 1, the words made 1); Component 4 (an exclusion within one).
+CORE_BUDGET += 14 + 39
+PLUGIN_BUDGET += 14 + 39
+
+# 5.77.0 A shell line with loops is judged on one reading of each fact (A98; 2026-12-23: two lines that only read were
+# held, since the guard read the whole board 54 and 60 times and did not answer within 4 seconds). CORE, 30 more. guards.py,
+# 27: _once, which keeps what a judged call has read, 14 (its def 1, its docstring 4, a read outside a judged call 2, one
+# kept 4, a blank line before it and 2 after it); _lex, which splits each text once, 7 (its docstring 2, its body 2, the
+# def of _tokens, which does the splitting as _lex did, 1 and the 2 blank lines before it); _pattern_files, the files a
+# command word written as a pattern names, 10 (its def 1, its docstring 1, the 6 lines that stood in _look_alike and the 2
+# blank lines after it), less the 5 lines _look_alike no longer has; and check_claimed's docstring 1. board.py, 3: the
+# docstring of holders 2, and the path split once for every claim 1. Changed in their own lines, with none more: _entry,
+# _tokens (its own call for arithmetic), check_claimed, _self_grant and check_hook_writes.
+CORE_BUDGET += 27 + 3
+PLUGIN_BUDGET += 27 + 3
+
+# And a commit of many files reads the board once for their claims (A98). CORE, 1 more: commit_check.py, that one reading.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1
+
+# And a program handed a link into a harness's records is answered, by where the link leads (A98; it never was, since a loop
+# in the guard could not end). CORE, 3 more, all guards.py: _self_grant 1, the protected paths left once a file is let go
+# of, which ends the loop where none is; _python_writes 2, the places a loosely taken word names and the links among them.
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

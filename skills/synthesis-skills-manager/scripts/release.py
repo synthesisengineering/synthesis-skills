@@ -170,27 +170,47 @@ def _gh(run, sleep, repo: Path, *argv: str) -> tuple:
 
 
 def ci_state(repo: Path, sha: str, run=setup.run, sleep=time.sleep) -> tuple:
-    """(passed, detail) for HEAD's CI on GitHub. Unknown is not passed. While HEAD's own run has not ended, the run of
-    the pull request whose merge HEAD is stands for it, where GitHub and a fresh clone show that it tested HEAD's files."""
+    """(passed, detail) for HEAD's CI on GitHub. Unknown is not passed. While HEAD's own run has not ended, or where it
+    failed only for want of a machine, the run of the pull request whose merge HEAD is stands for it, where GitHub and a
+    fresh clone show that it tested HEAD's files."""
     runs, tail = _gh(run, sleep, repo, "run", "list", "-R", f"github.com/{CANONICAL}", "--commit", sha, "--json",
-                     "status,conclusion,workflowName", "--limit", "50")
+                     "databaseId,status,conclusion,workflowName", "--limit", "50")
     if not isinstance(runs, list):
         return False, f"cannot read CI for {sha[:12]} (is gh installed and signed in?): {tail}"
     if not runs:
         return False, f"no CI run for {sha[:12]} yet; push it and wait for CI"
     pending = [r.get("workflowName", "?") for r in runs if r.get("status") != "completed"]
-    failed = [r.get("workflowName", "?") for r in runs if r.get("status") == "completed"
-              and r.get("conclusion") not in ("success", "skipped", "neutral")]
+    ended = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") not in ("success", "skipped", "neutral")]
+    failed = [r.get("workflowName", "?") for r in ended]
     if not pending and not failed:
         return True, f"CI passed for {sha[:12]} ({len(runs)} run(s))"
     detail = f"CI for {sha[:12]}: running {pending or 'none'}, failed {failed or 'none'}"
-    if failed:  # a run of these files that failed is newer evidence than a pull request's run that passed
+    unserved = [unserved_jobs(repo, r, run, sleep) for r in ended]
+    if not all(unserved):  # a run of these files that failed is newer evidence than a pull request's run that passed
         return False, detail
-    stands, how = pull_request_run(repo, sha, set(pending), run, sleep)
+    why = f"GitHub gave its own run no machine for {sum(unserved)} job(s)" if unserved else "its own run has not ended"
+    stands, how = pull_request_run(repo, sha, {*pending, *failed}, run, sleep)
     if not stands:
-        return False, f"{detail}; the pull request's run does not stand for it: {how}"
-    print(how, flush=True)  # the release's own output names the run it went by
-    return True, how
+        return False, (f"{detail}; the pull request's run does not stand for it: {how}"
+                       + (f"; {why}: run its failed jobs again" if unserved else ""))
+    print(f"{how}; {why}", flush=True)  # the release's own output names the run it went by
+    return True, f"{how}; {why}"
+
+
+def listed_jobs(repo: Path, one: dict, run, sleep) -> list:
+    """Every job of the latest attempt of a workflow run, as GitHub's API lists them; [] when it does not show them all."""
+    jobs = _gh(run, sleep, repo, "api", f"repos/{CANONICAL}/actions/runs/{one.get('databaseId')}/jobs?filter=latest&per_page=100")[0]
+    listed = jobs.get("jobs") if isinstance(jobs, dict) else None
+    whole = isinstance(listed, list) and jobs.get("total_count") == len(listed) and all(isinstance(j, dict) for j in listed)
+    return listed if whole else []
+
+
+def unserved_jobs(repo: Path, one: dict, run, sleep) -> int:
+    """How many jobs of a failed run GitHub gave no machine, when that is all that failed it, and 0 otherwise. Such a run
+    says nothing against the files: on 2026-12-23 every test group of 5.76.1's main passed, GitHub had no Mac for its
+    sandbox jobs twice in a row, and an approved release and install were refused as if a test had failed."""
+    jobs = listed_jobs(repo, one, run, sleep) if one.get("conclusion") == "failure" else []
+    return sum(job.get("conclusion") == "cancelled" for job in jobs) if no_runner({"jobs": jobs}) else 0
 
 
 def pull_request_run(repo: Path, sha: str, workflows: set, run=setup.run, sleep=time.sleep) -> tuple:
@@ -237,13 +257,10 @@ def pull_request_run(repo: Path, sha: str, workflows: set, run=setup.run, sleep=
     if not workflows or not workflows <= {r.get("workflowName") for r in own}:
         return False, f"pull request #{number} has no run of {sorted(workflows)} on {head[:12]}"
     for one in own:
-        jobs = read("api", f"repos/{CANONICAL}/actions/runs/{one.get('databaseId')}/jobs?filter=latest&per_page=100")
-        listed = jobs.get("jobs") if isinstance(jobs, dict) else None
-        if (not isinstance(listed, list) or not listed or jobs.get("total_count") != len(listed)
-                or any(not isinstance(j, dict) or j.get("conclusion") != "success" for j in listed)):
+        listed = listed_jobs(repo, one, run, sleep)
+        if not listed or any(j.get("conclusion") != "success" for j in listed):
             return False, f"run {one.get('databaseId')} of pull request #{number} is not shown to have passed every job"
-    return True, (f"CI passed for the files of {sha[:12]} in pull request #{number}'s run on {head[:12]} ({len(own)} "
-                  f"run(s), every job); its own run has not ended")
+    return True, f"CI passed for the files of {sha[:12]} in pull request #{number}'s run on {head[:12]} ({len(own)} run(s), every job)"
 
 
 def other_files(sha: str, head: str) -> str:
@@ -619,10 +636,11 @@ def homebrew_formula(repo: Path, version: str, dry_run: bool = False, run=setup.
 
 
 def no_runner(run: dict) -> bool:
-    """Every job of a workflow run that did not pass was cancelled before a step ran: GitHub gave it no runner, and the
-    summary `ci` job failed only for that (tap #17's macOS job, 2026-11-05)."""
+    """Every job of a workflow run that did not pass was cancelled before a step ran, with no machine named where GitHub
+    names one: GitHub gave it no runner, and the summary `ci` job failed only for that (tap #17's macOS job, 2026-11-05)."""
     missed = [job for job in run.get("jobs") or [] if job.get("name") != "ci" and job.get("conclusion") != "success"]
-    return bool(missed) and all(job.get("conclusion") == "cancelled" and not job.get("steps") for job in missed)
+    return bool(missed) and all(job.get("conclusion") == "cancelled" and not job.get("steps") and not job.get("runner_name")
+                                for job in missed)
 
 
 def homebrew_merged(formula: dict, run=setup.run, sleep=time.sleep, interval: float = 20,
