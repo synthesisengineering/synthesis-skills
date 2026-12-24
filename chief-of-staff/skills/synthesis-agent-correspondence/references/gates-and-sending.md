@@ -264,7 +264,8 @@ A Gmail tool that accepts just a draft ID cannot bind a mutable draft at dispatc
 allocation, byte upload and completion tools do not carry one another's authorization. A connector that handles
 all three under one reviewed operation must bind the destination and file bytes, keep the allocated ID, and
 reconcile the actual share before any retry. Use each exposed tool's normal guard when the connector offers
-only separate calls. [Gmail draft lifecycle](https://developers.google.com/workspace/gmail/api/guides/drafts)
+only separate calls. For Slack's three, a reviewed batch does this binding: an entry that names its file takes one
+code for the bytes and the post ([a Slack post with its file](../../synthesis-message-guard/references/config.md)). [Gmail draft lifecycle](https://developers.google.com/workspace/gmail/api/guides/drafts)
 and [Slack file completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/).
 
 Check which operation actually shares the file. In the Slack connector, `slack_send_message` takes a
@@ -445,8 +446,8 @@ the connector could not read is refused before any code, as it is for a send.
 ## Related
 
 - [`synthesis-message-guard`](../../synthesis-message-guard/SKILL.md) — the mechanical enforcement layer: a fail-closed pre-send hook that blocks a send until the text passes the register and format scan and the principal approves that exact call. This skill states the conventions; message-guard makes the scan and the approval impossible to skip, and the gates above remain the composing agent's to run.
-- [`synthesis-content-quality`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.76.1/skills/synthesis-content-quality/SKILL.md) and [`synthesis-writing-pitfalls`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.76.1/skills/synthesis-writing-pitfalls/SKILL.md) — the detection catalogs behind the compose-time voice gate.
-- [`synthesis-writing-craft`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.76.1/skills/synthesis-writing-craft/SKILL.md) — the positive craft principles underneath any drafted correspondence.
-- [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.76.1/skills/synthesis-disclosure-policy/SKILL.md) — a sibling config-driven pattern (a published-precedent ledger instead of a persona registry) for the adjacent question of what may be said about real parties, rather than who's speaking.
+- [`synthesis-content-quality`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.0/skills/synthesis-content-quality/SKILL.md) and [`synthesis-writing-pitfalls`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.0/skills/synthesis-writing-pitfalls/SKILL.md) — the detection catalogs behind the compose-time voice gate.
+- [`synthesis-writing-craft`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.0/skills/synthesis-writing-craft/SKILL.md) — the positive craft principles underneath any drafted correspondence.
+- [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.0/skills/synthesis-disclosure-policy/SKILL.md) — a sibling config-driven pattern (a published-precedent ledger instead of a persona registry) for the adjacent question of what may be said about real parties, rather than who's speaking.
 
 A private companion configuration — the user's actual persona registry, exact signature wording, and any organization-specific rules layered on top (assignment routing, approval-phase state, team-specific content limits) — belongs in their private skill collection. This public skill carries the mechanism only.

@@ -707,7 +707,7 @@ def _entry(judge):
                     _PENDING[me] = None  # entered: if its finally is cut short, the hook's answer settles what it left
                 EFFECTS.clear()
                 approvals.SPENT.clear()
-                _CALL["homes"] = None  # its Claude homes are its own config's (`_homes`)
+                _CALL.update(homes=None, once={})  # its Claude homes are its own config's (`_homes`), its facts read anew (`_once`)
             _DEPTH[0] += 1
             verdict, decided = judge(*args, **kwargs), True
         finally:
@@ -809,7 +809,9 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     clock = _names_a_time([t for _, t in _strings(tool_input)])  # its approval waits 15 minutes, whichever kind it files
     # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
     # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
-    entry = None if files or others or taken or gone or zap or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
+    shares = tool.endswith("__" + sends.SHARES)  # its file_id is no file read as it runs: an entry with a file binds its bytes (A70)
+    entry = None if files or others or taken or gone or zap or _fetches(tool_input) and not shares else (
+        lambda e: sends.call_entry(e, tool, tool_input))
     if timed is not None and can_approve and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
@@ -838,6 +840,9 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         if zap:  # whatever it gives guests to the guard cannot say, so no hold placed before it is the agent's own (A61)
             _after(lambda: _note_guests([{}]))
         return None
+    waits = sends.unplaced(tool, tool_input, session) if shares and can_approve else ""
+    if waits:
+        return waits
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = _upload_description(tool_input, files) if upload else ""
     said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else
@@ -848,7 +853,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
                 f"exact call: show them the file and where it goes, with this code, in one message, and ask them to type "
                 f"{approvals.how(code)}. Then make this identical call again." + reshape + (" The approval covers each file as it "
-                "is now: one changed before the call needs a new code." if files else ""))
+                "is now: one changed before the call needs a new code." if files else "") + sends.ONE_CODE * shares)
     if others:
         what = (f"puts a meeting on today's date and invites {others} other{'' if others == 1 else 's'}" if others > 0
                 else "moves a meeting to today's date (its guests are on the event, not in this call)")
@@ -994,6 +999,26 @@ def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = ""
         at = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()  # a time with no zone is universal, as the harness writes it
         found += [(at, calls[r["tool_use_id"]]) for r in came] if not entry.get("isSidechain") else []
     return sorted((f for f in found if f[0] <= time.time() + 60), key=lambda f: -f[0])  # one dated ahead of the clock has not happened
+
+
+def slot_address(transcript: str, tool: str, given: dict, ident: str) -> str:
+    """The upload address a connector's own answer gave for the file ID `ident`, in this session's record, or "" (A70): the
+    answer of a call of `tool` with exactly the input `given`, a Claude Code call's result or a Codex item's, so an address
+    the agent printed, or read in a page, is none, nor one asked for under another name or with words nobody approved."""
+    from synthesis import sends
+    asked, found = set(), ""
+    for line in _tail(transcript):
+        for kind, call, name, said in _line_events(line) if sends.SLOTS in line or asked and '"tool_result"' in line else ():
+            if kind == "call":
+                asked |= {call} if name == tool and sends._same(said, given) else set()
+            elif call in asked:
+                try:
+                    said = str(json.loads(said)["result"])  # Codex's apps connector wraps its words
+                except (ValueError, KeyError, TypeError):
+                    pass
+                answer = sends.SLOT.search(said)
+                found = answer[2] if answer and answer[1] == ident else found
+    return found
 
 
 MUSE_SESSION = _Pattern(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")  # a Muse session's id, which names its record's folder
@@ -2300,6 +2325,13 @@ def _braces(word: str, room: int = 4096) -> list:
 
 
 def _lex(s: str, filenames: bool = False) -> list:
+    """A text's tokens (`_tokens`), each text split once a call (`_once`): every check reads each reading of a line, and
+    each script in it, for itself. The list is the caller's own."""
+    text, patterns = str(s), bool(filenames)
+    return list(_once(("tokens", text, patterns), lambda: _tokens(text, patterns)))
+
+
+def _tokens(s: str, filenames: bool) -> list:
     """Tokens: ("w", word), ("op", op), ("redir", op), ("in", stdin text, literal) and ("sub", script)."""
     tokens, word, started, heredocs, i = [], [], False, [], 0
 
@@ -2333,9 +2365,11 @@ def _lex(s: str, filenames: bool = False) -> list:
                 argument = bool(last and (last[0] == "redir" or (last[0] == "w" and last[1] not in KEYWORDS and last[1] != "in")))
                 selected = shell_patterns.scan(s, i, argument, _close)
                 if selected is not None:
-                    i, pattern = selected
-                    tokens.extend(("sub", script) for script in pattern.scripts)
-                    tokens.append(("w", pattern))
+                    i, made = selected
+                    tokens.extend(("sub", script) for script in made[0].scripts)
+                    if len(made) > 1 and last[:1] == ("redir",):  # one redirect to several files: which it writes is not told
+                        made = [shell_patterns.Word([(ch, True) for ch in s[word_start:i]], True)]
+                    tokens.extend(("w", pattern) for pattern in made)
                     continue
         if plain:
             word.append(plain.group())
@@ -2380,7 +2414,7 @@ def _lex(s: str, filenames: bool = False) -> list:
             i = len(s) if end < 0 else end
         elif s.startswith("$((", i) or (c == "(" and started and re.fullmatch(r"[A-Za-z_]\w*\+?=", "".join(word))):
             end = _close(s, i + 2 if c == "$" else i + 1, "(")  # arithmetic, or an array's values: part of the word
-            tokens += [t for t in _lex(s[i + 3:end - 2]) if t[0] == "sub"] if c == "$" else []  # what arithmetic substitutes runs
+            tokens += [t for t in _tokens(s[i + 3:end - 2], False) if t[0] == "sub"] if c == "$" else []  # what arithmetic substitutes runs
             word.append(s[i:end].translate(SHIELD))
             started, i = True, end
         else:
@@ -2822,6 +2856,16 @@ def _search_paths(command: str, cwd: str) -> list:
     return found
 
 
+def _pattern_files(word: str, here: str) -> list:
+    """The files a command word written as a pattern names in a folder, in the order the shell puts them."""
+    import glob  # only for a word written as a pattern
+    try:
+        return sorted(f for f in (os.listdir(here) if "/" not in word else ()) if fnmatch.fnmatchcase(f, word) and (
+            f[:1] != "." or word[:1] == ".")) or sorted(glob.glob(os.path.join(here, os.path.expanduser(word))) if "/" in word else [])
+    except OSError:
+        return []
+
+
 def _look_alike(word: str, here: str, run_from_path: bool, line: dict) -> tuple:
     """(where a command word the guard trusts was found, where that leads) when it leads to a script and not to the
     compiled program the command really is, nor to one of the commands that really are scripts where its installer puts
@@ -2829,14 +2873,9 @@ def _look_alike(word: str, here: str, run_from_path: bool, line: dict) -> tuple:
     the line's search paths as the shell looks it up (a builtin the shell runs itself excepted, unless a program that
     starts commands from PATH runs it: `run_from_path`), the first regular file it may run winning. A file the line
     copies or links there is judged as what it copies; one it writes itself is a script, with the line as its text. A
-    word written as a pattern is the first file it names, as the shell expands it (`tools/l?`)."""
+    word written as a pattern is the first file it names, as the shell expands it (`tools/l?`); the test command `[` is one."""
     if re.search(r"[*?\[]", word) and not re.search(r"[$`]", word):
-        import glob  # only for a word written as a pattern
-        try:
-            made = sorted(f for f in (os.listdir(here) if "/" not in word else ()) if fnmatch.fnmatchcase(f, word) and (
-                f[:1] != "." or word[:1] == ".")) or sorted(glob.glob(os.path.join(here, os.path.expanduser(word))) if "/" in word else [])
-        except OSError:
-            made = []
+        made = _once(("pattern", str(word), here), lambda: _pattern_files(word, here))
         word = made[0] if made else word
     name = os.path.basename(word)
     if not name or re.search(r"[$`*?\[]", word) or not _trusted(name) or ("/" not in word and not run_from_path and word in BUILTINS):
@@ -4513,9 +4552,10 @@ USED = _Pattern(r"\$\{[=~^]?([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}
 READINGS = 32  # past this many, a variable the command gives several values stays as written
 
 
-def _put(use, values: dict) -> str:
+def _put(use, values: dict, depth: int = 0) -> str:
     """What the shell puts for one use of a variable: its value from the command or the environment, the default
-    the use carries, or the value with an end trimmed. The use as written when that cannot be told."""
+    the use carries, or the value with an end trimmed: what the value stands for, never its spelling (A98: with
+    `rest=${h#*:}`, `${rest%%:*}` was read as `${h#*`, a filename pattern). The use as written when that cannot be told."""
     name, op, word = use[1] or use[4], use[2] or "", use[3] or ""
     if name in ("PWD", "OLDPWD"):
         return use[0]  # read from the state at this command, including any earlier assignment
@@ -4526,7 +4566,14 @@ def _put(use, values: dict) -> str:
         return (word if value else "") if op[-1] == "+" else value or (word if op[-1] in "-=" else use[0])
     if value is None or not op:
         return use[0] if value is None else value
-    hits = [i for i in range(len(value) + 1) if fnmatch.fnmatchcase(value[i:] if op[0] == "%" else value[:i], word)]
+    others = {n: v for n, v in values.items() if n != name}
+    for _ in range(4 if "$" in value and depth < 4 else 0):  # built from another variable, which may be built from a third
+        value, before = USED.sub(lambda inner: _put(inner, others, depth + 1), value), value
+        if value == before:
+            break
+    untold = [m.span() for m in re.finditer(r"\$\{[^{}]*\}", value)]  # one no reading gives a value (`${1#*:}`) is never cut into
+    hits = [i for i in range(len(value) + 1) if fnmatch.fnmatchcase(value[i:] if op[0] == "%" else value[:i], word)
+            and not any(a < i < b for a, b in untold)]
     cut = (min if op in ("%%", "#") else max)(hits, default=None)
     return value if cut is None else value[:cut] if op[0] == "%" else value[cut:]
 
@@ -4613,8 +4660,12 @@ def _variable_readings(text: str, whole: bool) -> list[str]:
     as one word too, as zsh keeps it, beside the split bash and sh make (H14 F4: `$CLAUDE_CODE_EXECPATH plugin …`)."""
     found: dict = {}
     for m in ASSIGNED.finditer(_own_text(text)):
-        for before in (list(found.get(m[1], {})) or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
-            found.setdefault(m[1], {})[before + m[3].strip("'\"")] = None
+        had, given = list(found.get(m[1], {})), m[3].strip("'\"")
+        for before in (had or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
+            found.setdefault(m[1], {})[before + given] = None
+        if not m[2] and had and any((use[1] or use[4]) == m[1] for use in USED.finditer(given)):  # `D=${D%/}`: made from each value D had
+            del found[m[1]][given]
+            found[m[1]].update(dict.fromkeys(USED.sub(lambda use: _put(use, {m[1]: v}) if (use[1] or use[4]) == m[1] else use[0], given) for v in had))
     for m in LOOPED.finditer(text):  # a list a command prints cannot be read: `$` stands for it
         try:  # each item as the shell splits the list, a quoted one whole (H14 R2-1: a JSON fixture with a space)
             listed = ["$"] if re.search(r"\$\(|`", m[2]) else shlex.split(m[2])
@@ -5277,12 +5328,13 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
 def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | None:
     """A write into a path another live session has claimed is refused when it is written, not first at commit
     (2026-10-20: a claimed file was emptied, and claims were checked only at commit). The session the harness names owns
-    with every seat recorded as working in it, a Codex thread its agent spawned (R5, R11)."""
+    with every seat recorded as working in it, a Codex thread its agent spawned (R5, R11). Each file is looked for once, on
+    one reading of the board, however many of a line's readings write it (A98)."""
     from synthesis import board
     me = paths.session_id(session)
-    for target in targets:
+    for target in dict.fromkeys(targets):
         real = os.path.realpath(os.path.join(cwd, os.path.expanduser(os.path.expandvars(target))))
-        held = board.holders(real, exclude=me)
+        held = board.holders(real, exclude=me, among=_once("board", board.sessions))
         if held:
             return (f"Refused: {real} is claimed by session {held[0].session} (project {held[0].project or '-'}: "
                     f"{held[0].goal or 'no goal'}). Ask it on the board (`synthesis msg`) or wait for its release.")
@@ -5501,7 +5553,9 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
               and not ARG_READERS & {m.split(".")[0] for m in [*modules.values(), *(m for m, _ in direct.values())]}
               and not any(re.search(r"[*?\[{$`]", w) for w in argv[1:]))
     given = {id(index[id(n)]): argv[index[id(n)].slice.value] for n in uses if placed and 0 <= index[id(n)].slice.value < len(argv)}
-    loose = not placed and any(m in w for w in argv[1:] for m in names)
+    spots = [] if placed else [os.path.join(where, os.path.expanduser(v)) for w in argv[1:] for v in {w, w.split("=", 1)[-1]}]
+    loose = not placed and any(m in w for w in argv[1:] for m in names) or any(paths.inside(_real(p), r) and not (  # or a link that leads into
+        paths.inside(p, r) or _own(_real(p)) or _material(_real(p))) for p in spots for r in roots)  # one, as Claude Code makes a task's output (A98)
 
     # The environment is placed the same way: a variable the program reads by name (os.environ["X"], .get("X"),
     # os.getenv("X")) has the value the command gives it, when that value is plain. Read any other way, a variable
@@ -6852,6 +6906,20 @@ def _real(path) -> str:
         memo[path] = paths.real(path)
     return memo[path]
 
+
+def _once(key, read):
+    """What `read` returns, read once while a call is judged (`_entry` starts each call with nothing kept). A line with loops
+    is read once for each combination of their values, and every check asks the same of every reading: on 2026-12-23 two
+    such lines read the whole board from disk 54 and 60 times, over 6 seconds, and were held with no answer (A98). Outside
+    a judged call nothing is kept: the session archive reads each line of a transcript with this module's readers."""
+    if not _DEPTH[0]:
+        return read()
+    kept = _CALL["once"]
+    if key not in kept:
+        kept[key] = read()
+    return kept[key]
+
+
 READER_WRITES = {"less": r"-[A-Za-z]*[oO].*|--(?:log-file|LOG-FILE)(?:=.*)?", "rg": r"--pre(?:-glob)?(?:=.*)?", "sort": r"-o.*|--output(?:=.*)?",
                  "file": r"-[A-Za-z]*C[A-Za-z]*|--compile", "date": r"-s|--set(?:=.*)?"}  # a reader's own options that write or run
 GIT_FIRST = _Pattern(r"-c|--config-env(?:=.*)?|--work-tree(?:=.*)?|--exec-path(?:=.*)?|-p|--paginate")  # git's own, before its subcommand
@@ -6911,8 +6979,8 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
     ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
-    ("sends", "_note _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
-              "review_proposal sender_ticket settle ticket undo window_request"),
+    ("sends", "_mark _note _put _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed hand_over log open_batch "
+              "open_window read_batch review_proposal sender_ticket settle ticket undo upload window_request"),
     ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
     ("wait", "_watch live main record unread wake watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
@@ -9458,12 +9526,14 @@ def _path_values(path: str, text: str, where: str) -> tuple:
     home, parent, parents, resolve, absolute, `/`, `next` of a generator), through every value a name is given where the
     expression stands (by an assignment, a loop over a list or a path's parents, or an import from a module of its own
     beside the file or where it runs; in its function, one around it, or the module). A name a parameter, another loop or
-    `global` gives is placed nowhere (review R7). Built once a call."""
+    `global` gives is placed nowhere (review R7). A call of a function at the file's top level that hands one argument
+    back as it came, `def private(path): ...; return path`, gives what that argument gives (2026-12-24: one program's
+    check of its own folder was held 59 times as a module path that could not be placed). Built once a call."""
     import ast
     key = ("path values", path, text, where)
     if key in _CALL["looks"]:
         return _CALL["looks"][key]
-    tree, tables = _tree(text), {}
+    tree, tables, backs = _tree(text), {}, {}
     nodes = list(ast.walk(tree)) if tree else []
 
     def bound(name):  # the binders of a name, each with what it gives: an assignment its value, a loop each item, an import its source
@@ -9509,6 +9579,23 @@ def _path_values(path: str, text: str, where: str) -> tuple:
         return (name, node.args[1] if isinstance(node, ast.Call) and len(node.args) > 1 else None) if isinstance(name, str) and not tables[
             "writes"] and name not in _CALL.get("line", "") else None
 
+    def handed_back(f):  # the place of the one argument that a function at the file's top level returns as it came, else None
+        if type(f) is not ast.FunctionDef or f not in tree.body or len(bound(f.name)) > 1 or bound("*") or f.decorator_list:
+            return None
+        inside, takers = {id(n): n for n in ast.walk(f) if n is not f}, [a.arg for a in f.args.posonlyargs + f.args.args]
+        back = {getattr(n.value, "id", None) for n in inside.values() if isinstance(n, ast.Return)}
+        if len(back) != 1 or not back <= set(takers) or not isinstance(f.body[-1], ast.Return) or any(isinstance(n, (  # with names or answers of its own
+                ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef, ast.Yield, ast.YieldFrom, ast.Global)) or type(n).__name__ == "Match" for n in inside.values()):
+            return None
+        return takers.index(min(back)) if sum(id(b) in inside for b, _ in bound(min(back))) == 1 else None  # given nothing else on the way
+
+    def passed(node, env):  # what a call of such a function gives: the argument it was handed, else None
+        name = getattr(node.func, "id", "")
+        if name not in backs:  # each function is read once
+            backs[name] = handed_back(next((b for b, _ in bound(name)), None))
+        at = None if name in env else backs[name]  # a comprehension's own name is no function of the file's
+        return node.args[at] if at is not None and at < len(node.args) and not any(isinstance(a, ast.Starred) for a in node.args) else None
+
     def value(node, depth=0, env=None):
         env = env or {}
         if node is None or depth > 12:
@@ -9553,6 +9640,9 @@ def _path_values(path: str, text: str, where: str) -> tuple:
             got = [value(node.args[0].elt, depth + 1, inside)] + [value(d, depth + 1, env) for d in node.args[1:2] if not (isinstance(d, ast.Constant) and d.value is None)]
             return None if None in got else few([x for g in got for x in g])
         if isinstance(node, ast.Call) and not node.keywords:
+            same = passed(node, env)
+            if same is not None:
+                return value(same, depth + 1, env)
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             if name in ("resolve", "absolute", "expanduser", "home") and isinstance(node.func, ast.Attribute) and not node.args:
                 inner = ["~"] if name == "home" else value(node.func.value, depth + 1, env)
@@ -11008,6 +11098,9 @@ def _spellings(raw: list, env: dict) -> tuple:
 LITERAL = _Pattern(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`[^`\n]*`|(?<![\w$])(?:~|\.{0,2}/)[^\s'\"`;|&()<>,]*")  # a string, or a path written bare
 
 
+PROPERTIES = _Pattern(r"(?:node(?:js)?|bun|deno|tsx|ts-node|python|pypy|j?ruby|irb|lua(?:jit)?)[\d.]*$")  # languages where a dot reads a property
+
+
 def _statements(text: str) -> list:
     """A program's text cut into its statements: at a line's end or a `;` outside quotes and brackets, so a call spread
     over lines stays one; a `#` comment is left out. Any language is read this way; brackets left open for 40 lines
@@ -11028,21 +11121,26 @@ def _statements(text: str) -> list:
     return [s for s in found + [text[start:]] if s.strip()]
 
 
-def _joined(statement: str, patterns: dict, spellings: list) -> str:
+def _joined(statement: str, patterns: dict, spellings: list, properties: bool = False) -> str:
     """The protected folder one statement spells by the parts of its path, else '': parts in its code or in pieces of a
     path join, and with them those of at most one path written whole; parts of two paths written whole never join, and
     one such path alone counts only where they stand one after another in it (the coordinator, 2026-11-15: a script's
-    path and a page's path on one line spelled the transcripts between them)."""
+    path and a page's path on one line spelled the transcripts between them). In a language with `properties`, one that
+    its code reads off a call, an index, `?` or `!` is no file's name (2026-12-24: all 110 holds of sixteen days that named a
+    shell's startup file came from `(await read()).profile` and its like); in a string, or soon after a `$(`, it may be."""
     low = statement.casefold()  # a part whose text the statement does not hold is not looked for (22.26: some 60 more paths)
     hits = [(part, pattern) for part, (pattern, text) in patterns.items() if text in low]
     if not hits:
         return ""
     whole = [(m.start(), m.end(), m.group().strip("'\"`")) for m in LITERAL.finditer(statement)]
     whole = [(a, b, t) for a, b, t in whole if t[:1] in "/~" and len([s for s in t.split("/") if s]) > 1]
+    read = {m.start() for m in MEMBER.finditer(statement) if m[0][0] == "." and "$(" not in statement[max(0, m.start() - 200):m.start()]
+            } if properties and ".profile" in low else ()
     found: dict = {}
     for part, pattern in hits:
         for m in pattern.finditer(statement):
-            found.setdefault(part, set()).add(next((i for i, (a, b, _) in enumerate(whole) if a <= m.start() < b), -1))
+            if m.start() not in read:
+                found.setdefault(part, set()).add(next((i for i, (a, b, _) in enumerate(whole) if a <= m.start() < b), -1))
     for spelling, root in spellings:
         if not all(part in found for part in spelling):
             continue
@@ -11054,15 +11152,15 @@ def _joined(statement: str, patterns: dict, spellings: list) -> str:
     return ""
 
 
-def _spells(texts: list, words: list, where: str, env: dict, raw: list, linked: list) -> str:
+def _spells(texts: list, words: list, where: str, env: dict, raw: list, linked: list, code: tuple = ()) -> str:
     """The protected folder a command names in any spelling, else '': its words as paths that lead into one (or to a
     folder between one and the home folder or a variable's folder), after the shell's own expansions, through `..`,
     a link made beforehand or one the same command makes; and each text (a program, or one word) by the parts of a
     folder's path within one statement (`Path.home() / ".claude" / "projects"`, `$ENV{HOME} . "/" . ".claude"`), after
     a variable that holds it. Parts in two words never join (2026-11-15). What is the agent's own, and material it is
-    sent to work on, is named by no word."""
+    sent to work on, is named by no word, nor by a property of a program whose text is in `code`."""
     patterns, spellings, gates, spelled = _spellings(raw, env)
-    named = next((root for text in texts if text for statement in _statements(text) for root in [_joined(statement, patterns, spellings)] if root), "")
+    named = next((root for text in texts if text for statement in _statements(text) for root in [_joined(statement, patterns, spellings, text in code)] if root), "")
     if named:
         return named
     picks = [(part, True) for w in words[1:] for part in {w, w.split("=", 1)[-1], "".join(re.findall(r"^-[^~/]*([~/].*)", w))} if part]
@@ -11269,7 +11367,7 @@ def _permission_launch(word, where, targets, text, cwd):
 def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: int = 0) -> str | None:
     """One reading of a command: the reason it is refused, or None. A shell script it runs, by a shell, by its path or
     sourced, is read as the command lines it holds, three scripts deep (22.21)."""
-    codes, home, store = approvals.pending(), os.path.expanduser("~"), paths.line_allowances()
+    codes, home, store = _once("waiting", approvals.pending), os.path.expanduser("~"), paths.line_allowances()
     raw, settings_by_path = _protected_roots(config), _settings_map()
     inherited = [r for r in raw if settings_by_path.get(r, ("",))[0] not in ("startup", "snapshots", "program")]  # a harness's own variables name these (22.26)
 
@@ -11389,18 +11487,20 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             kept = [r for r in kept if settings_by_path.get(r, ("",))[0] not in TRUSTED or r in wrote]
         while True:  # a protected file a program's own Python text names only to read it is none it must be proven against (H14 R2-2)
             named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
-                [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)
+                [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked,
+                ({"inline": _program(words)[2], "stdin": fed}.get(_program(words)[0], code), *(t for _, t in files)) if program and PROPERTIES.match(head) else ())
                      or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
                      or (_handed(words, where, names))) if label else ""  # standing where no session works, or what xargs hands it
             texts = [t for t in (fed, *([t for _, t in files] or [code])) if t] if python and program and os.path.isfile(named) else []
             trusting = bool(texts) and settings_by_path.get(named, ("",))[0] in TRUSTED  # read by what it writes, its line too (H9, R9)
             on_line = any(os.path.basename(named) in w for w in words[1:])
             writes_it = _writes_trusted(read, words, where, dict(env, PWD=where), config, named)[1] if trusting else ""
-            if not texts or (writes_it or (not trusting and (on_line or not _reads_only(texts, named)))):
+            rest = [r for r in kept if named not in (os.path.normpath(r), _real(r))] if texts else kept  # a file inside a protected folder is none of them (A98)
+            if not texts or (writes_it or len(rest) == len(kept) or (not trusting and (on_line or not _reads_only(texts, named)))):
                 trusted_how, trusted_said = (writes_it, any(paths.spelled(os.path.basename(named)) in paths.spelled(w) for w in words[1:])) if (
                     writes_it) else (trusted_how, trusted_said)  # its line names it in any case (H9, R8)
                 break
-            kept = [r for r in kept if named not in (os.path.normpath(r), _real(r))]
+            kept = rest
         if SCRIPT.match(head) and re.search(r"\bsynthesis\b", script + code) and (SELF_GRANT_CALLS.search(_granting_text(script, head)) or (
                 RUNS_STRINGS.search(script) and WINDOW_CLI.search(script))):  # a program that starts `synthesis sends open`
             said = "runs synthesis's approval or send-window code, which only the guard and the principal's prompt use"
@@ -13225,6 +13325,7 @@ CALLED_WITH = _Pattern(r"(?:\b(?:system|popen|run|call|check_call|check_output|g
                          r"|execFile|execFileSync|execa|create_subprocess_shell)\s*\(|\b(?:system|exec)\s+)\s*$")  # a string handed to one starts
 LOOKS_OSA = _Pattern(r"\btell\s+(?:application|app)\b|\bApplication\s*\(|\bdo\s+shell\s+script\b|«", re.I)  # an AppleScript itself
 PROGRAM_STRINGS = _Pattern(r'''[rRbBuUfF]{0,2}(?:"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)''')
+MEMBER = _Pattern(PROGRAM_STRINGS.pattern + r"|(?<=[)\]?!])\.profile(?![\w-])", re.I)  # a string, or `get(1).profile`, `rows[0].profile`, `user?.profile`
 
 
 def _osa_code(text: str, jxa: bool) -> tuple:
@@ -14920,9 +15021,9 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     2026-10-13), or any server's `send_message` that addresses a mailbox or Chat space (the Gmail connector's
     server name is an id no name pattern can anticipate). Work in the principal's own repositories is not a send."""
     from synthesis import sends
-    if sends.own_repo(sends.tool_repo(tool_input), config):
+    if sends.own_repo(sends.tool_repo(tool, tool_input, config), config):
         return False
-    if (_own_chat(tool, tool_input) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
+    if (_own_chat(tool, tool_input, config) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
         return False  # his own chat, unless his settings name the tool as a send
     # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change. One that
     # may take people off a meeting, and a delete, wait whatever their notifications (the principal's rulings, 2026-12-02).
@@ -14974,7 +15075,8 @@ def _file_refs(tool_input) -> list:
 
 
 # --- the principal's own chats (his ruling of 2026-12-22) ---------------------------------------------------------------
-# A message between his own chats on this Mac follows the board's rule: its text is reviewed and it needs no code. What a
+# A message between his own chats on this Mac, or on one his settings name, follows the board's rule: its text is reviewed
+# and it needs no code. What a
 # chat attaches to its own thread, or hands to him there, is no send. Each is known by the tool's whole name and by every
 # argument it is given: one these tables do not name, which could name another place, leaves the call the send it was.
 CHAT_MESSAGES = {"mcp__codex_app__send_message_to_thread": {"threadId", "prompt", "hostId"},
@@ -14998,18 +15100,23 @@ def _kept_chat(ident, harness: str) -> bool:
     return sends._regular_record(note.get("path")) and sends._native_origin(note["path"], note.get("folders")) == harness
 
 
-def _own_chat(tool: str, tool_input) -> bool:
+def _own_chat(tool: str, tool_input, config: dict) -> bool:
     """Whether a call messages one of the principal's own chats, as far as this guard can establish it: a Codex thread this
-    machine's hook has seen, with no host named (a host may be another machine, and nothing here says which one is this);
-    a Claude Code session by the id its records carry, never by a name, which may be a sub-agent's or a session's on another
-    machine; or a session of the desktop app, by the app's own tool."""
+    machine's hook has seen, with no host named or `local`, the app's own name for this machine; one on a host the settings
+    name as another machine of theirs (`own_hosts`; 2026-12-24: 80 of 99 such codes in ten days went to one); a Claude Code
+    session by the id its records carry, never by a name, which may be a sub-agent's or a session's on another machine; or
+    a session of the desktop app, by the app's own tool."""
     if tool == APP_MESSAGE:
         return True
     if tool not in CHAT_MESSAGES or not isinstance(tool_input, dict) or set(tool_input) - CHAT_MESSAGES[tool]:
         return False
     if tool == "SendMessage":
         return _kept_chat(tool_input.get("to"), "claude-code")
-    return tool_input.get("hostId") in (None, "") and _kept_chat(tool_input.get("threadId"), "codex")
+    from synthesis import sends
+    host, thread = tool_input.get("hostId"), tool_input.get("threadId")
+    if host in (None, "", "local"):
+        return _kept_chat(thread, "codex")
+    return isinstance(thread, str) and host in sends.listed(config, "own_hosts")
 
 
 def _own_thread(tool: str, tool_input) -> bool:
@@ -15023,9 +15130,9 @@ def _names_code(text: str, codes: list) -> bool:
     return bool(codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), text))
 
 
-def check_chat_message(tool: str, tool_input) -> str | None:
+def check_chat_message(tool: str, tool_input, config: dict) -> str | None:
     """A message to one of the principal's own chats, reviewed; None for any other call, which the send rules judge."""
-    return review_chat_text(tool_input) if _own_chat(tool, tool_input) else None
+    return review_chat_text(tool_input) if _own_chat(tool, tool_input, config) else None
 
 
 def review_chat_text(tool_input) -> str | None:
@@ -15796,12 +15903,17 @@ def _js_read(expr: str, text: str) -> list:
     return out
 
 
+NO_SOURCE = _Pattern(r"\bprocess\s*\.\s*env\s*\.\s*[\w$]+\s*[!=]==?\s*(?:\"[^\"\n]*\"|'[^'\n]*')|\bPATH\s*:\s*process\s*\.\s*env\s*\.\s*PATH(?![\w$.])")
+
+
 def _js_sources(expr: str, text: str, depth: int = 0) -> set:
     """Where a JavaScript value comes from: each environment variable it reads (`process.env`; "?" for one it cannot
-    name) and "argv" for the program's arguments, through its own names (round 3's ruling)."""
+    name) and "argv" for the program's arguments, through its own names (round 3's ruling). One it only compares with a
+    string (`process.env.BROWSER === "webkit"`) gives no address, nor does `PATH:process.env.PATH`, handed to a server a
+    test starts itself (2026-12-24: 15 of the 17 `node` lines still held as posting to such an address were held for these)."""
     seen = _CALL.setdefault("jss", {})
     if (expr, depth) not in seen:
-        found = {a or b or "?" for a, b in re.findall(r"process\s*\.\s*env\b(?:\s*\.\s*([A-Za-z_]\w*)|\s*\[\s*['\"]([^'\"]+)['\"]\s*\])?", expr)}
+        found = {a or b or "?" for a, b in re.findall(r"process\s*\.\s*env\b(?:\s*\.\s*([A-Za-z_]\w*)|\s*\[\s*['\"]([^'\"]+)['\"]\s*\])?", NO_SOURCE.sub("", expr))}
         found |= {"argv"} if re.search(r"process\s*\.\s*argv\b", expr) else set()
         for name in set(re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", PROGRAM_STRINGS.sub('""', expr))) if depth < 4 else ():
             found |= set().union(*[_js_sources(v, text, depth + 1) for v in _js_values(name, text) if v != expr], set())
@@ -16152,7 +16264,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             f"the principal's behalf; it runs in {', '.join(dirs)}" + (f". It also {'; '.join(dict.fromkeys(acts))}"
                                                                      if {"desktop", "calendar"} & set(chans) else ""))
     return (f"{lead}. Show them the exact command and its message and ask them to type {approvals.how(code)}. Then run the "
-            "identical command again from any directory: the approval binds where it runs, not where the shell started.")
+            "identical command again from any directory: the approval binds where it runs, not where the shell started."
+            + sends.ONE_CODE * ("files.slack.com/upload" in command))
 
 
 # --- a git command and the programs its configuration names (5.24.0) ----------------------------------------------------
@@ -16754,7 +16867,7 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
     the principal's code for that exact call."""
     if shell_tool(tool):
         command = shell_command(tool_input)
-        planted = [t for t in _shell_writes(command, cwd) if _hook_folder(os.path.join(cwd, os.path.expanduser(t)))]
+        planted = [t for t in _shell_writes(command, cwd) if _once(("hooks", cwd, t), lambda: _hook_folder(os.path.join(cwd, os.path.expanduser(t))))]
         planted += [f"git config {v}" for words, where in (_parse(command, cwd)[0] if re.search(r"\bconfig\b", command) else [])
                     if words and os.path.basename(words[0]) == "git" for v in [_hooks_pointed(words, where)] if v]
         subject = {"command": command, "runs_in": os.path.realpath(cwd)}
@@ -16793,7 +16906,8 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
                 raise ValueError("Check the existing settings approval before proceeding.")
             code = approvals.request("config", change["subject"], f"change the guard's settings from {change['subject']['file']}"[:160])
             return f"These settings change the guard. Review every change before asking for {approvals.how(code)}.\n{change['said']}"
-    if not (asked or panel) or _release_tool(command, cwd, session) or _config_apply(command, cwd, session):
+    own = not tool_input.get("shell") or _system_shell(str(tool_input["shell"]), cwd)  # one named bare, as the harness finds it (C2)
+    if not (asked or panel) or own and (_release_tool(command, cwd, session) or _config_apply(command, cwd, session) or _file_step(command, cwd)):
         return None
     subject = {"command": command, "runs_in": os.path.realpath(cwd)}
     if approvals.consume("unsandboxed", subject, session):
@@ -16804,6 +16918,19 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
             "guard runs or the harnesses' settings, so it waits for the principal's code of exactly this command. Show them the "
             f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. A command "
             "the sandbox allows needs no code: run it inside the sandbox where it can.")
+
+
+def _file_step(command: str, cwd: str) -> str | None:
+    """What a line hands the launcher's own upload of a file approved with its post, alone on the line; None for any other."""
+    return _review_reference(command, cwd, "sends", "upload") if "sends upload" in command else None
+
+
+def check_file_step(command: str, cwd: str, session: dict | None = None) -> str | None:
+    """The upload of a file approved with its post (A70) goes on that approval, inside or outside a sandbox: what it may put
+    where is noted if the whole call is let through, and the program puts nothing it finds no note for."""
+    from synthesis import sends
+    step = _file_step(command, cwd)
+    return None if step is None else sends.hand_over(step, session, _after)
 
 
 def _config_apply(command: str, cwd: str, session: dict | None) -> bool:
@@ -17056,7 +17183,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
     if tool in STDIN_TOOLS:
         return check_typed(tool_input, config, cwd, session)
     if shell_tool(tool):
-        command, senders = shell_command(tool_input), []
+        command, senders, shell = shell_command(tool_input), [], tool_input.get("shell")
         for verb in [v for v in ("review", "withdraw") if "approvals " + v in command]:
             reference = _review_reference(command, cwd, "approvals", verb)
             if reference is not None:
@@ -17065,13 +17192,17 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                     return getattr(decisions, verb)(reference, config, cwd, session or {}) or "Nothing ran. No verified preview."
                 except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
                     return f"Nothing ran. The proposed action could not be verified. {exc}"
+        known = isinstance(shell, str) and os.path.basename(shell) in SHELLS  # Codex runs the line in the program its call names here,
+        if shell and isinstance(shell, str) and not (known and ("/" not in shell or _system_shell(shell, cwd))):  # so that is what is
+            command = shlex.join([shell, "-c", command]) + ("" if known else "\n" + command)  # judged, with the line itself where
+            tool_input = {**tool_input, "command": command}  # the guard reads no such program's lines (A70)
         verdict = _one_code((lambda: check_unsandboxed(tool, tool_input, cwd, session),  # ruling 2: outside the sandbox
                              lambda: check_destructive(command, config, cwd), lambda: check_runtime(command, cwd, session),  # a
                              lambda: check_self_grant(command, cwd, config, session),  # recursive delete is named as one
                              lambda: check_pr_gate(command, config, cwd, session),
                              lambda: check_deploy(command, config, cwd, session), lambda: check_tunnel(command, config, cwd, session),
                              lambda: check_dsh_command(command, cwd, session),  # DeepSeek Harness's own command (C9)
-                             lambda: check_outgoing(command, config, cwd, session),
+                             lambda: check_outgoing(command, config, cwd, session), lambda: check_file_step(command, cwd, session),
                              lambda: check_claimed(_shell_writes(command, cwd), cwd, session),
                              lambda: check_hook_writes(tool, tool_input, cwd, session),
                              lambda: senders.extend(_CALL.get("senders") or []),  # before the check below judges each git program
@@ -17155,6 +17286,6 @@ def _connector(tool: str, tool_input: dict, config: dict, cwd: str, session: dic
     that calls a local MCP server's tool is judged by this too (5.24.0). A calendar write that names a guest is
     recorded as such if it is let through, whichever rule lets it (A59)."""
     _gives_guests(tool, tool_input)
-    reason = check_chat_message(tool, tool_input) or routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
+    reason = check_chat_message(tool, tool_input, config) or routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
     return reason or check_travel(tool, tool_input, config) or (
         check_send(tool, tool_input, config, session) if _sends(tool, tool_input, config) else check_upload(tool, tool_input))

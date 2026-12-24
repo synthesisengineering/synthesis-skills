@@ -158,9 +158,37 @@ def _bracket_end(text, i):
     return -1 if j >= limit and limit < len(text) else i
 
 
+# What a variable gives, written with a pattern or an index of its own (`${path##*/}`, `${names[0]}`): no file's name.
+EXPANSION = r"\$\{[\w#!@*][^{}()<>|;&$`'\"\\\s]*\}"
+
+
+def _brace_words(chars, room=64):
+    """The words a word's braces make before a shell looks for files, in its order, each character keeping its quoting.
+    Braces with neither a list nor a range in them are text (git's `HEAD^{commit}`: most words held as a file pattern in
+    two weeks of December 2026). No words when a range, a brace left open or more than `room` keep them from being told."""
+    at = 0
+    while True:
+        start = next((i for i in range(at, len(chars)) if chars[i] in (("{", False), ("}", False))), None)
+        if start is None:
+            return [chars]
+        depth, cuts, end = 0, [start], start
+        for end in range(start, len(chars)):
+            depth += (chars[end] == ("{", False)) - (chars[end] == ("}", False))
+            cuts += [end] if depth == 1 and chars[end] == (",", False) else []
+            if not 0 < depth <= 24:
+                break
+        if depth or len(cuts) > room or (len(cuts) == 1 and ".." in "".join(c for c, _ in chars[start:end])):
+            return []
+        if len(cuts) > 1:
+            made = [_brace_words(chars[:start] + chars[a + 1:b] + chars[end + 1:], room // len(cuts)) for a, b in zip(cuts, cuts[1:] + [end])]
+            return [word for words in made for word in words] if all(made) else []
+        chars[start], chars[end], at = ("{", True), ("}", True), start + 1
+
+
 def scan(text, start, argument, close):
-    """Read a word containing filename syntax, preserving quoted sections and shell boundaries.
-    Ordinary shell words, control structures and substitutions go through the existing lexer."""
+    """Read a word containing filename syntax, preserving quoted sections and shell boundaries: where it ends, and the
+    words its brace lists make of it. Ordinary shell words, control structures and substitutions go through the existing
+    lexer."""
     if start == len(text) or text[start] in " \t\r\n;&|>)#":
         return None
     if text[start] == "(" and (not argument or text.startswith("()", start)):
@@ -169,7 +197,7 @@ def scan(text, start, argument, close):
         end = text.find("'", start + 1)
         if end < 0 or end + 1 == len(text) or text[end + 1] in " \t\r\n;&|)>":
             return None  # the usual lexer already reads a completely quoted word
-    active = unsupported = False
+    active = unsupported = braces = False
     chars, scripts = _Characters(), []
     quote, level, i = "", 0, start
     while i < len(text):
@@ -195,6 +223,11 @@ def scan(text, start, argument, close):
             continue
         if c in "'\"":
             quote, i = c, i + 1
+            continue
+        given = c == "$" and re.compile(EXPANSION).match(text, i)
+        if given:
+            chars.take(text, i, given.end(), True)
+            unsupported, i = True, given.end()
             continue
         if c == "\\" and i + 1 < len(text):
             if text[i + 1] != "\n":
@@ -249,6 +282,7 @@ def scan(text, start, argument, close):
                     if not (escaped and text[i] == "\n"):
                         chars.append((text[i], bool(inside) or escaped or text[i] in "()|"))
                     unsupported |= not escaped and inside != "'" and c in ("$", chr(96))
+                    braces |= not escaped and not inside and c in "{}"  # `[!{a,b}]` is `[!a]` and `[!b]`
                     i += 1
                 active = True
                 continue
@@ -265,12 +299,13 @@ def scan(text, start, argument, close):
             if not (chars and chars[-1] == ("(", False) and text[i + 1:i + 2] == ")"):
                 unsupported = True
         elif c in "{}":
-            unsupported = True  # nested brace expansion also changes the set of names
+            braces = True  # a list of its own words, each a name or a pattern
         chars.append((c, False))
         i += 1
     if (not active and text.find("***", start, i) < 0) or quote or level or not chars:
         return None
-    return i, Word(chars, unsupported or chars.overflow, scripts)
+    made = [] if not braces or unsupported or chars.overflow else _brace_words(list(chars))
+    return i, [Word(word, scripts=scripts) for word in made] or [Word(chars, unsupported or braces or chars.overflow, scripts)]
 
 
 def components(word):
@@ -374,10 +409,14 @@ class Component:
                     i += 1 + twice
                     continue
                 if c == "^" and i + 1 < len(chars):
-                    if depth or any(x == ("^", False) for x in chars[i + 1:]):
+                    if depth:
                         raise Unresolved("a nested filename exclusion")
-                    sub, i = self._parse(chars, i + 1, 0)
-                    sequence.append(("repeat", "!", sub))
+                    if ("^", False) in chars[i + 1:]:  # an exclusion within one (git's `HEAD^^`): any rest of the name covers it
+                        sequence.append(("star",))
+                        i = len(chars)
+                    else:
+                        sub, i = self._parse(chars, i + 1, 0)
+                        sequence.append(("repeat", "!", sub))
                     branches.append(("seq", tuple(sequence)))
                     return ("or", tuple(branches)), i
                 if c == "~" and sequence:

@@ -620,8 +620,9 @@ def claims(repo_root: str, session_id: str, staged: list[str]) -> tuple[list[str
     except (OSError, ValueError) as exc:
         return [f"the coordination board can't be read ({exc}); repair or remove that entry, then commit"], ""
     found, root = [], paths.codex_root(session_id)  # a thread an agent spawned owns with its session (R5, R11)
+    seats = board.sessions()  # read once, however many paths are staged (A98)
     for rel in staged:
-        holders = board.holders(os.path.join(repo_root, rel), exclude=session_id, root=root)
+        holders = board.holders(os.path.join(repo_root, rel), exclude=session_id, root=root, among=seats)
         if holders:
             h = holders[0]
             found.append(f"{rel}: inside a claim held by {h.session} ({h.project or '-'}: {h.goal or 'no goal'})"

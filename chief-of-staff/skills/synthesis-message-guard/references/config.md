@@ -38,7 +38,9 @@ inside a guard still block in all three, since the guard catches those itself.
 | `signature.markers` | Strings that mark a persona signature (for example the persona's emoji). |
 | `signature.domains` | Persona domains that must appear only inside a link on a link-capable channel. The check reads the message's own text, never its addressing (2026-11-15: an email the principal had approved was refused because its recipient's address was at a persona domain). A marker or a domain in these fields, at any depth, is not the signature, so it neither starts the check nor counts as the domain shown in words: the recipients and the account the call acts as (`to`, `cc`, `bcc`, `recipient`, `recipients`, `space_id`, `space_name`, `user_google_email`, `from_account`, `from_email`, `account`, `user_email`, `sender`, `calendar`), the sender and reply address (`from`, `from_name`, `fromName`, `fromEmail`, `reply_to`, `replyTo`), the message it answers (`in_reply_to`, `references`, `inReplyTo`, `in_reply_to_id`), the `subject`, and an invitation's guests and calendar (`attendees`, `attendeeEmails`, `addedAttendees`, `addedAttendeeEmails`, `removedAttendeeEmails`, `calendar_id`, `calendarId`). Every other field is read, so a footer that shows the domain as text in a body (HTML or plain), a description, a comment or a chat message is still refused. |
 | `signature.plain_url_tools` | Tool globs whose channel cannot render links, where the visible domain is the right form. Fields that never render a link are left out of the check in any tool: an RSVP's comment (`rsvp_comment`, `responseComment`), which reaches the organizer as plain text (2026-10-22). |
-| `own_repos` | Repository globs (`owner/*`, `owner/name`) whose PRs, issues and comments are the principal's own work, not sends: GitHub connector tools naming that `owner`/`repo`, and `gh` commands whose `-R`, API path or `origin` remote names it. |
+| `own_repos` | Repository globs (`owner/*`, `owner/name`) whose PRs, issues and comments are the principal's own work, not sends: GitHub connector tools (of a server or app named `github`, or listed in `github_tools`) naming that `owner`/`repo`, or both in one as Codex's GitHub app does (`repository_full_name`), and `gh` commands whose `-R`, API path or `origin` remote names it. Another service's tool is a send whatever repository its call also names. A list: a bare text names none. |
+| `github_tools` | Globs of GitHub's tools on a server whose own name is not `github`, such as a connector named by an id (`mcp__3f0c2b6e-…__*`). What they write in one of `own_repos` needs no code. None by default. |
+| `own_hosts` | The principal's other machines, as Codex's app names each in `hostId` (for example `remote-control:env_…`, which a held message to a chat there shows). A message to a Codex chat on one needs no code, and its text is reviewed ([below](#messages-between-the-principals-own-chats)). None by default. |
 | `not_send_tools` | Tool globs never treated as sends, for a tool whose name reads like one but reaches no person. A message to the principal's own chat needs no entry here ([below](#messages-between-the-principals-own-chats)). |
 | `send_commands` | Extra `[channel, regex]` pairs for shell programs that post, matched from the start of a command's words (built in: `gh`, `bkt`, `glab`, `jira`/`acli`, `osascript` Messages or Mail, and `curl`, `wget`, HTTPie writes to another host). |
 | `send_window_signatures` | Regexes; inside an open send window, a send goes without a per-message code only if one matches its text. List the signatures of the lanes the principal lets a window cover. Empty means a window covers nothing. |
@@ -655,6 +657,39 @@ apps connector, and outside a Claude Code or Codex session (a Muse session gets 
 entry is refused, since no hook's names are known there to check it by: run the command in the session that will send
 it. A spend still compares the name exactly, so no spelling spends an entry written with another.
 
+**A Slack post with its file** (5.77.0). Slack's connector takes a file in three calls: one gives an upload slot, a command
+posts the bytes to the slot's address, and one shares the file with its words. Made one by one, the second and the third
+each wait for a code, though the principal has read the words, the place and the file as one thing (four such posts on
+2026-12-21 took two codes each). In a batch the entry of the third call names the file:
+
+```json
+{"tool": "mcp__slack__slack_complete_file_upload",
+ "input": {"channel_id": "C0EXAMPLE1", "initial_comment": "The field guide, as agreed.", "title": "Field guide"},
+ "file": "/absolute/path/Field guide.pdf"}
+```
+
+The input names the conversation (`channel_id`) and may hold `initial_comment`, `title` and `thread_ts`. It holds no
+`file_id`, since the slot is asked for after the approval, so none expires while the principal reads. The command reads the
+file as it is then: its real path, size and SHA-256 are in the digest and in the listing. An empty file is refused, since
+Slack gives no slot for one. Once the code has opened the batch, in the same chat:
+
+1. Call that connector's `slack_get_file_upload_url`, in the chat itself and not in a sub-agent, with the file's name as
+   `filename`, its size in bytes as `content_length`, and nothing else. It needs no code. Each entry takes a slot of its
+   own: one that was used for another entry is refused.
+2. Run `<synthesis home>/bin/synthesis sends upload <digest prefix>:<the entry's number>:<the file ID>`, by its full path,
+   alone on the line and outside the harness's sandbox, since no shell inside one can use an approval or, in Codex, reach
+   the network. It waits for no second code there. The guard lets it go only for an unsent entry of a batch open in this
+   chat, while the file still has the approved bytes, and with a file ID this chat's own record shows that connector giving
+   for that name and size. The program posts those bytes to the slot's address on files.slack.com, follows no redirect and
+   never prints the address. Give a large file on a slow connection more time than the harness's own limit for a command
+   (two minutes in Claude Code unless the call names another): an upload that was stopped shared nothing and is run again.
+3. Make the call it prints, exactly. It goes once, on the same code. Then read the conversation and the file back.
+
+Nothing is shared before the third step. When a slot has expired (Slack answers 401 after about an hour) or an upload
+failed, ask for a new slot and run the command with its ID: the same code covers it. When the answer of the third step is
+lost, the entry stays spent, so read the conversation back before anything else. This works in Claude Code and Codex, whose
+records hold what the connector answered; elsewhere each call takes its own code.
+
 **Reviewing a batch.** `synthesis sends batch <file>` prints the file path, count, digest and exact command to request review in the same chat within 15 minutes. The digest is the SHA-256 of the canonical UTF-8 JSON with sorted keys and compact separators. `--show` displays the listing without preparing a review. Run the printed review command for the guard’s preview of every recipient and text. Every listing quotes each text as JSON and prints as it
 is a letter, mark, digit, punctuation or symbol, a plain space and a line break; every other character (a control,
 format, separator, private or unassigned one, every other space) is written as its code, and so is any character of
@@ -676,7 +711,8 @@ send. A connector entry binds the whole call, every field of its input, compared
 whose input names anything its connector fetches, reads or carries when it runs (a key naming a url, a uri, a link, a
 path, a file, an attachment, an upload, a download, media, an image, a photo, a picture, video, audio, a voice clip, a
 blob, a sticker, a thumbnail or an avatar; a key that only names one, such as `file_name`, fetches nothing) is never
-covered, since a batch binds words, not what a url, a path or a file holds when the call runs. Since 5.27.1 a connector
+covered, since a batch binds words, not what a url, a path or a file holds when the call runs. The one exception is a
+Slack post whose entry binds its file, above. Since 5.27.1 a connector
 entry the send path would never spend is refused as the batch is prepared, with the reason, so the principal is never
 asked to open it (2026-11-19: a forward carrying the original's attachments was opened and could not be spent): one
 that fetches or reads as above, one that names a file by `sha256:<hex>:<path>` reference, one whose words a rule of the
@@ -1361,11 +1397,12 @@ own voice is miscalibrated, not strict.
 
 Read this before messaging another chat with a harness's own tool, or naming one of these tools in `send_tools` or
 `not_send_tools`. A message between the principal's own chats on this Mac follows the coordination board's rule: its text is reviewed and
-it needs no code. The guard has to establish that the target is such a chat. Where it cannot, the call is a send and waits.
+it needs no code. The guard has to establish that the target is such a chat. Where it cannot, the call is a send and waits. It cannot see the
+records of a chat on another machine, so there the principal's own setting, `own_hosts`, says whose machine it is.
 
 | Tool | Goes without a code when | Otherwise |
 |---|---|---|
-| `mcp__codex_app__send_message_to_thread` | `threadId` is a Codex chat whose prompt hook ran on this Mac and whose record is still in Codex's own folder, and no `hostId` is given | waits for a code |
+| `mcp__codex_app__send_message_to_thread` | `threadId` is a Codex chat whose prompt hook ran on this Mac and whose record is still in Codex's own folder, and `hostId` is left out or is `local`, the app's name for this Mac; or `hostId` is one that `own_hosts` lists | waits for a code |
 | `mcp__ccd_session_mgmt__send_message` | always: the desktop app delivers it only to its own sessions | |
 | `SendMessage` (Claude Code) | the plugin's hook is not called for this tool, so it neither waits nor is reviewed live | `synthesis approvals review` reads its text beforehand |
 

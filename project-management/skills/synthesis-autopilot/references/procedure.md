@@ -11,12 +11,13 @@ in 4.2.0, to make room there for binding rule 14. Helpers run as
 5. **Verify.** Run synthesis-implementation-integrity or the domain's equivalent and fix what it finds.
 6. **Close.** Delete every scheduled job and read the deletion back; `close --done`, or `--incomplete "<reason>"`; release claims; write the completion report; `alert --kind done`.
 
-For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.76.1/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. At step 3 refresh [all ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. Compare the proposed IDs and tree with the project backlog using `candidate` before each full build. Work critical fixes and prerequisites first. Advance independent checks during a wait. At step 5 check each result against its own promise.
+For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.0/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. At step 3 refresh [all ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. Compare the proposed IDs and tree with the project backlog using `candidate` before each full build. Work critical fixes and prerequisites first. Advance independent checks during a wait. At step 5 check each result against its own promise.
 
 ## When the count stops the run
 
 `cycle --advanced` refuses to record an advance when the run's own items outran
-the principal's ([plan-file.md](plan-file.md#origins-and-the-count)), and the
+the principal's, or the principal's open items rose two days running or had no new
+low in three ([plan-file.md](plan-file.md#origins-and-the-count)), and the
 turn-end check asks for the same thing instead of the next item. Start nothing
 new until the principal answers: the stop holds the whole run, the one exception
 to rule 8, and a wake that finds it does no work. Bring the principal the one line
@@ -43,4 +44,5 @@ The count reads the quote's first word:
 
 An answer of continue or narrow holds for 24 hours from the time it was given.
 After that the count asks again if the run's own work still outruns the
-principal's.
+principal's. A run that stood still is asked again only after three more days
+without a new low.

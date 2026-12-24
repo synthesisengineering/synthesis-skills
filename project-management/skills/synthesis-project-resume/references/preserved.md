@@ -9,6 +9,7 @@ this file is current procedure.
 ## Contents
 
 - [What was cut and why](#what-was-cut-and-why)
+- [Step 3's own merge (2.0.2)](#step-3s-own-merge-202)
 - [The 1.1.0 SKILL.md](#the-110-skillmd)
 - [requirements.md](#requirementsmd)
 
@@ -31,6 +32,16 @@ this file is current procedure.
 - **The version history lines** at the top of 1.1.0's SKILL.md are kept below.
 - **`resume_probe.py`'s PyYAML import.** v5 code is standard library only, so
   the probe reads the index with a small parser of its own.
+
+## Step 3's own merge (2.0.2)
+
+Replaced in 2.0.3. The refresh names `synthesis worktree land <repo>`, which keeps a shared
+checkout's uncommitted work where it is and names what waits; the step named a merge of its own.
+The replaced words:
+
+> When the checkout is clean and only behind, fast-forward to the fetched
+> upstream with `git merge --ff-only '@{upstream}'` from that repository. Run
+> `synthesis resume <id> --refresh` again and verify the newest session entry.
 
 ## The 1.1.0 SKILL.md
 

@@ -254,7 +254,7 @@ A run can also spin while every cycle records an advance: each review of its own
 fix finds something new, and each finding becomes an item. The count bounds that
 ([plan-file.md](plan-file.md#origins-and-the-count)). When, over 24 hours, the run
 added more self-generated items than it closed principal ones, or the principal's
-open items rose two days running, `cycle --advanced` refuses until the principal
+open items rose two days running or had no new low in three, `cycle --advanced` refuses until the principal
 answers continue or narrow, and the turn-end check asks for the one line to bring
 them instead of the next item. The stop holds the whole run: once its blocker is
 alerted, the check names anything added or closed after the alert, whatever the
