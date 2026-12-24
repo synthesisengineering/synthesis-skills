@@ -511,3 +511,21 @@ own command (`plugin`, `workspace`, `org`, `uninstall`). Every run prints one li
 step and ends with the restart sentence. `--dry-run` prints what each harness command
 would be and changes nothing; `--no-input` never asks and names the flag it needed.
 ```
+
+## Replaced on 2026-12-24
+
+A session's start carried the offer of a newer release, the day's first. Most sessions that start are threads an app
+starts for itself, so one nobody saw had the offer, and the chat the person opened was told to make none. The first
+prompt the person types each day carries it now. The two paragraphs of harness-install.md that said otherwise, verbatim:
+
+```text
+While GitHub has a release newer than the installed runtime, each session start says so in one line, the same in
+Claude Code, Codex and Muse. One session a day is told to offer the update to the person once and, on their yes, to
+run the install line alone: the first that starts after the release is found, then the first of each later day. The
+other sessions that day are told that the release exists and not to offer it. Nothing installs by itself.
+
+A session start does not look for `gh`, since the agent's shell has a PATH of its own: it names the launcher's line
+wherever the launcher is installed and no collections are, and `synthesis update`, run in that shell, names the line
+for the Mac if the launcher refuses. Under the launcher's line it always prints the onboarding one, for a launcher
+that refuses because `gh` is not signed in to GitHub.
+```

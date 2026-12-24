@@ -600,10 +600,15 @@ at most. A check that fails or is slow changes nothing; `synthesis doctor` shows
 the reason and the release read before it. A synthesis home in a temporary folder, a trial's or a test's, starts no
 check.
 
-While GitHub has a release newer than the installed runtime, each session start says so in one line, the same in
-Claude Code, Codex and Muse. One session a day is told to offer the update to the person once and, on their yes, to
-run the install line alone: the first that starts after the release is found, then the first of each later day. The
-other sessions that day are told that the release exists and not to offer it. Nothing installs by itself.
+While GitHub has a release newer than the installed runtime, the first prompt you type each day in Claude Code, Codex
+or Muse has that chat offer you the update at the end of its reply: "synthesis 5.66.0 is out, and this Mac runs
+5.65.0. Want me to update it?" On your yes it runs `synthesis update`, which asks GitHub again, and then the line that
+prints. Nothing installs by itself.
+
+The offer counts once a reply has made it. Until then, the next prompt you type, in any chat, carries it. A prompt
+nobody typed carries none and uses none up: a scheduled task's, a background task's report, a run of `claude -p` or
+`codex exec`, a thread an app starts for itself. A DeepSeek chat makes none, since DeepSeek's sandbox refuses an
+install's writes.
 
 `synthesis update` asks GitHub at once and prints the installed version, the latest release and the one line that
 installs it:
@@ -631,12 +636,12 @@ curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skil
 
 It fetches the release into `~/.synthesis/v5/source` and leaves that checkout detached, so `git pull` there fails;
 rerun `onboard.sh` to update a clean source checkout. `synthesis doctor --latest` says whether a newer release exists.
-A session start does not look for `gh`, since the agent's shell has a PATH of its own: it names the launcher's line
-wherever the launcher is installed and no collections are, and `synthesis update`, run in that shell, names the line
-for the Mac if the launcher refuses. Under the launcher's line it always prints the onboarding one, for a launcher
-that refuses because `gh` is not signed in to GitHub.
+The offer does not look for `gh`, since the agent's shell has a PATH of its own: for a `synthesis update` that cannot
+reach GitHub, it names the launcher's line wherever the launcher is installed and no collections are. `synthesis
+update`, run in that shell, names the line for the Mac. Under the launcher's line it always prints the onboarding one,
+for a launcher that refuses because `gh` is not signed in to GitHub.
 
-`"update_check": false` in `~/.synthesis/v5/config.json` turns the daily check and the session-start line off;
+`"update_check": false` in `~/.synthesis/v5/config.json` turns the daily check and the offer off;
 `synthesis update` still asks when it is run. In an organization's workspace, rerunning the organization install stays
 the update of the workspace's instructions and skills: `synthesis update` covers the synthesis release alone.
 

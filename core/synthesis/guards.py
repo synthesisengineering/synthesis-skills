@@ -3096,6 +3096,21 @@ def _after_directory_move(state):
     return successful, joined, state[2]
 
 
+def _line_script(found: list, feeds: list, bodies: dict) -> str:
+    """Every text a line feeds its programs, as one shell script: what a script the line writes and runs may hold or run.
+    One that is Python's, fed to python or written to a .py file by a redirect, stays a Python program there: read as a
+    shell's, its lists and quotes were patterns and words no shell is given, and such a line waited for a code
+    (December 24, 2026)."""
+    named = {text for path, text in bodies.items() if path.endswith(".py")}
+    texts, mark = [], "PYTHON"
+    for (words, _), text in zip(found, feeds):
+        python = text in named or (os.path.basename(words[0]).startswith("python") and _program(words)[0] == "stdin")
+        while mark in text:
+            mark += "_"
+        texts += [f"python3 - <<'{mark}'\n{text}\n{mark}" if python and _tree(text) else text] if text.strip() else []
+    return "\n".join(texts)
+
+
 def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: bool, mode: dict, todo: list, bodies: dict | None = None,
           directory_contexts=None) -> list:
     """The commands of a line read from one starting point (its item, the folder, the one before it, pushd's stack, the
@@ -4548,6 +4563,7 @@ def _granting_text(script: str, head: str) -> str:
 HOOK_RUN = _Pattern(r"(?:^|/)(?:synthesis-hook|synthesis/hook\.py)$|^synthesis\.hook$")
 ASSIGNED = _Pattern(r"(?:^|(?<=[\s;&|({'\"]))([A-Za-z_]\w*)(\+?)=(\"[^\"\n]*\"|'[^'\n]*'|\$\([^()\n]*\)[^\s;&|()<>\"']*|[^\s;&|()<>\"']*)")
 LOOPED = _Pattern(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)")
+LINES = _Pattern(r"(\bfor\s+\w+\s+in\s+)\$\{\(@?f\)(\w+)\}(?=[ \t]*[;\n])")  # zsh's loop over a value's lines
 USED = _Pattern(r"\$\{[=~^]?([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}|\$([A-Za-z_]\w*)")  # zsh's ${=name} too (H14 R2-1)
 READINGS = 32  # past this many, a variable the command gives several values stays as written
 
@@ -4641,7 +4657,10 @@ def _own_text(text: str) -> str:
 
 def _resolved(text: str, whole: bool = True) -> list[str]:
     """Read filename patterns in both literal commands and commands whose variables expand to patterns."""
-    readings = _variable_readings(text, whole) if "$" in text else [str(text)]
+    def lines(m):  # read as a loop over the value itself, where each one the line gives it is one command's output, no more
+        given = re.findall(rf"(?<!\w){m[2]}\+?=((?:\$\([^()\n]*\)|\"\$\([^()\n]*\)\")(?=[\s;&|])|)", m.string)
+        return f"{m[1]}${{{m[2]}}}" if given and all(given) else m[0]
+    readings = _variable_readings(LINES.sub(lines, text), whole) if "$" in text else [str(text)]
     result = list(readings)
     if whole or re.search(r"\bzsh\b", text):
         for put in readings:
@@ -5297,7 +5316,7 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
         if isinstance(target, shell_patterns.Selected):
             targets.append(path)
         else:
-            targets.extend(_globbed(path, True, may_be_literal=may_be_literal))
+            targets.extend(_stands_for(path, may_be_literal))
 
     for text in _resolved(command):
         writes = []
@@ -5334,6 +5353,7 @@ def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | N
     me = paths.session_id(session)
     for target in dict.fromkeys(targets):
         real = os.path.realpath(os.path.join(cwd, os.path.expanduser(os.path.expandvars(target))))
+        real = real[:-2] if real.endswith(OVER) else real  # a claim on any file under it, however deep, counts
         held = board.holders(real, exclude=me, among=_once("board", board.sessions))
         if held:
             return (f"Refused: {real} is claimed by session {held[0].session} (project {held[0].project or '-'}: "
@@ -6893,7 +6913,7 @@ class Unproven(str):
     protected folder. Any reading that is refused outright is refused first."""
 
 
-_CALL: dict = {"codes": {}, "ran": {}, "proofs": {}, "files": {}, "real": {}, "looks": {}, "unplaced": False, "until": 0.0, "started": False, "approved": False}  # one call's script texts, their marks, its proofs, where its paths lead, what its programs are, whether where its commands run could be told, its deadline, and a run the principal approved
+_CALL: dict = {"codes": {}, "ran": {}, "proofs": {}, "files": {}, "real": {}, "looks": {}, "unplaced": False, "unmatched": "", "until": 0.0, "started": False, "approved": False}  # one call's script texts, their marks, its proofs, where its paths lead, what its programs are, whether where its commands run could be told, its deadline, and a run the principal approved
 CALL_SECONDS, PROOFS_A_CALL = 3.0, 8  # under the hook's own 4 s; past either, a command waits rather than spins (finding 12)
 
 
@@ -6969,7 +6989,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("decisions", "prepare review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check main notice"),  # the daily release check's cache (A88)
+    ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check look main offer told"),  # the daily release check's cache (A88)
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
     ("hook", "_batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
@@ -7705,6 +7725,7 @@ SUBSCRIPTED = _Pattern(r"(?:^|(?<=[\s;&|({]))([A-Za-z_]\w*)\[[^\]\n]*\]\+?=")  #
 
 
 GLOB_NAMES, GLOB_FOLDERS, GLOB_ENTRIES = 1024, 256, 32768  # bound the matches, folders and directory entries inspected
+TREE_ENTRIES = 131072  # the names `_hooks_under` looks at in a folder a command changes throughout
 
 
 def _filename_args(words: list, cwd: str, literal: bool) -> list:
@@ -7801,6 +7822,50 @@ def _globbed(path: str, hidden: bool = False, *, where: str = "", may_be_literal
     except re.error:  # a simple reversed range on Apple's Python matches no filename
         return [literal]
     return found
+
+
+def _stands_for(path: str, may_be_literal: bool = True) -> list:
+    """The names a target stands for (`_globbed`). A folder a command changes throughout (`GONE`, `OVER`) that holds more
+    than that lists stands for itself and the hooks folders in it, where the change can reach nothing else (`_hooks_under`):
+    whatever else it holds lies in that folder (December 2026: deleting or moving a build folder waited for a code). One at
+    the top of the account, or of its Library, is left to the person: Documents, Pictures, Messages, iCloud Drive."""
+    end, was = next((e for e in (OVER, GONE) if path.endswith(e)), ""), _CALL["unmatched"]
+    _CALL["unmatched"] = ""
+    found = _globbed(path, True, may_be_literal=may_be_literal)
+    if end and _CALL["unmatched"]:
+        _CALL["unmatched"] = ""
+        body, own = path[:-len(end)], [_real(os.path.expanduser(place)) for place in ("~", "~/Library", "~/Library/Mobile Documents")]
+        tops = _globbed(body, True)
+        named = tops + [os.path.dirname(body)] * body.endswith("/*")  # `rm -rf ~/Documents/*` empties the folder
+        whole = not _CALL["unmatched"] and not any(os.path.dirname(_real(top)) in own for top in named)
+        hooks = [_once(("hooks under", top, end), lambda top=top: _hooks_under(top, end == OVER)) for top in tops] if whole else [None]
+        _CALL["unmatched"] = path if None in hooks else ""
+        found = found if None in hooks else [top + end for top in tops] + [folder for some in hooks for folder in some]
+    _CALL["unmatched"] = _CALL["unmatched"] or was
+    return found
+
+
+def _hooks_under(top: str, through: bool) -> list | None:
+    """The hooks folders in a folder a command changes throughout; None where that change may reach more than this folder:
+    it holds a repository, or the hooks folder of the one it lies in, whose programs git runs; it holds a link or a file
+    with a second name, and the command writes `through` what is there (a copy onto it, chmod -R); or it holds more names
+    than are looked at."""
+    found, queue, seen, hooks = [], [top], 0, _hook_path(top)
+    if hooks and paths.inside(hooks, _real(top)):
+        return None
+    while queue:
+        try:
+            with os.scandir(queue.pop()) as scan:
+                for entry in scan:
+                    seen, folder = seen + 1, entry.is_dir(follow_symlinks=False)
+                    if entry.name == ".git" or seen > TREE_ENTRIES or (seen % 64 == 0 and time.monotonic() > _CALL["until"]) or (
+                            through and not folder and (entry.is_symlink() or entry.stat(follow_symlinks=False).st_nlink > 1)):
+                        return None
+                    queue += [entry.path] * folder
+                    found += [entry.path] * (folder and entry.name in ("hooks", ".githooks"))
+        except OSError:
+            return None
+    return found if len(found) <= GLOB_NAMES else None
 
 
 def _shared(path: str, roots: list) -> str:
@@ -11637,7 +11702,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         target = _real(os.path.join(where, os.path.expanduser(words[0] if "/" in words[0] and head not in SHELLS else next(
             (w for w in words[1:] if not w.startswith(("-", "+"))), "")))) if runs else ""
         runs = runs and not _kinds_at(target) & {"startup", "snapshots"}  # what a shell runs at its start anyway (22.26)
-        body = ("\n".join(f for f in feeds if f.strip()) or _script_file(words, where) or "") if runs and target in written else (
+        body = (_line_script(found, feeds, bodies) or _script_file(words, where) or "") if runs and target in written else (
             _script_file(words, where) if runs else None)  # one the line writes: its bodies, else the file as it stands; built at run time, unread
         if body == TOO_LARGE:
             pass  # held already, as a script whose deploys cannot be read (5.20.1)
@@ -11677,7 +11742,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         why = ("writes to a place this guard cannot read (the target starts with a variable or a substitution the command "
                "does not set) while it names the synthesis state folder, its board or a harness's transcripts")
     targets = [os.path.join(w, t) for t, w in asked]
-    real = [_real(m) for t in targets for w in wheres for m in _globbed(os.path.join(w, os.path.expanduser(t)), True)]  # as the shell expands a pattern
+    real = [_real(m) for t in targets for w in wheres for m in _stands_for(os.path.join(w, os.path.expanduser(t)))]  # as the shell expands a pattern
     real += [aim.rstrip(os.sep) + t[len(link):] or os.sep for t in real for link, aim in linked if t not in links and paths.inside(t, link)]  # through a link made here
     real += [os.path.join(t, store.name) for t in real] if mine else []  # a copy into its folder
     owned = next((o for o in map(_cli_owned, real) if o), "") if not why else ""
@@ -16192,13 +16257,13 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
                 return sends.review_proposal(reference, origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 return f"The send preview could not be verified: {exc}"
-    posts, writes, feeds = [], [], []
+    posts, writes, feeds, given = [], [], [], {}
     # Read the command and its redirects together so a body file it rewrites before posting is judged as written.
-    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes)
+    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes, bodies=given)
     written = {paths.real(os.path.join(w, os.path.expanduser(t))) for t, w in writes} | {
         paths.real(os.path.join(where, t)) for words, where in commands if os.path.basename(words[0]) in COPIERS | {"tee"}
         for t in (words[-1:] if os.path.basename(words[0]) in COPIERS else words[1:])}
-    found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
+    found = _acts_in_line(command, cwd, written, _line_script(commands, feeds, given), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
     posts += [(a[0], a[2], where) for _, where, a in found]
     values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
@@ -16840,10 +16905,15 @@ def _hook_folder(path: str) -> str:
     for mark in re.finditer(r"/hooks(?=/|$)", real):  # a git dir's own hooks: a bare repository's, a common dir's
         if os.path.isfile(os.path.join(real[:mark.start()], "HEAD")) and os.path.isdir(os.path.join(real[:mark.start()], "objects")):
             return real[:mark.end()]
-    user, local, _, gitdir, top, common = _git_scopes(os.path.dirname(real), lambda name: os.environ.get(name, ""))
-    value = next((v for k, v in reversed(user + local) if k == "core.hookspath"), None)
-    folder = paths.real(os.path.join(top, _home(value))) if value else ""
+    folder = _hook_path(os.path.dirname(real))
     return folder if folder and paths.inside(real, folder) and folder != paths.real(str(paths.home() / "git-hooks")) else ""
+
+
+def _hook_path(folder: str) -> str:
+    """The hooks folder core.hooksPath names for the repository `folder` lies in, or ''."""
+    user, local, _, _, top, _ = _git_scopes(folder, lambda name: os.environ.get(name, ""))
+    value = next((v for k, v in reversed(user + local) if k == "core.hookspath"), None)
+    return paths.real(os.path.join(top, _home(value))) if value else ""
 
 
 def _hooks_pointed(words: list, where: str) -> str:

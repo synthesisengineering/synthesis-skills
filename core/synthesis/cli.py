@@ -684,8 +684,8 @@ def cmd_approvals(args) -> int:
     session = _shell(args)
     if getattr(args, "action", ""):
         if args.action != "prepare" or not args.file:
-            print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it or withdraw an ask, "
-                  "from the complete command on a line of its own.", file=sys.stderr)
+            print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it or withdraw an ask, from "
+                  f"the complete command on a line of its own, which starts with {paths.home() / 'bin/synthesis'}.", file=sys.stderr)
             return 1
         if paths.harness() == "dsh":  # its sandbox refuses the write a preparation makes, and the guard's hold is the ask (C9)
             print("Nothing ran. A DeepSeek chat prepares nothing: make the call the principal asked for, and when the guard "
@@ -711,7 +711,7 @@ def cmd_approvals(args) -> int:
     if rows:
         print("To decline before dispatch, type reject followed by the code in this chat. You can also type withdraw followed by the code. Use the provider receipt to confirm delivery.")
         if paths.harness() not in ("dsh", "muse"):  # neither can preview an action, so neither withdraws one so
-            print("An ask that no longer applies: run its review command with withdraw in place of review, or synthesis approvals withdraw --all.")
+            print(f"An ask that no longer applies: run its review command with withdraw in place of review. For all of them: {paths.home() / 'bin/synthesis'} approvals withdraw --all")
     else:
         print("No outstanding approvals in this chat.")
     return 0

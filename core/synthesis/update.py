@@ -1,13 +1,14 @@
-"""A newer release, found without anyone asking and offered once a day (A88; R7, R8).
+"""A newer release, found without anyone asking and offered once a day, where a person types (A88; R7, R8).
 
 The check is one `git ls-remote --tags --refs` of the public repository, through the judging path's git runner, at
 most once a day for a synthesis home. Its answer and its time are kept in state/update.json. No hook waits for it: a
 session start reads that file alone and, when the last asking is a day old, starts `synthesis update` from the home's
 own launcher, detached. A check that fails or is slow changes only the time and the reason, which `synthesis doctor`
-shows. `"update_check": false` in the config turns the daily check and its notice off; `synthesis update` still asks.
+shows. `"update_check": false` in the config turns the daily check and its offer off; `synthesis update` still asks.
 
-While the file names a release newer than the running runtime, each session start says so in one line. The first of a
-day is also told to offer the update to the person, with the line that installs it; the rest that day are told not to.
+While the file names a release newer than the running runtime, the first prompt a person types each day carries the
+offer for that chat to make (`offer`). A session's start carries none: nine in ten are threads an app starts for itself,
+and one of those had the day's offer, unseen (December 24, 2026). It counts once the reply names the release (`told`).
 Nothing here installs: the line is one the project already documents (`line`), and only `synthesis update`, in a
 terminal and on the person's yes, runs it.
 """
@@ -26,7 +27,8 @@ ONBOARD = "curl -fsSL https://raw.githubusercontent.com/synthesisengineering/syn
 
 def cache(home=None):
     """Where the last asking is kept: when it began (`asked`), the highest release read and when (`latest`, `checked`),
-    why the last one read none (`error`), and when a session was last told to offer the update (`offered`)."""
+    why the last one read none (`error`), when a chat was last given the offer to make (`offered`), and which one, until
+    that turn ends (`to`)."""
     return (home or paths.home()) / "state" / "update.json"
 
 
@@ -114,35 +116,50 @@ def _start():
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def notice(now=None, start=None) -> str:
-    """A session start's one line while the cache names a release newer than this runtime; '' otherwise, and where the
-    config's `update_check` is false or cannot be read. It asks GitHub nothing: when the last asking is a day old it
-    writes down that one begins now and starts it without waiting (`start`; by default this home's own launcher, and
-    never for a home in a temporary folder, a trial's or a test's). Once a day the first start is told to offer the
-    update, with the line that installs it; the others are told not to. Of the cache, only a version's digits reach
-    the line."""
-    now = time.time() if now is None else now
+def _on() -> bool:
+    """Whether the daily check is on. A config nobody can read may be the one that turned it off."""
     try:
-        if paths.config().get("update_check", True) is False:
-            return ""
+        return paths.config().get("update_check", True) is not False
     except (OSError, ValueError):
-        return ""  # a config nobody can read may be the one that turned the check off
-    kept = paths.read_json(cache())
-    if not _fresh(kept, "asked", now) and (start or not paths.in_temporary_directory(paths.home())) and _change(
-            lambda held: None if _fresh(held, "asked", now) else {**held, "asked": now}):
+        return False
+
+
+def look(now=None, start=None) -> None:
+    """A session start's part. It asks GitHub nothing: when the last asking is a day old it writes down that one begins
+    now and starts it without waiting (`start`; by default this home's own launcher, and never for a home in a
+    temporary folder, a trial's or a test's)."""
+    now = time.time() if now is None else now
+    if not _fresh(paths.read_json(cache()), "asked", now) and _on() and (start or not paths.in_temporary_directory(
+            paths.home())) and _change(lambda held: None if _fresh(held, "asked", now) else {**held, "asked": now}):
         (start or _start)()
-    newer = install.version_tuple(str(kept.get("latest") or ""))
-    if newer <= install.version_tuple(__version__):
+
+
+def offer(session: str, now=None) -> str:
+    """What a prompt the person typed carries while the cache names a release newer than this runtime, once a day: the
+    offer its chat is to make, in words the turn-end check lets through, and what to run on a yes. '' otherwise, and where
+    the config's `update_check` is false or cannot be read. Of the cache, only a version's digits reach the line."""
+    now = time.time() if now is None else now
+    newer = install.version_tuple(str(paths.read_json(cache()).get("latest") or ""))
+    if newer <= install.version_tuple(__version__) or not _on() or not _change(
+            lambda held: None if _fresh(held, "offered", now) else {**held, "offered": now, "to": session}):
         return ""
     newer = ".".join(map(str, newer))
-    said = f"synthesis {newer} is released, and this Mac runs {__version__}."
-    if not _change(lambda held: None if _fresh(held, "offered", now) else {**held, "offered": now}):
-        return said + (" Do not offer the update in this session: one session a day is told to. If the person asks, "
-                       "`synthesis update` prints the line that installs it.")
-    text, words = line("v" + newer)
-    how = "run this line alone, with nothing else on it" if words else "give them this line to run in their own terminal"
-    return (f"{said} Offer the person the update once. On their yes, {how}: `{text}`. Install nothing without their yes."
-            + (" If the line refuses, `synthesis update` names the line for this Mac." if words else ""))
+    said, (text, words) = f"synthesis {newer} is out, and this Mac runs {__version__}.", line("v" + newer)
+    ask, how = (("Want me to update it?", "run this line alone, with nothing else on it") if words else
+                ("Want the line that updates it?", "give them this line to run in their own terminal"))
+    return (f'{said} Offer the person the update once: end this reply with "{said} {ask}" On their yes, run `synthesis '
+            f"update`: it asks GitHub again and names the line that installs the newest release. If it cannot ask, {how}: "
+            f"`{text}`. Install nothing without their yes.")
+
+
+def told(session: str, reply: str, ended: bool = True) -> None:
+    """A reply of the turn an offer was given to. One that names the release made the offer, whether the turn ends with it
+    or it is sent back. A turn that `ended` with none that does gives the day back: the next prompt the person types, in
+    any chat, carries the offer. One the harness hands over no reply for is taken as made."""
+    def after(held):
+        made = not reply or str(held.get("latest")) in reply
+        return {**held, "to": "", "offered": held.get("offered") if made else 0} if held.get("to") == session and (made or ended) else None
+    _change(after, wait=True)
 
 
 def main(fetch=None, tty=None, read=input, run=None) -> int:
