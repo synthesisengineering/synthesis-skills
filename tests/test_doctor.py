@@ -2869,21 +2869,23 @@ def test_the_doctor_names_the_log_a_schedule_names_and_a_schedule_that_logs_in_t
     agents, stamp = tmp_path / "LaunchAgents", tmp_path / "export.json"
     agents.mkdir()
     loaded = lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", "")           # noqa: E731
-    assert doctor.check_job_logs(agents) == []
+    assert doctor.check_job_logs(agents, tmp_path) == []
     own = f'"{install._home() / "bin" / "synthesis"}" sessions export --all --scheduled'
     export, nudge = (agents / f"com.synthesis.{name}.plist" for name in ("sessions-export", "day-end-nudge"))
     kept = str(Path.home() / "Library" / "Logs" / "synthesis" / "x.log")
     _schedule(export, {"ProgramArguments": ["/bin/bash", "-lc", own], "StandardOutPath": kept, "StandardErrorPath": kept})
     assert "read ~/Library/Logs/synthesis/x.log" in doctor.check_sessions_export(export, stamp, 0, loaded).detail
     _schedule(nudge, {"ProgramArguments": ["/bin/bash", "-lc", "x"], "StandardErrorPath": "/tmp/nudge.err"})
-    [found] = doctor.check_job_logs(agents, "codex")
+    (tmp_path / "agent-cli").write_text("codex\n")
+    [found] = doctor.check_job_logs(agents, tmp_path)
     assert found.status == "warn" and "setup.py plugin --day-end codex" in found.detail and "--sessions-export" not in found.detail
     _schedule(export, {"ProgramArguments": ["/bin/bash", "-lc", own], "StandardOutPath": "/private/tmp/x.log"})
-    [found] = doctor.check_job_logs(agents)
+    (tmp_path / "agent-cli").unlink()
+    [found] = doctor.check_job_logs(agents, tmp_path)
     assert "setup.py plugin --sessions-export --day-end auto" in found.detail
     _schedule(export, b"not a schedule")
     _schedule(nudge)
-    assert doctor.check_job_logs(agents) == [] and "read the log its file names" in doctor.check_sessions_export(
+    assert doctor.check_job_logs(agents, tmp_path) == [] and "read the log its file names" in doctor.check_sessions_export(
         _schedule(export), stamp, 0, loaded).detail
 
 

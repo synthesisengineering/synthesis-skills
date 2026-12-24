@@ -5546,10 +5546,10 @@ CORE_BUDGET += 25
 PLUGIN_BUDGET += 25
 
 # 5.78.0 Both schedules logged in /tmp, where a sandboxed shell can put a link that launchd follows with the account's full
-# access. CORE, 20 more: install.job_logs 8 and doctor.check_job_logs 8, a log there named, with 4 blank lines. setup.py 10:
-# _job_log 7 with its 2 blank lines, and register_day_end 1.
-CORE_BUDGET += 20
-PLUGIN_BUDGET += 20 + 10
+# access. CORE, 25 more: install.job_logs 8 and doctor.check_job_logs 9, a log there named, with 4 blank lines; and in review.py
+# 4, the machine review running that check 2 and its step 2. setup.py 10: _job_log 7 with its 2 blank lines, register_day_end 1.
+CORE_BUDGET += 25
+PLUGIN_BUDGET += 25 + 10
 
 # 5.78.0 Codex shows a plugin's symbol from the plugin's own folder, so each collection carries the one its listing names.
 # build_collections.py 4: the images read with the licenses 1 and its docstring 1, and a named image that is not there refused 2.

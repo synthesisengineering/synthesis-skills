@@ -152,6 +152,8 @@ def _fix(check) -> tuple:
         return "agent", "synthesis sessions export --all"
     if name == "sessions export" or name == "scheduled fetch" and "not fetched:" not in detail:
         return "agent-with-code", f"{setup} plugin --sessions-export"
+    if name == "schedule logs":  # the line names which of the two to write again
+        return "agent-with-code", setup + detail.split("setup.py", 1)[1]
     if name in ("codex hooks feature", "codex instruction bytes", "codex board access", "claude transcripts"):
         return "agent-with-code", f"{setup} plugin --clients {name.split()[0]}"
     if name.startswith("sessions repo ") and "not cloned" not in detail and " GB" not in detail:
@@ -366,6 +368,8 @@ def schedules(report, home: Path, config, run, platform: str) -> None:
     report.read["schedules"] = len(plists)
     report.doctor(doctor.check_sessions_export(folder / f"{EXPORT}.plist", state / "export.json", run=run, command=home / "bin" / "synthesis"),
                   "schedules", EXPORT)
+    for check in doctor.check_job_logs(folder, home):
+        report.doctor(check, "schedules")
     report.doctor(doctor.check_fetch(state / "fetch.json", config or {}), "schedules")
     for plist in (p for p in plists if p.stem != EXPORT):
         programs = install.scheduled(plist)

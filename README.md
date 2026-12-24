@@ -214,8 +214,9 @@ the plugin with that harness's own commands, installs the runtime, links the `sy
 command, and for Codex declares the four hooks in `~/.codex/hooks.json`, the only copy of
 them Codex runs, sets `[features] hooks = true`, raises
 `project_doc_max_bytes` to at least 98,304 and lets the sandbox write the synthesis board
-and outbox (`~/.synthesis/v5/board` and `~/.synthesis/v5/outbox`, through a permissions
-profile) in `~/.codex/config.toml`, after a backup.
+and outbox (`~/.synthesis/v5/board` and `~/.synthesis/v5/outbox`) and the other places where
+a session keeps its own records (through a permissions profile) in `~/.codex/config.toml`,
+after a backup.
 
 These are the native commands it runs, if you would rather type them yourself:
 

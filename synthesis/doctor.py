@@ -644,12 +644,13 @@ def check_sessions_export(plist: Path, stamp: Path, now: float = 0, run=subproce
     return Check("ok", "sessions export", f"every hour; the last one finished {age * 60:.0f} min ago")
 
 
-def check_job_logs(agents: Path, agent: str = "auto") -> list:
+def check_job_logs(agents: Path, home: Path) -> list:
     """The schedules of synthesis whose log lies in /tmp, where both were written until 2026-12-24: a sandboxed chat's
     shell may put a link there, and launchd opens the log with the account's full access (H1)."""
-    ways = {"com.synthesis.sessions-export": "--sessions-export", "com.synthesis.day-end-nudge": f"--day-end {agent}"}
+    ways = {"com.synthesis.sessions-export": "--sessions-export",
+            "com.synthesis.day-end-nudge": f"--day-end {_text(home / 'agent-cli').strip() or 'auto'}"}
     there = [way for label, way in ways.items() if any(
-        os.path.realpath(os.path.dirname(log)) == "/private/tmp" for log in install.job_logs(agents / f"{label}.plist"))]
+        os.path.realpath(os.path.dirname(log)) in ("/tmp", "/private/tmp") for log in install.job_logs(agents / f"{label}.plist"))]
     return [Check("warn", "schedule logs", "a scheduled job writes its log in /tmp, where a sandboxed chat can put a link in its place: "
                   f"run python3 <synthesis-onboarding>/scripts/setup.py plugin {' '.join(there)}")] if there else []
 
@@ -2269,7 +2270,7 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
     if sys.platform == "darwin":
         checks.append(check_sessions_export(Path.home() / "Library" / "LaunchAgents" / "com.synthesis.sessions-export.plist",
                                             home / "sessions" / ".state" / "export.json", command=home / "bin" / "synthesis"))
-        checks += check_job_logs(Path.home() / "Library" / "LaunchAgents", _text(home / "agent-cli").strip() or "auto")
+        checks += check_job_logs(Path.home() / "Library" / "LaunchAgents", home)
         try:
             fetching = paths.config()
         except (OSError, ValueError):

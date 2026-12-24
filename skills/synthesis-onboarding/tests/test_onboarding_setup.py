@@ -499,15 +499,18 @@ def test_configure_codex_backs_up_before_writing(tmp_path, monkeypatch):
     assert (setup.paths.home() / "state" / "requests").is_dir()
 
 
-def test_the_install_reference_and_the_readme_name_both_folders_setup_lets_codex_write():
+def test_the_install_reference_and_the_readme_name_the_places_setup_lets_codex_write():
     reference = " ".join((Path(setup.__file__).resolve().parents[1] / "references" / "harness-install.md")
                          .read_text(encoding="utf-8").split())
     readme = " ".join((setup.REPO / "README.md").read_text(encoding="utf-8").split())
     for folder in ("`~/.synthesis/v5/board`", "`~/.synthesis/v5/outbox`"):
         assert folder in reference and folder in readme, folder
     assert "Only the board is granted" not in reference  # the earlier text
-    for said in ("stage a file", "Only those two are granted", "`~/.synthesis/v5/approvals` holds approvals and send windows"):
+    for said in ("stage a file", "`~/.synthesis/v5/approvals` holds approvals and send windows"):
         assert said in reference, said
+    granted = reference[reference.index("The places a session keeps its own records in"):]  # each by name, from the one list
+    for place in (*(f"`{p}`" for p in setup.paths.WRITABLE), *(f"`~/.synthesis/{p}`" for p in setup.sandbox.WRITABLE_BESIDE)):
+        assert place in granted, place
     # and the reference that tells sessions why the board has its own folder no longer calls it the only one granted
     coordination = " ".join((setup.REPO / "skills" / "synthesis-project-management" / "references" / "coordination.md")
                             .read_text(encoding="utf-8").split())
