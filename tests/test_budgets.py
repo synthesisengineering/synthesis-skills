@@ -5462,6 +5462,13 @@ PLUGIN_BUDGET += 190 + 44 + 9
 CORE_BUDGET += 15 + 17 + 5
 PLUGIN_BUDGET += 15 + 17 + 5
 
+# 5.77.0 A pull request in a repository of the principal's own waited when Codex's GitHub app opened it (A93; 2026-12-24: 33
+# codes in ten days), and a mail or chat send that named such a repository among its arguments did not wait. CORE, 6 more,
+# in sends.py: tool_repo's docstring 3, the repository's whole name 1, one name for all that are given and only for GitHub's
+# tools 1, and its form 1.
+CORE_BUDGET += 6
+PLUGIN_BUDGET += 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

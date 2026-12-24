@@ -15021,7 +15021,7 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     2026-10-13), or any server's `send_message` that addresses a mailbox or Chat space (the Gmail connector's
     server name is an id no name pattern can anticipate). Work in the principal's own repositories is not a send."""
     from synthesis import sends
-    if sends.own_repo(sends.tool_repo(tool_input), config):
+    if sends.own_repo(sends.tool_repo(tool, tool_input), config):
         return False
     if (_own_chat(tool, tool_input) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
         return False  # his own chat, unless his settings name the tool as a send

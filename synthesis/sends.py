@@ -107,9 +107,15 @@ def own_repo(repo: str, config: dict) -> bool:
     return bool(repo) and any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in config.get("own_repos", []))
 
 
-def tool_repo(tool_input: dict) -> str:
+def tool_repo(tool: str, tool_input: dict) -> str:
+    """The repository a GitHub tool's call names, by `owner` and `repo` or whole, as Codex's GitHub app does (2026-12-24: 33
+    codes in ten days went to pull requests in the principal's own); "" for two names that differ, for one that is no
+    owner/name, and for every other tool, whose words go to people whatever repository it is given beside them."""
     owner, repo = tool_input.get("owner"), tool_input.get("repo")
-    return f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) else ""
+    named = [f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) else ""] if owner or repo else []
+    named += [tool_input[k] for k in ("repository_full_name", "repo_full_name") if k in tool_input]
+    name = named[0] if "github" in tool.lower() and named and all(n == named[0] for n in named) else ""
+    return name if isinstance(name, str) and re.fullmatch(r"[\w.-]+/(?!\.\.?$)[\w.-]+", name) else ""
 
 
 def _origin(cwd: str) -> str:

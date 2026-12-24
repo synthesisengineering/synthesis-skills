@@ -44,6 +44,39 @@ def test_a_jira_comment_waits_for_a_code_and_work_in_an_own_repository_does_not(
     assert "approval" in guards.check("mcp__github__create_pull_request", {**pr, "owner": "team"}, CONFIG)
 
 
+@pytest.mark.parametrize("names,waits", [
+    ({"repository_full_name": "me-owner/tools"}, False),
+    ({"repo_full_name": "Me-Owner/tools"}, False),
+    ({"repository_full_name": "me-owner/tools", "owner": "me-owner", "repo": "tools"}, False),
+    ({"repository_full_name": "team/app"}, True),
+    ({}, True),
+    ({"repository_full_name": "team/app", "owner": "me-owner", "repo": "tools"}, True),  # two names that differ
+    ({"repository_full_name": "me-owner/tools", "repo_full_name": "team/app"}, True),
+    ({"repository_full_name": "me-owner/../team/app"}, True),  # a path that leads out of it
+    ({"owner": "me-owner", "repo": "../team/app"}, True),
+    ({"owner": "me-owner", "repo": ".."}, True),
+    ({"owner": "me-owner"}, True),
+    ({"repository_full_name": ["me-owner/tools"]}, True),
+    ({"repository_full_name": None}, True),
+])
+def test_codexs_github_app_names_an_own_repository_whole(names, waits):
+    """2026-12-24: 33 of one person's codes in ten days went to pull requests in repositories of their own."""
+    pr = {**names, "head": "fix", "base": "main", "title": "Fix", "body": "Fixes the parser."}
+    assert ("approval" in (guards.check("mcp__codex_apps__github__create_pull_request", pr, CONFIG) or "")) is waits
+
+
+@pytest.mark.parametrize("tool,given", [
+    ("mcp__ws__send_gmail_message", {"to": "sam@example.com", "subject": "Hi", "body": "<p>Hello</p>", "body_format": "html"}),
+    ("mcp__13d2__slack_send_message", {"channel_id": "C0123456789", "message": "Hello"}),
+    ("mcp__85ff__addCommentToJiraIssue", {"issueIdOrKey": "AB-1", "commentBody": "Done."}),
+    ("mcp__552d__execute_zapier_write_action", {"action": "send", "params": {"to": "sam@example.com"}}),
+])
+def test_a_message_by_another_service_waits_whatever_repository_it_is_given(tool, given):
+    """Named among a mail's arguments, a repository of one's own once let the mail go with no code."""
+    for names in ({"owner": "me-owner", "repo": "tools"}, {"repository_full_name": "me-owner/tools"}):
+        assert "approval" in (guards.check(tool, {**given, **names}, CONFIG) or ""), names
+
+
 @pytest.mark.parametrize("command,posts", [
     ('gh pr comment 12 -R team/app --body "Looks good."', True),
     ('gh pr comment 12 -R me-owner/tools --body "Looks good."', False),
