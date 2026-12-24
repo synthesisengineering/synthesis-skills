@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import re
@@ -26,9 +27,16 @@ def isolated_home(tmp_path, monkeypatch):
     for key, folder in (("CLAUDE_CONFIG_DIR", "claude"), ("CODEX_HOME", "codex"), ("XDG_DATA_HOME", "xdg"),
                         ("SYNTHESIS_CLAUDE_DESKTOP_DIR", "claude-desktop")):
         monkeypatch.setenv(key, str(tmp_path / "harness" / folder))  # never this Mac's own session transcripts
-    from synthesis import approvals
+    from synthesis import approvals, guards
     monkeypatch.setattr(approvals, "IN_HOOK", True)  # a test judges where the hook does; one that stands for a shell says so
+    # Each test starts with what a new process holds of a call, never what the test before it left (2026-12-24: the archive's
+    # reader of shell lines needed an entry only a judged call made, and its tests passed in a run and failed alone).
+    UNJUDGED.update({} if UNJUDGED else copy.deepcopy(guards._CALL))
+    monkeypatch.setattr(guards, "_CALL", copy.deepcopy(UNJUDGED))
     return home
+
+
+UNJUDGED = {}  # guards._CALL as the module makes it, kept from before the first test
 
 
 @pytest.fixture(autouse=True)
