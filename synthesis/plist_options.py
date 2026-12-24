@@ -23,7 +23,8 @@ def outputs(words):
     verb, settings, files, literal, i = None, {}, [], False, 1
     while i < len(words):
         word = words[i]
-        if not word or re.search(r"[$`]", word):
+        rest = re.sub(r"\$\w+|\$\{\w+\}|\$\([^()]*\)", "", word)  # `"$x/Info.plist"` is a file's name, whatever `x` holds:
+        if not word or re.search(r"[$`]", rest) or rest != word and "/" not in rest:  # no option of plutil's has a `/`
             return None
         if not literal and word == "--":
             literal = True

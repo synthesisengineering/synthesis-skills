@@ -5484,6 +5484,39 @@ PLUGIN_BUDGET += 5
 CORE_BUDGET += 1 + 7
 PLUGIN_BUDGET += 1 + 7
 
+# 5.77.1 A line that writes a shell script and runs it had the Python beside it read as that script's shell, and waited over a
+# bracket or a quote (2026-12-24; 16 of 56 real lines that were held; with the next two causes, 48 of them pass). CORE, 15 more,
+# in guards.py: _line_script 13, the texts a line feeds its programs as one script in which a Python text stays Python; and its
+# 2 blank lines. _self_grant reads it where it joined the texts, and so does check_outgoing, for keys, clicks and mail.
+CORE_BUDGET += 15
+PLUGIN_BUDGET += 15
+
+# 5.77.1 A folder with more than 256 folders in it was not moved, removed or copied onto without a code (22 of the 56). CORE, 51
+# more, in guards.py: _stands_for 19, such a folder judged by itself, but for one at the top of the account or of its Library
+# (Documents, iCloud Drive), which waits as before; _hooks_under 21, what in it git runs, and what leads out of
+# it; their 4 blank lines; the names looked at 1; the claims in it 1, in check_claimed; and _hook_path 5 with 2 blank lines, less
+# the 2 _hook_folder gives up, the hooks folder a repository's settings name.
+CORE_BUDGET += 19 + 21 + 4 + 1 + 1 + 5
+PLUGIN_BUDGET += 19 + 21 + 4 + 1 + 1 + 5
+
+# 5.77.1 plutil on a path a variable starts was held as a change of folder (6 of the 56), and zsh's loop over the lines a
+# command printed, `for f in ${(f)x}`, as a pattern of file names (4). A word that holds a NUL, as in `read -d $'\0'`, ended
+# the check in an error. CORE, 10 more: what is literal in a word, in plist_options.py's outputs 1; in paths.real 5, a NUL that
+# ends a word dropped and one inside a word still an error; and in guards.py 4, such a loop's head (LINES 1) read in _resolved
+# as one over the value itself, 3.
+CORE_BUDGET += 1 + 5 + 4
+PLUGIN_BUDGET += 1 + 5 + 4
+
+# 5.77.1 The day's offer of a newer release went to the day's first session start, and about nine in ten of those are threads an
+# app starts for itself (1,028 of 1,155 in one week on one Mac), so the chat a person opened was told to make none (2026-12-24;
+# A88 reopened by its first real use). A prompt the person types carries it, and it counts once the reply names the release.
+# CORE, 32 more. update.py 17: notice's 29 lines go; look 8, the check a session start begins; offer 16, what the prompt carries;
+# told 8, an offer no reply made given back; _on 6, the switch both read; their 6 blank lines; and 1 each in the module's and
+# cache's docstrings. hook.py 15: _sits_here 7, whether a person is at the chat, and its 2 blank lines; the offer among
+# user_prompt_submit's notes 3; and in stop 3, each reply of a turn that is to make the offer told to update.
+CORE_BUDGET += 17 + 15
+PLUGIN_BUDGET += 17 + 15
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -303,7 +303,12 @@ def firmlinked(path: str) -> str:
 
 
 def real(path) -> str:
-    """Where a path really leads (os.path.realpath), `firmlinked`: the one spelling the guard keeps, compares and cuts."""
+    """Where a path really leads (os.path.realpath), `firmlinked`: the one spelling the guard keeps, compares and cuts. A
+    NUL that ends a word (`read -d $'\\0'`) is dropped, as every shell drops it. One inside a word is an error, and the
+    line is refused: bash drops it and reads on, and zsh ends the word there."""
+    path = os.fspath(path).rstrip("\0")
+    if "\0" in path:
+        raise ValueError("a NUL inside a word")
     return firmlinked(os.path.realpath(path))
 
 

@@ -89,7 +89,7 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
         return "", why
     before = _out(repo, "rev-parse", "--verify", "--quiet", "HEAD")
     known = _git(repo, "ls-files", "-z", "--", *files, env=LITERAL).stdout.split("\0")
-    new = [f for f in files if f not in known]
+    new = [f for f in files if f not in known and os.path.lexists(os.path.join(str(repo), f))]  # not one `git rm` took
     if new:
         _git(repo, "add", "--intent-to-add", "--", *new, env=LITERAL)
     done = _git(repo, "commit", "--only", "-m", message, "--", *files, env={**LITERAL, "SYNTHESIS_SESSION": session})

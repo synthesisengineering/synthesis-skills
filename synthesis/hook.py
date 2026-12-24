@@ -148,12 +148,12 @@ def session_start(payload, plugin=""):
         from synthesis import decisions
         notes.append(decisions.DSH_GUIDE if session.harness == "dsh" else decisions.GUIDE)
     newer = _newer_plugin_note(plugin)
-    try:  # a release GitHub has and this Mac does not (A88): read from the daily check's cache, which no hook waits for
+    try:  # the day's check for a newer release (A88), which no hook waits for: a prompt the person types carries the offer
         from synthesis import update
-        released = "" if newer or unbound_dsh else update.notice()
+        update.look()
     except Exception:
-        released = ""  # a release line must never cost a session its start
-    return _emit("SessionStart", context="\n\n".join(notes + [n for n in (released, newer) if n]), message=newer)
+        pass  # a check must never cost a session its start
+    return _emit("SessionStart", context="\n\n".join(notes + ([newer] if newer else [])), message=newer)
 
 
 HARNESSES = {"codex hook trust": "Codex", "muse hook approval": "Muse"}
@@ -286,6 +286,15 @@ def _elsewhere_note(session_id: str, codes) -> str:
             "start of your reply. Each is answered in the chat that asked, where its code counts.") if parts else ""
 
 
+def _sits_here(harness: str, record: str, turn: str) -> bool:
+    """Whether a person is at the chat a prompt came to, to be offered an update (A88): Codex names what began the turn, and
+    starts most threads for itself; Claude Code says how it was started, and `claude -p` and the SDKs have nobody to ask. A
+    DeepSeek chat is left out: its sandbox refuses an install's writes."""
+    from synthesis import approvals
+    return harness == "muse" or (harness == "codex" and approvals.began(record, turn) in approvals.TYPED_TURNS) or (
+        harness == "claude-code" and not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"))
+
+
 WOKEN = "A board wake came after its mail was read, so no turn runs for it."
 
 
@@ -381,8 +390,11 @@ def user_prompt_submit(payload):
         his = (not woke and not prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
                and approvals.typed_text(prompt).replace(approvals.CUT, "").strip())
         notes += [n for n in [his and _elsewhere_note(session_id, told)] if n]
+        if his and _sits_here(harness, record, turn):
+            from synthesis import update
+            notes += [n for n in [update.offer(session_id)] if n]
     except Exception:
-        pass  # what waits in other chats must never cost a prompt
+        pass  # what waits in other chats, or an update, must never cost a prompt
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
     result = _emit("UserPromptSubmit", context="\n\n".join(notes))
     if shown:
@@ -558,6 +570,9 @@ def stop(payload):
             from synthesis import board, paths
             if not reason and paths.session_id(payload):
                 board.touch(paths.session_id(payload), ended=time.time())
+            if paths.read_json(paths.state() / "update.json").get("to") == paths.session_id(payload):  # its turn is to offer an update
+                from synthesis import update
+                update.told(paths.session_id(payload), str(payload.get("last_assistant_message") or ""), ended=not reason)
         except Exception:
             pass  # a note's bookkeeping never costs a turn its end
     result = {"decision": "block", "reason": _defuse(reason)} if reason else {}

@@ -46,6 +46,35 @@ def test_only_changes_inside_this_sessions_claims_are_committed_and_pushed(kb, t
     assert _git(kb, "diff", "--cached", "--name-only") == "theirs/CONTEXT.md"  # still staged, still theirs
 
 
+def test_files_staged_as_removed_go_with_new_and_changed_ones_and_nobody_elses_does(kb, tmp_path):
+    """What `git rm` took is in no index and on no disk. Counted as new, it stopped the whole checkpoint."""
+    for name in ("staged.md", "gone.md"):
+        (kb / "mine" / name).write_text(f"{name}\n", encoding="utf-8")
+    assert project.handoff("S1")[-1].startswith("READY")
+    _git(kb, "rm", "-q", "mine/staged.md")
+    (kb / "mine" / "gone.md").unlink()
+    (kb / "mine" / "new.md").write_text("a new record\n", encoding="utf-8")
+    (kb / "mine" / "CONTEXT.md").write_text("mine, updated\n", encoding="utf-8")
+    (kb / "theirs" / "CONTEXT.md").write_text("theirs, updated\n", encoding="utf-8")
+    _git(kb, "add", "theirs/CONTEXT.md")
+    report = project.handoff("S1")
+    assert "committed 4 file(s)" in report[0] and report[-1].startswith("READY"), report
+    assert _git(tmp_path / "remote.git", "log", "-1", "--no-renames", "--name-status", "--format=", "main").split("\n") == [
+        "M\tmine/CONTEXT.md", "D\tmine/gone.md", "A\tmine/new.md", "D\tmine/staged.md"]
+    assert _git(kb, "diff", "--cached", "--name-only") == "theirs/CONTEXT.md"  # still staged, still theirs
+
+
+def test_a_commit_a_hook_refuses_leaves_a_removal_staged(kb):
+    hook = kb / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    _git(kb, "rm", "-q", "mine/CONTEXT.md")
+    (kb / "mine").mkdir(exist_ok=True)
+    (kb / "mine" / "new.md").write_text("a new record\n", encoding="utf-8")
+    assert "NOT committed" in project.handoff("S1")[0]
+    assert _git(kb, "status", "--porcelain", "--untracked-files=all").split("\n") == ["D  mine/CONTEXT.md", "?? mine/new.md"]
+
+
 def test_a_session_without_claims_is_never_ready(kb):
     assert project.handoff("nobody")[-1].startswith("NOT READY")
 

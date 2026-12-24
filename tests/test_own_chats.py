@@ -485,10 +485,14 @@ def test_a_shell_that_runs_the_line_itself_withdraws_nothing_and_the_listing_nam
     from synthesis import cli
     code = held(desk)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "asker")
-    assert cli.main(["approvals", "withdraw", "--all"]) == 1 and "Nothing ran" in capsys.readouterr().err
+    assert cli.main(["approvals", "withdraw", "--all"]) == 1
+    said = capsys.readouterr().err
+    assert "Nothing ran" in said and str(paths.home() / "bin/synthesis") in said
     assert approvals.pending() == [code]
     assert cli.main(["approvals"]) == 0
-    assert "synthesis approvals withdraw --all" in capsys.readouterr().out
+    line = capsys.readouterr().out.strip().rsplit(": ", 1)[-1]  # as printed, it is the line the hook takes
+    assert line.endswith("synthesis approvals withdraw --all") and "Withdrawn, and granted nothing" in run(line, desk)
+    assert not approvals.pending()
     assert "Withdraw an ask as soon as it no longer applies" in decisions.GUIDE
 
 
