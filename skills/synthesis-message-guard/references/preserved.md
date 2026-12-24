@@ -8,6 +8,7 @@ an instruction; it is the record of what was cut. Read only to review the cut.
 - What was not kept, and why
 - The 1.8.0 SKILL.md, verbatim
 - references/grounding-envelope.md, verbatim
+- Replaced on 2026-12-24
 
 ## What was not kept, and why
 
@@ -473,3 +474,12 @@ pre-send validation and effect approval still apply. Building an envelope neithe
 writes the ledger nor sends anything. Route email composition through the existing
 complete multipart contract and capability-aware inventory; no transport name is
 itself proof that a tool is read-only or supports a required field.
+
+## Replaced on 2026-12-24
+
+procedure.md told an agent to withdraw an ask with the short name `synthesis`, which the hook does not take. The review
+command, which holds the full path, is the one to change. The replaced words, verbatim:
+
+```text
+End an ask that is no longer wanted with `synthesis approvals withdraw` and the reference its preparation printed.
+```

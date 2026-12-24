@@ -417,6 +417,23 @@ def test_a_prompt_no_person_typed_carries_no_offer_and_uses_none_up(released, ca
     assert typed(capsys, "S-two").count(ASK) == 1
 
 
+def test_through_the_installed_launcher_a_scripts_run_carries_no_offer_and_the_next_chat_does(isolated_home):
+    """The launcher hands the hook only the variables it names (install.KEPT), so the app's name for its run must be one."""
+    if not install.pinned_python():
+        pytest.skip("no interpreter owned by root on this machine to pin")
+    install.install(ROOT)
+    keep(asked=time.time(), checked=time.time(), latest="99.0.0", error="")
+
+    def offered(started):
+        said = subprocess.run([str(isolated_home / "bin" / "synthesis-hook"), "user-prompt-submit"], capture_output=True, text=True,
+                              env={**os.environ, "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "S-" + started, "CLAUDE_CODE_ENTRYPOINT": started},
+                              input=json.dumps({"session_id": "S-" + started, "cwd": str(isolated_home), "hook_event_name": "UserPromptSubmit",
+                                                "prompt": "Good morning.", "transcript_path": record("claude-code", "S-" + started)}), timeout=60)
+        assert said.returncode == 0, said.stderr
+        return "synthesis 99.0.0 is out" in said.stdout
+    assert [offered(started) for started in ("sdk-cli", "sdk-ts", "claude-desktop", "cli")] == [False, False, True, False]
+
+
 def test_a_deepseek_chat_carries_no_offer_since_no_install_runs_there(released):
     assert [hook._sits_here(harness, "", "") for harness in ("dsh", "unknown", "muse", "claude-code")] == [False, False, True, True]
 

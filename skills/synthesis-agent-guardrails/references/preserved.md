@@ -616,3 +616,11 @@ person types carries it now (the onboarding skill's harness-install.md, "A newer
 ```text
 while GitHub has a release newer than the installed runtime, each session start says so in one line, and one session a day is told to offer the update. False turns the check and the line off:
 ```
+
+one-decision.md gave the two lines that withdraw an ask by the short name `synthesis`, which the hook does not take. They
+start with the launcher's full path now. The replaced words, verbatim:
+
+```text
+run its review command with `withdraw` in place of `review`, as a line of its own: `synthesis approvals withdraw <reference>`.
+`synthesis approvals withdraw --all` ends every ask of this chat and every approval it has not used, so use it only when none applies. The hook answers either line and runs nothing.
+```
