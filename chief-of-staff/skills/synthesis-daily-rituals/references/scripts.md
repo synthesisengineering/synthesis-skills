@@ -98,7 +98,9 @@ changes the exit code.
   `"relied_on": [{"what": "the intake form on the shared address", "by": "the sales team",
   "check": ["curl", "-fsS", "--max-time", "10", "https://intake.example.com/health"]}]`. `check` is
   a list of words, the program and then its arguments. No shell runs it, so nothing in it is
-  expanded: name a program on the PATH or give its full path. The thing is healthy when the check
+  expanded but a `~` that starts a word, which is the home folder: name a program on the PATH or give
+  its path, and write `~/` for a path in the home folder, since the config goes from Mac to Mac and
+  `synthesis doctor` fails a full home path in it. The thing is healthy when the check
   exits 0 within the timeout. A check is a standing command, so the script puts each one to the
   guard first, as the shell command it is: one the guard would hold or refuse for an agent (a
   deploy, a send, a tunnel, a write to a protected folder) is reported as `DOWN ... could not be run

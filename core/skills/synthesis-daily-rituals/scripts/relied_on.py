@@ -2,7 +2,8 @@
 
 A workspace declares each one in the ritual config, as `relied_on`: a list of
 {"what": "<what it is>", "by": "<who relies on it>", "check": ["<program>", "<argument>", ...]}.
-A check runs with no shell and is healthy when it exits 0 in time. Whatever is down prints first.
+A check runs with no shell and is healthy when it exits 0 in time; `~` at the start of a word is the home folder, and
+nothing else in it is expanded. Whatever is down prints first.
 A check is a standing command, so each is put to the guard first as the shell command it is: one the guard would
 hold or refuse for an agent (a deploy, a send, a tunnel, a write to a protected folder) counts as down and is not run.
 Exit 0: every check passed, or nothing is declared. 1: something is down, or an entry cannot be run
@@ -84,6 +85,7 @@ def main(argv=None) -> int:
             elif not (isinstance(check, list) and check and all(isinstance(word, str) for word in check)):
                 why = 'could not be run ("check" must be a list of words: the program, then its arguments)'
             else:
+                check = [os.path.expanduser(word) for word in check]  # the config says ~ for the home, so that it fits every Mac
                 held = guards.check("Bash", {"command": shlex.join(check)}, policy, os.getcwd())
                 why = (f"could not be run (a guard holds it, as it would for an agent: {' '.join(held.split())[:160]})" if held
                        else answer(check, args.timeout))
