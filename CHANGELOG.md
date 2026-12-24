@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - zsh's loop over the lines one command printed, such as `list=$(ls); for f in ${(f)list}; do`, is judged as a loop over the value itself. The `(f)` was taken for a pattern of filenames, so the line waited. It still waits where that command holds a parenthesis, backticks or a line break, and any other use of such a flag is read as before.
 - A loop over names that end in a NUL, such as `while IFS= read -r -d $'\0' file`, gets an answer. The guard's check ended in an error on that word, so every such line was blocked.
 - The line that withdraws a chat's old asks is printed as it has to be run. `synthesis approvals` named it by the short name `synthesis`, which the guard does not take, so an agent that ran it withdrew nothing and the asks stayed on your list. It now prints the full path, and the guardrails and message guard skills say so too.
+- `synthesis handoff` commits files you removed with `git rm` together with new ones. It took a removed file for a new one, so git refused to add any of them: nothing was committed, and the removals were no longer staged. No file was lost. A commit that a hook refuses now leaves a staged removal staged, too.
 
 ## [5.77.0] - 2026-12-24
 
