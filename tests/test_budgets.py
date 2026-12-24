@@ -5427,6 +5427,12 @@ PLUGIN_BUDGET += 27 + 3
 CORE_BUDGET += 1
 PLUGIN_BUDGET += 1
 
+# And a program handed a link into a harness's records is answered, by where the link leads (A98; it never was, since a loop
+# in the guard could not end). CORE, 3 more, all guards.py: _self_grant 1, the protected paths left once a file is let go
+# of, which ends the loop where none is; _python_writes 2, the places a loosely taken word names and the links among them.
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

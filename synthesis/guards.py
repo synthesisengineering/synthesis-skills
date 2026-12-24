@@ -5528,7 +5528,9 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
               and not ARG_READERS & {m.split(".")[0] for m in [*modules.values(), *(m for m, _ in direct.values())]}
               and not any(re.search(r"[*?\[{$`]", w) for w in argv[1:]))
     given = {id(index[id(n)]): argv[index[id(n)].slice.value] for n in uses if placed and 0 <= index[id(n)].slice.value < len(argv)}
-    loose = not placed and any(m in w for w in argv[1:] for m in names)
+    spots = [] if placed else [os.path.join(where, os.path.expanduser(v)) for w in argv[1:] for v in {w, w.split("=", 1)[-1]}]
+    loose = not placed and any(m in w for w in argv[1:] for m in names) or any(paths.inside(_real(p), r) and not (  # or a link that leads into
+        paths.inside(p, r) or _own(_real(p)) or _material(_real(p))) for p in spots for r in roots)  # one, as Claude Code makes a task's output (A98)
 
     # The environment is placed the same way: a variable the program reads by name (os.environ["X"], .get("X"),
     # os.getenv("X")) has the value the command gives it, when that value is plain. Read any other way, a variable
@@ -11437,11 +11439,12 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             trusting = bool(texts) and settings_by_path.get(named, ("",))[0] in TRUSTED  # read by what it writes, its line too (H9, R9)
             on_line = any(os.path.basename(named) in w for w in words[1:])
             writes_it = _writes_trusted(read, words, where, dict(env, PWD=where), config, named)[1] if trusting else ""
-            if not texts or (writes_it or (not trusting and (on_line or not _reads_only(texts, named)))):
+            rest = [r for r in kept if named not in (os.path.normpath(r), _real(r))] if texts else kept  # a file inside a protected folder is none of them (A98)
+            if not texts or (writes_it or len(rest) == len(kept) or (not trusting and (on_line or not _reads_only(texts, named)))):
                 trusted_how, trusted_said = (writes_it, any(paths.spelled(os.path.basename(named)) in paths.spelled(w) for w in words[1:])) if (
                     writes_it) else (trusted_how, trusted_said)  # its line names it in any case (H9, R8)
                 break
-            kept = [r for r in kept if named not in (os.path.normpath(r), _real(r))]
+            kept = rest
         if SCRIPT.match(head) and re.search(r"\bsynthesis\b", script + code) and (SELF_GRANT_CALLS.search(_granting_text(script, head)) or (
                 RUNS_STRINGS.search(script) and WINDOW_CLI.search(script))):  # a program that starts `synthesis sends open`
             said = "runs synthesis's approval or send-window code, which only the guard and the principal's prompt use"
