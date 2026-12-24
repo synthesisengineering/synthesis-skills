@@ -216,9 +216,11 @@ def parse(data: dict, read: datetime, since: str = "", opened: int = 0, inbox: s
         stop("the page shows a sign-in page or a security check; stop and tell the principal")
     if inbox and data.get("grid") != grid:
         stop(f"this read is of the list named {data.get('grid')}, not {grid}: run the extractor for {inbox} and read again")
+    says, only = EMPTY.get(inbox, ""), rows[0] if len(rows) == 1 and isinstance(rows[0], dict) else {}
+    told = bool(says) and (says in str(data.get("page") or "") if not rows else  # or the grid's one row says so, and is no chat
+                           says in (only.get("text") or []) and not any(only.get(k) for k in ("href", "options", "ages")))
+    rows = [] if told else rows
     if not data.get("found") or not rows:
-        says = EMPTY.get(inbox, "")
-        told = bool(says) and says in str(data.get("page") or "")
         if not data.get("found") and not told:
             stop(f"no list named {grid} in this read: open the {inbox or 'inbox'} list and read again")
         if not empty:
@@ -229,7 +231,7 @@ def parse(data: dict, read: datetime, since: str = "", opened: int = 0, inbox: s
                  + (f"{says!r}, which this read does not show" if says else "those words are not known yet, so defer this "
                     "inbox with a reason until a read records them"))
     elif empty:
-        stop(f"--empty says the inbox holds nothing, but this read holds {len(rows)} rows: read it without the flag")
+        stop(f"--empty says the inbox holds nothing, but this read holds {len(rows)} row{'s' * (len(rows) != 1)}: read it without the flag")
     threads, spans, unreadable, blank = [], [], 0, 0
     for raw in rows:
         raw = raw if isinstance(raw, dict) else {}

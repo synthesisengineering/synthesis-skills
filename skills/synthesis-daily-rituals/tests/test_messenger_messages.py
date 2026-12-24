@@ -183,6 +183,29 @@ def test_an_empty_list_is_a_complete_read_only_when_the_reader_says_so_and_the_p
     assert code == 2 and "Archived chats" in got
 
 
+def test_the_pages_empty_words_inside_the_list_say_it_is_empty(tmp_path):
+    """facebook.com, December 2026: the panel for an empty archive holds its grid, and the grid one row with no link, no
+    age and no options button, whose text is the page's own words. That row was counted as a chat that could not be
+    read, so an empty archive never had a complete read."""
+    notice = {"text": ["No archived chats", "Chats you archive will appear here."], "you": [], "href": None,
+              "options": None, "ages": []}
+    empty = saved([notice], grid="Archived chats")
+    code, got = run(tmp_path, empty, "--inbox", "archived", "--empty", "--since", "2026-11-01")
+    assert code == 0, got
+    assert got["threads"] == [] and got["coverage"]["complete"] is True
+    assert got["line"] == "Messenger, archived: no conversations in the list; none opened"
+    code, got = run(tmp_path, empty, "--inbox", "archived", "--since", "2026-11-01")
+    assert code == 2 and "the page says No archived chats" in got and "--empty" in got
+    code, got = run(tmp_path, saved([notice], grid="Requests"), "--inbox", "requests", "--empty")  # not this inbox's words
+    assert code == 2, got
+    chat = dict(row("No archived chats", "Chats you archive will appear here.", "2h", "3003"))  # a chat of that name is a chat
+    for one in (chat, dict(chat, href=None), dict(chat, options=None)):
+        code, got = run(tmp_path, saved([one], grid="Archived chats"), "--inbox", "archived", "--empty")
+        assert code == 2 and "1 row" in got, got
+    code, got = run(tmp_path, saved([notice, CHATS[0]], grid="Archived chats"), "--inbox", "archived", "--empty")
+    assert code == 2 and "2 rows" in got, got
+
+
 def test_a_short_list_read_to_its_end_reaches_every_day_only_on_the_readers_word_and_at_its_bottom(tmp_path):
     """Message requests may hold one request, three days old: no scrolling reaches a day two weeks back. The reader who
     scrolled to the list's end and saw nothing more load says so with --end; the extractor saw the list at its bottom."""

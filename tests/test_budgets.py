@@ -5382,6 +5382,11 @@ PLUGIN_BUDGET += 24 + 3 + 104
 CORE_BUDGET += 3
 PLUGIN_BUDGET += 3 + 40 + 46 + 38
 
+# 5.76.1 An empty archive reads as empty, and a service's check may name the home folder (A96, seen live on 2026-12-23).
+# PLUGIN, 4 more. messenger_messages.py, 2: parse takes the grid's one row for the page's own words on an empty list (5
+# lines where it was 3). relied_on.py, 2: its docstring 1, the home put in for a leading ~ 1.
+PLUGIN_BUDGET += 2 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -33,7 +33,7 @@ it, and the plan says so.
   `Settings, help and more` (in the `Thread list` navigation) opens `Inbox settings menu`; its `Message requests` item
   opens a panel at the same address holding the grid `Requests`, on its `You may know` tab. The `Spam` tab is not read.
 - **archived** is Archived chats, from the same menu: a panel holding the grid `Archived chats`. An empty one says
-  `No archived chats`.
+  `No archived chats`, in the one row its grid then holds; `--empty` makes that a complete read.
 
 The two panels have no address of their own, so reading them takes two clicks on the menu. Give each click a summary
 that says what it opens ("Opens the inbox settings menu", "Opens the message requests list"): the browser guard holds a

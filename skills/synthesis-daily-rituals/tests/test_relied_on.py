@@ -111,6 +111,25 @@ def test_a_program_that_does_not_exist_is_down_and_no_shell_reads_the_words(tmp_
     assert lines[5:] == ["5 relied on, 5 down"]
 
 
+def test_a_word_that_starts_with_the_home_sign_names_the_home(tmp_path, monkeypatch):
+    """The ritual config goes from Mac to Mac, so the doctor's home paths check fails a full home path in it and asks
+    for `~`. Popen takes `~/look.py` for a folder named ~, so an entry written as asked was down for ever. The home goes
+    in where a shell would put it, first in a word, and before the guard reads the words."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "look.py").write_text("import os, sys\nsys.exit(0 if sys.argv[1:] == [os.environ['HOME'] + '/asked', 'a~/b', '--at=~/c'] "
+                                      "else 'got ' + ' '.join(sys.argv[1:]))\n", encoding="utf-8")
+    code, lines, _ = run(tmp_path, "--workspace", "desk", desk=[
+        entry(check=[sys.executable, "~/look.py", "~/asked", "a~/b", "--at=~/c"])])
+    assert (code, lines) == (0, ["ok the intake form", "1 relied on, 0 down"])
+    program = tmp_path / "look"
+    program.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    program.chmod(0o755)
+    assert run(tmp_path, "--workspace", "desk", desk=[entry(check=["~/look"])])[:2] == (0, lines)
+    held = tmp_path / "home" / "board"  # inside the synthesis home, which the guard protects
+    code, lines, _ = run(tmp_path, "--workspace", "desk", desk=[entry(check=["touch", "~/home/board"])])
+    assert code == 1 and "a guard holds it" in lines[0] and not held.exists(), lines
+
+
 def test_an_entry_that_cannot_be_run_as_written_is_down_and_never_skipped(tmp_path):
     code, lines, _ = run(tmp_path, "--workspace", "desk", desk=[
         entry(check="curl -fsS https://intake.example.com/health"),   # a command line, not a list of words
