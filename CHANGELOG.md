@@ -12,6 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Changed
 
+- Autopilot's rule for a write whose answer was lost now says when the same write may be sent again: only where the service documents that a repeated key returns the first result. Without that, and without a reliable way to look the write up, the outcome stays unknown and nothing is written a second time. Proposed in [issue 363](https://github.com/synthesisengineering/synthesis-skills/issues/363).
 - The tests that start a sandbox of their own run in one job on GitHub's Mac, on both Pythons one after the other. They took two jobs, each waiting for a Mac of its own.
 
 ## [5.76.1] - 2026-12-23
