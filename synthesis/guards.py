@@ -2333,9 +2333,11 @@ def _lex(s: str, filenames: bool = False) -> list:
                 argument = bool(last and (last[0] == "redir" or (last[0] == "w" and last[1] not in KEYWORDS and last[1] != "in")))
                 selected = shell_patterns.scan(s, i, argument, _close)
                 if selected is not None:
-                    i, pattern = selected
-                    tokens.extend(("sub", script) for script in pattern.scripts)
-                    tokens.append(("w", pattern))
+                    i, made = selected
+                    tokens.extend(("sub", script) for script in made[0].scripts)
+                    if len(made) > 1 and last[:1] == ("redir",):  # one redirect to several files: which it writes is not told
+                        made = [shell_patterns.Word([(ch, True) for ch in s[word_start:i]], True)]
+                    tokens.extend(("w", pattern) for pattern in made)
                     continue
         if plain:
             word.append(plain.group())
@@ -4513,9 +4515,10 @@ USED = _Pattern(r"\$\{[=~^]?([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}
 READINGS = 32  # past this many, a variable the command gives several values stays as written
 
 
-def _put(use, values: dict) -> str:
+def _put(use, values: dict, depth: int = 0) -> str:
     """What the shell puts for one use of a variable: its value from the command or the environment, the default
-    the use carries, or the value with an end trimmed. The use as written when that cannot be told."""
+    the use carries, or the value with an end trimmed: what the value stands for, never its spelling (A98: with
+    `rest=${h#*:}`, `${rest%%:*}` was read as `${h#*`, a filename pattern). The use as written when that cannot be told."""
     name, op, word = use[1] or use[4], use[2] or "", use[3] or ""
     if name in ("PWD", "OLDPWD"):
         return use[0]  # read from the state at this command, including any earlier assignment
@@ -4526,7 +4529,14 @@ def _put(use, values: dict) -> str:
         return (word if value else "") if op[-1] == "+" else value or (word if op[-1] in "-=" else use[0])
     if value is None or not op:
         return use[0] if value is None else value
-    hits = [i for i in range(len(value) + 1) if fnmatch.fnmatchcase(value[i:] if op[0] == "%" else value[:i], word)]
+    others = {n: v for n, v in values.items() if n != name}
+    for _ in range(4 if "$" in value and depth < 4 else 0):  # built from another variable, which may be built from a third
+        value, before = USED.sub(lambda inner: _put(inner, others, depth + 1), value), value
+        if value == before:
+            break
+    untold = [m.span() for m in re.finditer(r"\$\{[^{}]*\}", value)]  # one no reading gives a value (`${1#*:}`) is never cut into
+    hits = [i for i in range(len(value) + 1) if fnmatch.fnmatchcase(value[i:] if op[0] == "%" else value[:i], word)
+            and not any(a < i < b for a, b in untold)]
     cut = (min if op in ("%%", "#") else max)(hits, default=None)
     return value if cut is None else value[:cut] if op[0] == "%" else value[cut:]
 
@@ -4613,8 +4623,12 @@ def _variable_readings(text: str, whole: bool) -> list[str]:
     as one word too, as zsh keeps it, beside the split bash and sh make (H14 F4: `$CLAUDE_CODE_EXECPATH plugin …`)."""
     found: dict = {}
     for m in ASSIGNED.finditer(_own_text(text)):
-        for before in (list(found.get(m[1], {})) or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
-            found.setdefault(m[1], {})[before + m[3].strip("'\"")] = None
+        had, given = list(found.get(m[1], {})), m[3].strip("'\"")
+        for before in (had or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
+            found.setdefault(m[1], {})[before + given] = None
+        if not m[2] and had and any((use[1] or use[4]) == m[1] for use in USED.finditer(given)):  # `D=${D%/}`: made from each value D had
+            del found[m[1]][given]
+            found[m[1]].update(dict.fromkeys(USED.sub(lambda use: _put(use, {m[1]: v}) if (use[1] or use[4]) == m[1] else use[0], given) for v in had))
     for m in LOOPED.finditer(text):  # a list a command prints cannot be read: `$` stands for it
         try:  # each item as the shell splits the list, a quoted one whole (H14 R2-1: a JSON fixture with a space)
             listed = ["$"] if re.search(r"\$\(|`", m[2]) else shlex.split(m[2])

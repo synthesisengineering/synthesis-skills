@@ -14,6 +14,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - Shipping lowers an autopilot run's count. Work that is released and waits only for your first real use was counted as open, so a run that shipped a lot could be stopped as one whose open items rose. Mark such an item `[wait: first real use, back <date>]`: each day's count then shows it beside the open items, until the date it comes back to you, a month ahead at most.
 - A release, or an install by tag, no longer stops when GitHub had no machine for some of the merged commit's own test jobs. GitHub cancels such a job before it starts, and the whole run was then read as failed. The release tool now goes by the pull request's own passing run there too, under the same conditions as while the merged commit's run has not ended. A run that failed in any other way still refuses.
+- Fewer shell lines wait for a code because a word in them looks like a filename pattern the guard cannot match. Git's `HEAD^{commit}` and `HEAD^^`, and a brace list with a pattern in it such as `{1[0-9],2[0-3]}.md`, are now read as the shell reads them. A shortened or indexed variable such as `${name#*:}` or `${names[0]}` is taken for a value, not a pattern. Nine in ten of the words held this way in two weeks of sessions on one Mac are now read.
+- A value shortened twice is read for what it stands for. With `rest=${h#*:}`, the guard read `${rest%%:*}` by the spelling of the first part, and a line that only read files waited for a code. A variable given a value made from its own earlier one (`d=${d%/}`) is now read with the value it had.
 
 ### Changed
 

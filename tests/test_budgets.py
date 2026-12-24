@@ -5401,6 +5401,15 @@ PLUGIN_BUDGET += 4 + 8 - 3 + 8 + 1
 # beside the day's count.
 CORE_BUDGET += 12
 PLUGIN_BUDGET += 13
+# Words the guard took for filename patterns, read as the shell reads them (A98, counted on 2026-12-23: 425 of them held
+# lines in two weeks on one Mac). CORE, 53 more. guards.py, 14: _lex 2 (one redirect to several files stays untold); _put
+# 8 (its docstring 1, a value built from another variable 5, the part of it no reading can tell 2); _variable_readings 4
+# (a value made from the variable's own earlier one). shell_patterns.py, 39: EXPANSION 4 (its reason 1, itself 1 and the
+# 2 blank lines after it); _brace_words 23 (its def 1, its docstring 3, finding a brace 5, its list 6, what cannot be
+# told 2, a list's words 3, braces that are text 1 and the 2 blank lines after it); scan 8 (its docstring 1, an expansion
+# taken whole 5, a class's own braces 1, the words made 1); Component 4 (an exclusion within one).
+CORE_BUDGET += 14 + 39
+PLUGIN_BUDGET += 14 + 39
 
 
 def test_core_stays_within_its_budget():
