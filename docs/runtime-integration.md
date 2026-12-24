@@ -266,12 +266,20 @@ when granted, and never granted under a code the hook filed), the close mark of
   writes a close mark beside the state, which ends what opened before it and never
   extends anything. The lost-session and gap-review commands read a live, typed grant
   and spend nothing.
+- **Share a file with its Slack post on one approval.** An entry of a batch may name its
+  file. The review shows the file’s path, size and SHA-256 with the post, and the one code
+  covers both. The hook then notes a go in the batch’s sealed state for
+  `synthesis sends upload <digest prefix>:<entry>:<file ID>`, for one minute and one use.
+  Only the runtime’s own launcher, alone on the line, takes it, and that line leaves the
+  sandbox with no second code, as the release launcher’s does.
 - **A process that cannot write the sealed folder spends nothing**: `consume`, `void`,
   `alone` and `answered` raise `approvals.Sealed`, naming the folder.
 - **A command outside the sandbox** (Claude Code's `dangerouslyDisableSandbox`, Codex's
   `sandbox_permissions: "require_escalated"` or `with_escalated_permissions`, the desktop
   app's terminal panel) waits for the principal's code of exactly that command, where it
-  runs; the release launcher's own line leaves the sandbox with no code.
+  runs; the release launcher's own line leaves the sandbox with no code. Codex runs a line in
+  the program its call names under `shell`. One that is neither a known shell named bare nor
+  a shell no user can write is judged as what runs, `<program> -c '<line>'`.
 - **A harness's own settings** change only on the principal's code (H14), by a file tool, a
   shell or the harness's own command: the file that holds Claude Code's MCP servers
   (`~/.claude.json`) is among them, and a `claude`, `codex` or `muse` command that changes a

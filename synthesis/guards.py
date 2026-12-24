@@ -809,7 +809,9 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     clock = _names_a_time([t for _, t in _strings(tool_input)])  # its approval waits 15 minutes, whichever kind it files
     # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
     # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
-    entry = None if files or others or taken or gone or zap or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
+    shares = tool.endswith("__" + sends.SHARES)  # its file_id is no file read as it runs: an entry with a file binds its bytes (A70)
+    entry = None if files or others or taken or gone or zap or _fetches(tool_input) and not shares else (
+        lambda e: sends.call_entry(e, tool, tool_input))
     if timed is not None and can_approve and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
@@ -838,6 +840,11 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         if zap:  # whatever it gives guests to the guard cannot say, so no hold placed before it is the agent's own (A61)
             _after(lambda: _note_guests([{}]))
         return None
+    waits = sends.unplaced(tool, tool_input, session) if shares and can_approve else ""
+    if waits:
+        return ("The principal has approved this post, and its file is not in that slot yet: run `"
+                f"{paths.home() / 'bin/synthesis'} sends upload {waits}` alone on its line, outside the harness's sandbox, then make this "
+                "identical call again. Neither needs a new code.")
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = _upload_description(tool_input, files) if upload else ""
     said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else
@@ -848,7 +855,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
                 f"exact call: show them the file and where it goes, with this code, in one message, and ask them to type "
                 f"{approvals.how(code)}. Then make this identical call again." + reshape + (" The approval covers each file as it "
-                "is now: one changed before the call needs a new code." if files else ""))
+                "is now: one changed before the call needs a new code." if files else "") + sends.ONE_CODE * shares)
     if others:
         what = (f"puts a meeting on today's date and invites {others} other{'' if others == 1 else 's'}" if others > 0
                 else "moves a meeting to today's date (its guests are on the event, not in this call)")
@@ -994,6 +1001,26 @@ def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = ""
         at = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()  # a time with no zone is universal, as the harness writes it
         found += [(at, calls[r["tool_use_id"]]) for r in came] if not entry.get("isSidechain") else []
     return sorted((f for f in found if f[0] <= time.time() + 60), key=lambda f: -f[0])  # one dated ahead of the clock has not happened
+
+
+def slot_address(transcript: str, tool: str, given: dict, ident: str) -> str:
+    """The upload address a connector's own answer gave for the file ID `ident`, in this session's record, or "" (A70): the
+    answer of a call of `tool` with exactly the input `given`, a Claude Code call's result or a Codex item's, so an address
+    the agent printed, or read in a page, is none, nor one asked for under another name or with words nobody approved."""
+    from synthesis import sends
+    asked, found = set(), ""
+    for line in _tail(transcript):
+        for kind, call, name, said in _line_events(line) if sends.SLOTS in line or asked and '"tool_result"' in line else ():
+            if kind == "call":
+                asked |= {call} if name == tool and sends._same(said, given) else set()
+            elif call in asked:
+                try:
+                    said = str(json.loads(said)["result"])  # Codex's apps connector wraps its words
+                except (ValueError, KeyError, TypeError):
+                    pass
+                answer = sends.SLOT.search(said)
+                found = answer[2] if answer and answer[1] == ident else found
+    return found
 
 
 MUSE_SESSION = _Pattern(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")  # a Muse session's id, which names its record's folder
@@ -6954,8 +6981,8 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
     ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
-    ("sends", "_note _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
-              "review_proposal sender_ticket settle ticket undo window_request"),
+    ("sends", "_mark _note _put _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed hand_over log open_batch "
+              "open_window read_batch review_proposal sender_ticket settle ticket undo upload window_request"),
     ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
     ("wait", "_watch live main record unread wake watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
@@ -16196,7 +16223,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             f"the principal's behalf; it runs in {', '.join(dirs)}" + (f". It also {'; '.join(dict.fromkeys(acts))}"
                                                                      if {"desktop", "calendar"} & set(chans) else ""))
     return (f"{lead}. Show them the exact command and its message and ask them to type {approvals.how(code)}. Then run the "
-            "identical command again from any directory: the approval binds where it runs, not where the shell started.")
+            "identical command again from any directory: the approval binds where it runs, not where the shell started."
+            + sends.ONE_CODE * ("files.slack.com/upload" in command))
 
 
 # --- a git command and the programs its configuration names (5.24.0) ----------------------------------------------------
@@ -16837,7 +16865,8 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
                 raise ValueError("Check the existing settings approval before proceeding.")
             code = approvals.request("config", change["subject"], f"change the guard's settings from {change['subject']['file']}"[:160])
             return f"These settings change the guard. Review every change before asking for {approvals.how(code)}.\n{change['said']}"
-    if not (asked or panel) or _release_tool(command, cwd, session) or _config_apply(command, cwd, session):
+    own = not tool_input.get("shell") or _system_shell(str(tool_input["shell"]), cwd)  # one named bare, as the harness finds it (C2)
+    if not (asked or panel) or own and (_release_tool(command, cwd, session) or _config_apply(command, cwd, session) or _file_step(command, cwd)):
         return None
     subject = {"command": command, "runs_in": os.path.realpath(cwd)}
     if approvals.consume("unsandboxed", subject, session):
@@ -16848,6 +16877,19 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
             "guard runs or the harnesses' settings, so it waits for the principal's code of exactly this command. Show them the "
             f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. A command "
             "the sandbox allows needs no code: run it inside the sandbox where it can.")
+
+
+def _file_step(command: str, cwd: str) -> str | None:
+    """What a line hands the launcher's own upload of a file approved with its post, alone on the line; None for any other."""
+    return _review_reference(command, cwd, "sends", "upload") if "sends upload" in command else None
+
+
+def check_file_step(command: str, cwd: str, session: dict | None = None) -> str | None:
+    """The upload of a file approved with its post (A70) goes on that approval, inside or outside a sandbox: what it may put
+    where is noted if the whole call is let through, and the program puts nothing it finds no note for."""
+    from synthesis import sends
+    step = _file_step(command, cwd)
+    return None if step is None else sends.hand_over(step, session, _after)
 
 
 def _config_apply(command: str, cwd: str, session: dict | None) -> bool:
@@ -17100,7 +17142,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
     if tool in STDIN_TOOLS:
         return check_typed(tool_input, config, cwd, session)
     if shell_tool(tool):
-        command, senders = shell_command(tool_input), []
+        command, senders, shell = shell_command(tool_input), [], tool_input.get("shell")
         for verb in [v for v in ("review", "withdraw") if "approvals " + v in command]:
             reference = _review_reference(command, cwd, "approvals", verb)
             if reference is not None:
@@ -17109,13 +17151,17 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                     return getattr(decisions, verb)(reference, config, cwd, session or {}) or "Nothing ran. No verified preview."
                 except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
                     return f"Nothing ran. The proposed action could not be verified. {exc}"
+        known = isinstance(shell, str) and os.path.basename(shell) in SHELLS  # Codex runs the line in the program its call names here,
+        if shell and isinstance(shell, str) and not (known and ("/" not in shell or _system_shell(shell, cwd))):  # so that is what is
+            command = shlex.join([shell, "-c", command]) + ("" if known else "\n" + command)  # judged, with the line itself where
+            tool_input = {**tool_input, "command": command}  # the guard reads no such program's lines (A70)
         verdict = _one_code((lambda: check_unsandboxed(tool, tool_input, cwd, session),  # ruling 2: outside the sandbox
                              lambda: check_destructive(command, config, cwd), lambda: check_runtime(command, cwd, session),  # a
                              lambda: check_self_grant(command, cwd, config, session),  # recursive delete is named as one
                              lambda: check_pr_gate(command, config, cwd, session),
                              lambda: check_deploy(command, config, cwd, session), lambda: check_tunnel(command, config, cwd, session),
                              lambda: check_dsh_command(command, cwd, session),  # DeepSeek Harness's own command (C9)
-                             lambda: check_outgoing(command, config, cwd, session),
+                             lambda: check_outgoing(command, config, cwd, session), lambda: check_file_step(command, cwd, session),
                              lambda: check_claimed(_shell_writes(command, cwd), cwd, session),
                              lambda: check_hook_writes(tool, tool_input, cwd, session),
                              lambda: senders.extend(_CALL.get("senders") or []),  # before the check below judges each git program
