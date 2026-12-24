@@ -16,7 +16,10 @@ verdicts that one reading must not change: a claimed file is refused whichever l
 """
 
 import collections
+import json
 import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -150,6 +153,18 @@ def test_a_line_read_outside_a_judged_call_leaves_nothing_behind(tmp_path):
     for n in range(3):
         assert guards._shell_writes(f"[ -d notes ] && date > {n}.txt", str(tmp_path)) == [str(tmp_path / f"{n}.txt")]
     assert guards._CALL["once"] == kept
+
+
+def test_a_process_that_judged_no_call_reads_what_a_shell_line_writes(tmp_path):
+    """The hourly copy of the transcripts judges nothing, and tags each session with the projects its lines wrote into."""
+    lines = ["date > a.txt", "cp a.txt b.txt", "for n in 1 2; do date > $n.txt; done", "rm -rf old/*", "sed -i '' s/a/b/ a.txt"]
+    read = ("import json, sys; sys.path.insert(0, sys.argv[1])\nfrom synthesis import guards\n"
+            "print(json.dumps([guards._shell_writes(line, sys.argv[2], []) for line in json.loads(sys.argv[3])]))")
+    done = subprocess.run([sys.executable, "-B", "-c", read, os.path.dirname(os.path.dirname(guards.__file__)), str(tmp_path), json.dumps(lines)],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [guards._shell_writes(line, str(tmp_path), []) for line in lines]
+    assert [os.path.basename(p) for p in json.loads(done.stdout)[0]] == ["a.txt"] and all(json.loads(done.stdout))
 
 
 def test_a_claimed_file_that_one_combination_of_loop_values_writes_is_refused_by_name(tmp_path):
