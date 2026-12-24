@@ -15023,7 +15023,7 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     from synthesis import sends
     if sends.own_repo(sends.tool_repo(tool, tool_input), config):
         return False
-    if (_own_chat(tool, tool_input) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
+    if (_own_chat(tool, tool_input, config) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
         return False  # his own chat, unless his settings name the tool as a send
     # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change. One that
     # may take people off a meeting, and a delete, wait whatever their notifications (the principal's rulings, 2026-12-02).
@@ -15075,7 +15075,8 @@ def _file_refs(tool_input) -> list:
 
 
 # --- the principal's own chats (his ruling of 2026-12-22) ---------------------------------------------------------------
-# A message between his own chats on this Mac follows the board's rule: its text is reviewed and it needs no code. What a
+# A message between his own chats on this Mac, or on one his settings name, follows the board's rule: its text is reviewed
+# and it needs no code. What a
 # chat attaches to its own thread, or hands to him there, is no send. Each is known by the tool's whole name and by every
 # argument it is given: one these tables do not name, which could name another place, leaves the call the send it was.
 CHAT_MESSAGES = {"mcp__codex_app__send_message_to_thread": {"threadId", "prompt", "hostId"},
@@ -15099,18 +15100,22 @@ def _kept_chat(ident, harness: str) -> bool:
     return sends._regular_record(note.get("path")) and sends._native_origin(note["path"], note.get("folders")) == harness
 
 
-def _own_chat(tool: str, tool_input) -> bool:
+def _own_chat(tool: str, tool_input, config: dict) -> bool:
     """Whether a call messages one of the principal's own chats, as far as this guard can establish it: a Codex thread this
-    machine's hook has seen, with no host named (a host may be another machine, and nothing here says which one is this);
-    a Claude Code session by the id its records carry, never by a name, which may be a sub-agent's or a session's on another
-    machine; or a session of the desktop app, by the app's own tool."""
+    machine's hook has seen, with no host named or `local`, the app's own name for this machine; one on a host the settings
+    name as another machine of theirs (`own_hosts`; 2026-12-24: 80 of 99 such codes in ten days went to one); a Claude Code
+    session by the id its records carry, never by a name, which may be a sub-agent's or a session's on another machine; or
+    a session of the desktop app, by the app's own tool."""
     if tool == APP_MESSAGE:
         return True
     if tool not in CHAT_MESSAGES or not isinstance(tool_input, dict) or set(tool_input) - CHAT_MESSAGES[tool]:
         return False
     if tool == "SendMessage":
         return _kept_chat(tool_input.get("to"), "claude-code")
-    return tool_input.get("hostId") in (None, "") and _kept_chat(tool_input.get("threadId"), "codex")
+    host, thread = tool_input.get("hostId"), tool_input.get("threadId")
+    if host in (None, "", "local"):
+        return _kept_chat(thread, "codex")
+    return isinstance(thread, str) and host in list(config.get("own_hosts") or [])
 
 
 def _own_thread(tool: str, tool_input) -> bool:
@@ -15124,9 +15129,9 @@ def _names_code(text: str, codes: list) -> bool:
     return bool(codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), text))
 
 
-def check_chat_message(tool: str, tool_input) -> str | None:
+def check_chat_message(tool: str, tool_input, config: dict) -> str | None:
     """A message to one of the principal's own chats, reviewed; None for any other call, which the send rules judge."""
-    return review_chat_text(tool_input) if _own_chat(tool, tool_input) else None
+    return review_chat_text(tool_input) if _own_chat(tool, tool_input, config) else None
 
 
 def review_chat_text(tool_input) -> str | None:
@@ -17280,6 +17285,6 @@ def _connector(tool: str, tool_input: dict, config: dict, cwd: str, session: dic
     that calls a local MCP server's tool is judged by this too (5.24.0). A calendar write that names a guest is
     recorded as such if it is let through, whichever rule lets it (A59)."""
     _gives_guests(tool, tool_input)
-    reason = check_chat_message(tool, tool_input) or routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
+    reason = check_chat_message(tool, tool_input, config) or routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
     return reason or check_travel(tool, tool_input, config) or (
         check_send(tool, tool_input, config, session) if _sends(tool, tool_input, config) else check_upload(tool, tool_input))

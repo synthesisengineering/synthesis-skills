@@ -5469,6 +5469,13 @@ PLUGIN_BUDGET += 15 + 17 + 5
 CORE_BUDGET += 6
 PLUGIN_BUDGET += 6
 
+# 5.77.0 A message between the principal's own chats waited when it named this Mac as Codex's app does, `local`, and had no way
+# to name another Mac of theirs (A93; 2026-12-24: 9 and 80 of 99 such codes in ten days). CORE, 5 more, in guards.py's
+# _own_chat: its docstring 1, the host and the thread 1, this Mac's chats 1, the settings' other machines 1, and the note
+# above the tables 1.
+CORE_BUDGET += 5
+PLUGIN_BUDGET += 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
