@@ -95,6 +95,20 @@ def test_file_inside_another_sessions_claim_is_refused(repo):
     assert _commit(repo, "projects/beta/CONTEXT.md", "x\n", {"SYNTHESIS_SESSION": "ME"}).returncode == 0
 
 
+def test_a_commit_of_many_files_reads_the_board_once_for_their_claims(repo, monkeypatch):
+    """The whole board was read again for each path the commit changes, as the guard read it again for each redirect of a
+    loop (A98)."""
+    from synthesis import commit_check
+    board.claim("OTHER", [f"{repo}/projects/alpha/**"], project="alpha", goal="drafting")
+    board.claim("ME", [f"{repo}/projects/beta/**"])
+    read, sessions = [], board.sessions
+    monkeypatch.setattr(board, "sessions", lambda **more: read.append(1) or sessions(**more))
+    staged = [f"projects/beta/{n}.md" for n in range(40)] + ["projects/alpha/CONTEXT.md", "notes.md", "projects/alpha/a.md"]
+    assert commit_check.claims(str(repo), "ME", staged) == (
+        [f"projects/alpha/{name}: inside a claim held by OTHER (alpha: drafting)" for name in ("CONTEXT.md", "a.md")], "")
+    assert len(read) == 1
+
+
 def test_own_claim_does_not_block_own_commit(repo):
     board.claim("ME", [f"{repo}/projects/alpha/**"])
     assert _commit(repo, "projects/alpha/a.md", "x\n", {"SYNTHESIS_SESSION": "ME"}).returncode == 0

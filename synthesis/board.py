@@ -205,10 +205,13 @@ def covered(claims: list, real: str, files: list) -> list:
     return [f for f in files if any(split_overlap(c, (Path(real, f).parts, f.endswith("/"))) for c in near)]
 
 
-def holders(path: str, *, exclude: str = "", root: str = "") -> list[Session]:
-    """Live sessions whose claims cover or overlap `path`, other than those that own it with `exclude` (`mine`)."""
-    return [s for s in sessions()
-            if not mine(s, exclude, root) and not s.stale and any(overlaps(c, path) for c in s.claims)]
+def holders(path: str, *, exclude: str = "", root: str = "", among: list[Session] | None = None) -> list[Session]:
+    """Live sessions whose claims cover or overlap `path`, other than those that own it with `exclude` (`mine`). A caller
+    that asks about several paths reads the board once (`sessions`) and gives it as `among`. `path` is resolved once, and
+    each claim was when its session was read (A98)."""
+    at = _parts(path)
+    return [s for s in (sessions() if among is None else among)
+            if not mine(s, exclude, root) and not s.stale and any(split_overlap(split_claim(c), at) for c in s.claims)]
 
 
 def mine(seat: Session, me: str, root: str = "") -> bool:

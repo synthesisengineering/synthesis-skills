@@ -707,7 +707,7 @@ def _entry(judge):
                     _PENDING[me] = None  # entered: if its finally is cut short, the hook's answer settles what it left
                 EFFECTS.clear()
                 approvals.SPENT.clear()
-                _CALL["homes"] = None  # its Claude homes are its own config's (`_homes`)
+                _CALL.update(homes=None, once={})  # its Claude homes are its own config's (`_homes`), its facts read anew (`_once`)
             _DEPTH[0] += 1
             verdict, decided = judge(*args, **kwargs), True
         finally:
@@ -2300,6 +2300,13 @@ def _braces(word: str, room: int = 4096) -> list:
 
 
 def _lex(s: str, filenames: bool = False) -> list:
+    """A text's tokens (`_tokens`), each text split once a call (`_once`): every check reads each reading of a line, and
+    each script in it, for itself. The list is the caller's own."""
+    text, patterns = str(s), bool(filenames)
+    return list(_once(("tokens", text, patterns), lambda: _tokens(text, patterns)))
+
+
+def _tokens(s: str, filenames: bool) -> list:
     """Tokens: ("w", word), ("op", op), ("redir", op), ("in", stdin text, literal) and ("sub", script)."""
     tokens, word, started, heredocs, i = [], [], False, [], 0
 
@@ -2382,7 +2389,7 @@ def _lex(s: str, filenames: bool = False) -> list:
             i = len(s) if end < 0 else end
         elif s.startswith("$((", i) or (c == "(" and started and re.fullmatch(r"[A-Za-z_]\w*\+?=", "".join(word))):
             end = _close(s, i + 2 if c == "$" else i + 1, "(")  # arithmetic, or an array's values: part of the word
-            tokens += [t for t in _lex(s[i + 3:end - 2]) if t[0] == "sub"] if c == "$" else []  # what arithmetic substitutes runs
+            tokens += [t for t in _tokens(s[i + 3:end - 2], False) if t[0] == "sub"] if c == "$" else []  # what arithmetic substitutes runs
             word.append(s[i:end].translate(SHIELD))
             started, i = True, end
         else:
@@ -2824,6 +2831,16 @@ def _search_paths(command: str, cwd: str) -> list:
     return found
 
 
+def _pattern_files(word: str, here: str) -> list:
+    """The files a command word written as a pattern names in a folder, in the order the shell puts them."""
+    import glob  # only for a word written as a pattern
+    try:
+        return sorted(f for f in (os.listdir(here) if "/" not in word else ()) if fnmatch.fnmatchcase(f, word) and (
+            f[:1] != "." or word[:1] == ".")) or sorted(glob.glob(os.path.join(here, os.path.expanduser(word))) if "/" in word else [])
+    except OSError:
+        return []
+
+
 def _look_alike(word: str, here: str, run_from_path: bool, line: dict) -> tuple:
     """(where a command word the guard trusts was found, where that leads) when it leads to a script and not to the
     compiled program the command really is, nor to one of the commands that really are scripts where its installer puts
@@ -2831,14 +2848,9 @@ def _look_alike(word: str, here: str, run_from_path: bool, line: dict) -> tuple:
     the line's search paths as the shell looks it up (a builtin the shell runs itself excepted, unless a program that
     starts commands from PATH runs it: `run_from_path`), the first regular file it may run winning. A file the line
     copies or links there is judged as what it copies; one it writes itself is a script, with the line as its text. A
-    word written as a pattern is the first file it names, as the shell expands it (`tools/l?`)."""
+    word written as a pattern is the first file it names, as the shell expands it (`tools/l?`); the test command `[` is one."""
     if re.search(r"[*?\[]", word) and not re.search(r"[$`]", word):
-        import glob  # only for a word written as a pattern
-        try:
-            made = sorted(f for f in (os.listdir(here) if "/" not in word else ()) if fnmatch.fnmatchcase(f, word) and (
-                f[:1] != "." or word[:1] == ".")) or sorted(glob.glob(os.path.join(here, os.path.expanduser(word))) if "/" in word else [])
-        except OSError:
-            made = []
+        made = _once(("pattern", str(word), here), lambda: _pattern_files(word, here))
         word = made[0] if made else word
     name = os.path.basename(word)
     if not name or re.search(r"[$`*?\[]", word) or not _trusted(name) or ("/" not in word and not run_from_path and word in BUILTINS):
@@ -5291,12 +5303,13 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
 def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | None:
     """A write into a path another live session has claimed is refused when it is written, not first at commit
     (2026-10-20: a claimed file was emptied, and claims were checked only at commit). The session the harness names owns
-    with every seat recorded as working in it, a Codex thread its agent spawned (R5, R11)."""
+    with every seat recorded as working in it, a Codex thread its agent spawned (R5, R11). Each file is looked for once, on
+    one reading of the board, however many of a line's readings write it (A98)."""
     from synthesis import board
     me = paths.session_id(session)
-    for target in targets:
+    for target in dict.fromkeys(targets):
         real = os.path.realpath(os.path.join(cwd, os.path.expanduser(os.path.expandvars(target))))
-        held = board.holders(real, exclude=me)
+        held = board.holders(real, exclude=me, among=_once("board", board.sessions))
         if held:
             return (f"Refused: {real} is claimed by session {held[0].session} (project {held[0].project or '-'}: "
                     f"{held[0].goal or 'no goal'}). Ask it on the board (`synthesis msg`) or wait for its release.")
@@ -6865,6 +6878,20 @@ def _real(path) -> str:
     if path not in memo:
         memo[path] = paths.real(path)
     return memo[path]
+
+
+def _once(key, read):
+    """What `read` returns, read once while a call is judged (`_entry` starts each call with nothing kept). A line with loops
+    is read once for each combination of their values, and every check asks the same of every reading: on 2026-12-23 two
+    such lines read the whole board from disk 54 and 60 times, over 6 seconds, and were held with no answer (A98). Outside
+    a judged call nothing is kept: the session archive reads each line of a transcript with this module's readers."""
+    if not _DEPTH[0]:
+        return read()
+    kept = _CALL["once"]
+    if key not in kept:
+        kept[key] = read()
+    return kept[key]
+
 
 READER_WRITES = {"less": r"-[A-Za-z]*[oO].*|--(?:log-file|LOG-FILE)(?:=.*)?", "rg": r"--pre(?:-glob)?(?:=.*)?", "sort": r"-o.*|--output(?:=.*)?",
                  "file": r"-[A-Za-z]*C[A-Za-z]*|--compile", "date": r"-s|--set(?:=.*)?"}  # a reader's own options that write or run
@@ -11283,7 +11310,7 @@ def _permission_launch(word, where, targets, text, cwd):
 def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: int = 0) -> str | None:
     """One reading of a command: the reason it is refused, or None. A shell script it runs, by a shell, by its path or
     sourced, is read as the command lines it holds, three scripts deep (22.21)."""
-    codes, home, store = approvals.pending(), os.path.expanduser("~"), paths.line_allowances()
+    codes, home, store = _once("waiting", approvals.pending), os.path.expanduser("~"), paths.line_allowances()
     raw, settings_by_path = _protected_roots(config), _settings_map()
     inherited = [r for r in raw if settings_by_path.get(r, ("",))[0] not in ("startup", "snapshots", "program")]  # a harness's own variables name these (22.26)
 
@@ -16768,7 +16795,7 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
     the principal's code for that exact call."""
     if shell_tool(tool):
         command = shell_command(tool_input)
-        planted = [t for t in _shell_writes(command, cwd) if _hook_folder(os.path.join(cwd, os.path.expanduser(t)))]
+        planted = [t for t in _shell_writes(command, cwd) if _once(("hooks", cwd, t), lambda: _hook_folder(os.path.join(cwd, os.path.expanduser(t))))]
         planted += [f"git config {v}" for words, where in (_parse(command, cwd)[0] if re.search(r"\bconfig\b", command) else [])
                     if words and os.path.basename(words[0]) == "git" for v in [_hooks_pointed(words, where)] if v]
         subject = {"command": command, "runs_in": os.path.realpath(cwd)}

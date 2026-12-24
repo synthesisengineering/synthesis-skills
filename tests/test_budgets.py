@@ -5411,6 +5411,22 @@ PLUGIN_BUDGET += 13
 CORE_BUDGET += 14 + 39
 PLUGIN_BUDGET += 14 + 39
 
+# 5.77.0 A shell line with loops is judged on one reading of each fact (A98; 2026-12-23: two lines that only read were
+# held, since the guard read the whole board 54 and 60 times and did not answer within 4 seconds). CORE, 30 more. guards.py,
+# 27: _once, which keeps what a judged call has read, 14 (its def 1, its docstring 4, a read outside a judged call 2, one
+# kept 4, a blank line before it and 2 after it); _lex, which splits each text once, 7 (its docstring 2, its body 2, the
+# def of _tokens, which does the splitting as _lex did, 1 and the 2 blank lines before it); _pattern_files, the files a
+# command word written as a pattern names, 10 (its def 1, its docstring 1, the 6 lines that stood in _look_alike and the 2
+# blank lines after it), less the 5 lines _look_alike no longer has; and check_claimed's docstring 1. board.py, 3: the
+# docstring of holders 2, and the path split once for every claim 1. Changed in their own lines, with none more: _entry,
+# _tokens (its own call for arithmetic), check_claimed, _self_grant and check_hook_writes.
+CORE_BUDGET += 27 + 3
+PLUGIN_BUDGET += 27 + 3
+
+# And a commit of many files reads the board once for their claims (A98). CORE, 1 more: commit_check.py, that one reading.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
