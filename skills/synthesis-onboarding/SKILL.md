@@ -6,7 +6,7 @@ depends_on:
   - synthesis-kb-edit
 metadata:
   author: "Rajiv Pant"
-  version: "3.13.5"
+  version: "3.13.6"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -89,7 +89,7 @@ into a temporary folder it removes. The last line is "Dry run: nothing was chang
 
 ### Update
 
-A session start says when a newer release is out, and `synthesis update` prints the line
+A chat offers you a newer release once a day, and `synthesis update` prints the line
 that installs it: [a newer release](references/harness-install.md#a-newer-release). Or
 rerun `onboard.sh` with `plugin`:
 `curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin`

@@ -3098,8 +3098,9 @@ def _after_directory_move(state):
 
 def _line_script(found: list, feeds: list, bodies: dict) -> str:
     """Every text a line feeds its programs, as one shell script: what a script the line writes and runs may hold or run.
-    One that is Python's, fed to python or put in a .py file, stays a Python program there: read as a shell's, its lists
-    and quotes were patterns and words no shell is given, and such a line waited for a code (December 24, 2026)."""
+    One that is Python's, fed to python or written to a .py file by a redirect, stays a Python program there: read as a
+    shell's, its lists and quotes were patterns and words no shell is given, and such a line waited for a code
+    (December 24, 2026)."""
     named = {text for path, text in bodies.items() if path.endswith(".py")}
     texts, mark = [], "PYTHON"
     for (words, _), text in zip(found, feeds):
@@ -5352,7 +5353,7 @@ def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | N
     me = paths.session_id(session)
     for target in dict.fromkeys(targets):
         real = os.path.realpath(os.path.join(cwd, os.path.expanduser(os.path.expandvars(target))))
-        real = real[:-2] if real.endswith(OVER) else real  # any file under it, however deep, is a claim's
+        real = real[:-2] if real.endswith(OVER) else real  # a claim on any file under it, however deep, counts
         held = board.holders(real, exclude=me, among=_once("board", board.sessions))
         if held:
             return (f"Refused: {real} is claimed by session {held[0].session} (project {held[0].project or '-'}: "
@@ -6988,7 +6989,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("decisions", "prepare review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check main notice"),  # the daily release check's cache (A88)
+    ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check look main offer told"),  # the daily release check's cache (A88)
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
     ("hook", "_batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
@@ -7825,15 +7826,19 @@ def _globbed(path: str, hidden: bool = False, *, where: str = "", may_be_literal
 
 def _stands_for(path: str, may_be_literal: bool = True) -> list:
     """The names a target stands for (`_globbed`). A folder a command changes throughout (`GONE`, `OVER`) that holds more
-    than that lists stands for itself and the hooks folders in it, where nothing in it leads out of it (`_hooks_under`):
-    whatever else it holds lies in that folder (December 2026: deleting or moving a build folder waited for a code)."""
+    than that lists stands for itself and the hooks folders in it, where the change can reach nothing else (`_hooks_under`):
+    whatever else it holds lies in that folder (December 2026: deleting or moving a build folder waited for a code). One at
+    the top of the account, or of its Library, is left to the person: Documents, Pictures, Messages, iCloud Drive."""
     end, was = next((e for e in (OVER, GONE) if path.endswith(e)), ""), _CALL["unmatched"]
     _CALL["unmatched"] = ""
     found = _globbed(path, True, may_be_literal=may_be_literal)
     if end and _CALL["unmatched"]:
         _CALL["unmatched"] = ""
-        tops = _globbed(path[:-len(end)], True)
-        hooks = [None] if _CALL["unmatched"] else [_once(("hooks under", top, end), lambda top=top: _hooks_under(top, end == OVER)) for top in tops]
+        body, own = path[:-len(end)], [_real(os.path.expanduser(place)) for place in ("~", "~/Library", "~/Library/Mobile Documents")]
+        tops = _globbed(body, True)
+        named = tops + [os.path.dirname(body)] * body.endswith("/*")  # `rm -rf ~/Documents/*` empties the folder
+        whole = not _CALL["unmatched"] and not any(os.path.dirname(_real(top)) in own for top in named)
+        hooks = [_once(("hooks under", top, end), lambda top=top: _hooks_under(top, end == OVER)) for top in tops] if whole else [None]
         _CALL["unmatched"] = path if None in hooks else ""
         found = found if None in hooks else [top + end for top in tops] + [folder for some in hooks for folder in some]
     _CALL["unmatched"] = _CALL["unmatched"] or was
@@ -16252,13 +16257,13 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
                 return sends.review_proposal(reference, origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 return f"The send preview could not be verified: {exc}"
-    posts, writes, feeds = [], [], []
+    posts, writes, feeds, given = [], [], [], {}
     # Read the command and its redirects together so a body file it rewrites before posting is judged as written.
-    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes)
+    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes, bodies=given)
     written = {paths.real(os.path.join(w, os.path.expanduser(t))) for t, w in writes} | {
         paths.real(os.path.join(where, t)) for words, where in commands if os.path.basename(words[0]) in COPIERS | {"tee"}
         for t in (words[-1:] if os.path.basename(words[0]) in COPIERS else words[1:])}
-    found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
+    found = _acts_in_line(command, cwd, written, _line_script(commands, feeds, given), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
     posts += [(a[0], a[2], where) for _, where, a in found]
     values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)

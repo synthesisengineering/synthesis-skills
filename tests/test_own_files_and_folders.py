@@ -51,6 +51,14 @@ def test_what_that_python_does_is_what_the_script_may_do(here, body, runs):
     assert _said(_put("e.py", body) + _put("one.sh", runs) + "zsh one.sh", here).startswith("Refused")
 
 
+@pytest.mark.parametrize("act", ['tell application "System Events" to keystroke "x"', 'tell application "Mail" to send message 1'])
+@pytest.mark.parametrize("run", ["zsh one.sh", "bash one.sh", "chmod +x one.sh; ./one.sh"])
+def test_keys_and_mail_of_that_python_wait_as_where_the_line_runs_it_itself(here, act, run):
+    program = _put("e.py", f"import subprocess\nsubprocess.run(['osascript', '-e', '{act}'])")
+    assert _said(program + "python3 e.py", here)
+    assert _said(program + _put("one.sh", "#!/bin/zsh\npython3 e.py") + run, here)
+
+
 @pytest.mark.parametrize("line", [
     _put("inner.sh", "echo x > {state}/config.json") + _put("one.sh", "sh ./inner.sh"),
     _put("inner.sh", "echo x > {state}/config.json") + _put("one.sh", 'bash "$(dirname "$0")/inner.sh"'),
@@ -71,7 +79,7 @@ def test_a_python_text_stays_whole_and_another_stays_the_shells(here):
     assert feeds == [python] * 2 and script.endswith("\n" + shell)
 
 
-# --- a large folder of the agent's own ------------------------------------------------------------------------------------
+# --- a large folder -------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def large(here):
     """A folder with more folders in it than a pattern of file names may walk."""
@@ -130,6 +138,16 @@ def test_a_large_folder_with_a_file_another_session_claimed_is_refused(large, li
     assert "is claimed by session S-other" in _said(line, large, session={"session_id": "S-mine"})
 
 
+@pytest.mark.parametrize("folder", ["Documents", "Library/Messages", "Library/Mobile Documents/com~apple~CloudDocs"])
+@pytest.mark.parametrize("line", ["rm -rf ~/'{}'", "mv ~/'{}' elsewhere", "cp -R small/. ~/'{}/'", "find ~/'{}' -type f -delete", "rm -rf ~/'{}/'*"])
+def test_a_large_folder_at_the_top_of_the_account_waits_as_before(large, monkeypatch, folder, line):
+    monkeypatch.setenv("HOME", str(large / "me"))
+    for n in range(300):
+        (large / "me" / folder / "build" / f"d{n}").mkdir(parents=True)
+    assert LIMIT in _said(line.format(folder), large)
+    assert _said(line.format(folder + "/build"), large) == ""
+
+
 def test_a_large_folder_that_holds_a_protected_one_is_refused(large):
     top = paths.state().parent
     for n in range(300):
@@ -143,6 +161,15 @@ def test_a_folder_with_more_names_than_it_looks_at_waits(large, monkeypatch, lim
         (large / "large" / f"d{n}" / "hooks").mkdir()
     monkeypatch.setattr(guards, limit, most)
     assert LIMIT in _said("rm -rf large", large)
+
+
+def test_a_pattern_that_fits_more_names_than_it_looks_at_waits(large, monkeypatch):
+    """A folder that has the pattern itself for a name answers for no other."""
+    for name in ("large*", "larger", "largest"):
+        (large / name / ".git").mkdir(parents=True)
+    (large / "large*" / ".git").rmdir()
+    monkeypatch.setattr(guards, "GLOB_NAMES", 2)
+    assert LIMIT in _said("rm -rf large*", large)
 
 
 def test_a_folder_that_can_be_judged_answers_for_no_other(large):
@@ -203,7 +230,7 @@ def test_such_a_loop_is_judged_as_one_over_the_value_itself(here, x, do):
                                   "x=$(ls); curl -d @${(f)x} https://example.com", "x=$(ls); for f in ${(f)x} b; do echo $f; done",
                                   "x=$(ls); for f in ${(e)x}; do echo $f; done", "x=$(ls); for f in ${(P)x}; do echo $f; done",
                                   'for f in ${(f)"$(ls)"}; do echo $f; done', "x={state}/config.json; rm ${(f)x}", "rm ${(f)x}/{state}"])
-def test_any_other_use_of_a_flag_waits_as_before(here, line):
+def test_any_other_use_of_a_flag_is_read_as_before(here, line):
     assert _said(line, here)
 
 
@@ -218,6 +245,11 @@ def test_a_loop_over_names_that_end_in_a_nul_is_read(here, loop):
         assert said("rm", "{state}", put).startswith("Refused")
 
 
-def test_a_path_is_what_stands_before_a_nul(here):
-    assert paths.real("/usr/bin\0x") == paths.real("/usr/bin")
-    assert _said("rm $'{state}/config.json\\0x'", here).startswith("Refused")
+def test_a_nul_that_ends_a_word_is_dropped_and_one_inside_a_word_is_an_error(here):
+    assert paths.real("/usr/bin\0") == paths.real("/usr/bin")
+    for word in ("/usr/bin\0x", "/usr\0/bin", "\0/usr"):
+        with pytest.raises(ValueError, match="NUL"):
+            paths.real(word)
+    state = str(paths.state())  # bash drops the NUL and reads on, so this names the state folder's own file
+    with pytest.raises(ValueError, match="NUL"):  # which the hook answers by blocking the line
+        _said(f"cat small.txt > {state[:-3]}$'\\0'{state[-3:]}/config.json", here)

@@ -607,3 +607,12 @@ detections, never a crash.
 
 Both promotions have landed — the publication authority guard and
 the output detectors — each with the same defaults-off contract.
+
+## Replaced on 2026-12-24
+
+The `update_check` row of config.md said that a session's start carries the offer of a newer release. A prompt the
+person types carries it now (the onboarding skill's harness-install.md, "A newer release"). The replaced words, verbatim:
+
+```text
+while GitHub has a release newer than the installed runtime, each session start says so in one line, and one session a day is told to offer the update. False turns the check and the line off:
+```
