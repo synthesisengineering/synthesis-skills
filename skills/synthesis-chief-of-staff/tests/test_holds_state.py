@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -88,19 +89,20 @@ def test_cli_is_releasable_exit_codes(store) -> None:
 # ------------------------------------------------------------- concurrency
 
 def test_shared_array_rewrite_loses_holds(tmp_path) -> None:
-    """Positive control: the shape this file replaced, under real threads."""
+    """Positive control: the shape this file replaced, under real threads. Each reads before any writes, so that the
+    loss does not hang on the machine's timing (December 24, 2026: on a busy Mac one run lost nothing)."""
     f = tmp_path / "legacy.json"
     f.write_text(json.dumps({"holds": []}))
 
+    seats = 12
+    read = threading.Barrier(seats)
+
     def rmw(i):
-        try:
-            doc = json.loads(f.read_text())
-        except json.JSONDecodeError:
-            doc = {"holds": []}
+        doc = json.loads(f.read_text())
+        read.wait(timeout=30)
         doc["holds"].append({"id": f"h{i:02d}"})
         f.write_text(json.dumps(doc))
 
-    seats = 12
     with ThreadPoolExecutor(max_workers=seats) as ex:
         list(ex.map(rmw, range(seats)))
     try:

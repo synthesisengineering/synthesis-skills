@@ -303,8 +303,9 @@ def firmlinked(path: str) -> str:
 
 
 def real(path) -> str:
-    """Where a path really leads (os.path.realpath), `firmlinked`: the one spelling the guard keeps, compares and cuts."""
-    return firmlinked(os.path.realpath(path))
+    """Where a path really leads (os.path.realpath), `firmlinked`: the one spelling the guard keeps, compares and cuts. A
+    word that holds a NUL (`read -d $'\\0'`) is read as a program is handed it: what stands before the NUL."""
+    return firmlinked(os.path.realpath(os.fspath(path).partition("\0")[0]))
 
 
 def inside(path: str, root: str) -> bool:

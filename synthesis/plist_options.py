@@ -23,15 +23,9 @@ def outputs(words):
     verb, settings, files, literal, i = None, {}, [], False, 1
     while i < len(words):
         word = words[i]
-        if not word:
+        rest = re.sub(r"\$\w+|\$\{\w+\}|\$\([^()]*\)", "", word)  # `"$x/Info.plist"` is a file's name, whatever `x` holds:
+        if not word or re.search(r"[$`]", rest) or rest != word and "/" not in rest:  # no option of plutil's has a `/`
             return None
-        if re.search(r"[$`]", word):  # a file where no option can be: none holds a `/`, and the last word of `plutil -p "$f"`
-            spelled = re.sub(r"\$\([^()]*\)|`[^`]*`|\$\{[^}]*\}", "", word)  # could be one with no value after it
-            if "/" not in spelled and not (verb in ("-p", "-lint") and i == len(words) - 1):
-                return None
-            files.append(word)
-            i += 1
-            continue
         if not literal and word == "--":
             literal = True
         elif literal or not word.startswith("-") or word == "-":
