@@ -176,7 +176,13 @@ def test_nested_tasks_reach_the_selected_unit_test(tmp_path, source_reads):
     assert {test.resolve(), (tmp_path / "Makefile").resolve(), (tmp_path / "tox.ini").resolve()} <= seen
 
 
-@pytest.mark.parametrize("how", ["pytest config", "ordinary Python source"])
+# A program that checks its own folder before it puts it first on the module path (2026-12-24: one project's test runs were
+# held 59 times in ten days over such a check, which hands back the folder it is given).
+CHECKED = "import functools\nimport sys\nfrom pathlib import Path\n\n{lead}def private(folder, other=None):\n    {body}\n\n{more}sys.path.insert(0, str(private({given})))\n"
+GIVEN = "Path(__file__).parent / 'lib'"
+
+
+@pytest.mark.parametrize("how", ["pytest config", "ordinary Python source", "a folder its own function checks"])
 def test_runner_follows_the_selected_module_search_folder(tmp_path, source_reads, how):
     helper = tmp_path / "samples/lib/amount_table.py"
     decoy = tmp_path / "other/amount_table.py"
@@ -184,7 +190,9 @@ def test_runner_follows_the_selected_module_search_folder(tmp_path, source_reads
     write_source(helper, "total = 2 + 3\n")
     write_source(decoy, "total = 2 + 4\n")
     setup = ""
-    if how == "pytest config":
+    if how == "a folder its own function checks":
+        setup = CHECKED.format(lead="", body="if folder.is_symlink():\n        raise SystemExit(1)\n    return folder", more="", given=GIVEN)
+    elif how == "pytest config":
         write_source(tmp_path / "pytest.ini", "[pytest]\npythonpath = samples/lib\n")
     else:
         setup = "import os\nimport sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), 'lib'))\n"
@@ -193,6 +201,29 @@ def test_runner_follows_the_selected_module_search_folder(tmp_path, source_reads
     seen = {Path(name).resolve() for name in source_reads}
     assert helper.resolve() in seen
     assert decoy.resolve() not in seen
+
+
+NOT_HANDED_BACK = {
+    "another folder": dict(body="return folder / 'more'"),
+    "one of two": dict(body="if folder.is_symlink():\n        return other\n    return folder"),
+    "a value it changes": dict(body="folder = Path(sys.argv[1])\n    return folder"),
+    "a value a loop gives it": dict(body="for folder in Path(sys.argv[1]).iterdir():\n        pass\n    return folder"),
+    "nothing on one way": dict(body="if folder.is_symlink():\n        return folder"),
+    "through a function inside": dict(body="def change():\n        nonlocal folder\n        folder = Path(sys.argv[1])\n    change()\n    return folder"),
+    "wrapped by another": dict(lead="@functools.lru_cache\n", body="return folder"),
+    "written twice": dict(body="return folder", more="def private(folder):\n    return Path(sys.argv[1])\n\n"),
+    "given by its name": dict(body="return folder", given="folder=" + GIVEN),
+    "given from a list": dict(body="return folder", given="*[" + GIVEN + "]"),
+}
+
+
+@pytest.mark.parametrize("name", NOT_HANDED_BACK)
+def test_a_module_folder_a_function_does_not_hand_back_as_it_came_still_waits(tmp_path, name):
+    write_source(tmp_path / "samples/lib/amount_table.py", "total = 2 + 3\n")
+    setup = CHECKED.format(**{"lead": "", "more": "", "given": GIVEN, **NOT_HANDED_BACK[name]})
+    write_source(tmp_path / "samples/test_amount.py", setup + "from amount_table import total\n\ndef test_total():\n    assert total == 5\n")
+    said = decision(tmp_path, "python3 -m pytest samples/test_amount.py")
+    assert said and "where Python finds its modules in a way this guard cannot place" in said, name
 
 
 @pytest.mark.parametrize(("options", "selected", "skipped"), [

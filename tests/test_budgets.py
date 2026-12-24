@@ -5452,6 +5452,16 @@ PLUGIN_BUDGET += 3
 CORE_BUDGET += 190 + 44 + 9
 PLUGIN_BUDGET += 190 + 44 + 9
 
+# 5.77.0 Three false holds of an agent's own test runs (A93; 2026-12-24: some 85 codes in ten days). CORE, 37 more, all in
+# guards.py. A property is no file's name, 15: the languages that have properties 1, the pattern of one 1, _no_members 5
+# (its docstring 3) with 4 blank lines, and in _spells the reading made a function, so a name found is looked for again
+# without the properties, 4. A module folder that a program's own function hands back is that folder, 17: `passed`, the
+# argument such a call gives back, 11 and a blank line, its place in `value` 3, and two lines of _path_values' docstring.
+# A variable a JavaScript program only compares, or PATH handed on to the server a test starts, gives no address, 5: the
+# pattern 1 with 2 blank lines, and two lines of _js_sources' docstring.
+CORE_BUDGET += 15 + 17 + 5
+PLUGIN_BUDGET += 15 + 17 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
