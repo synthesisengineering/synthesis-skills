@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A shell line with loops, or one that writes several files, is judged many times faster. To see whether another session had claimed a file the line writes, the guard read the whole coordination board from disk again for each of those files, and in a loop again on every pass, even for `2>/dev/null`. With a few thousand sessions on the board, two loops that only read took over 6 seconds, and the call was held with `synthesis guard did not answer within 4 seconds`. The board is now read once for each line, and the same two take about a quarter of a second. A loop with `[ … ]` tests in it is no longer slow in a folder of many thousand files either. What the guard lets through and what it holds is unchanged.
+
 ## [5.76.1] - 2026-12-23
 
 ### Fixed
