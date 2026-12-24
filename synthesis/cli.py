@@ -517,16 +517,13 @@ def cmd_sessions(args) -> int:
         if not sound:
             print(f"--date {args.date!r} is not a day: write it YYYY-MM-DD", file=sys.stderr)
             return 2
-        reach = max(2.0, (time.time() - datetime.fromisoformat(day).timestamp()) / 86400 + 1)  # whatever was written since that day began
-        busy = [line for line in sessions.export(reach) if line.startswith("not exported")]
-        late = busy or sessions.behind(args.workspace, day)  # the archive holds what was typed that day, or nothing is said
-        if late:
+        found, late = sessions.typed(args.workspace, day)
+        if late:  # everything typed that day is listed, or nothing is said
             print(f"the archive is not current, so what was typed on {day} cannot all be listed: {late[0]}"
                   + (f" (and {len(late) - 1} more)" if len(late) > 1 else "")
-                  + ("" if busy else ". `synthesis doctor` says how each is cleared"), file=sys.stderr)
+                  + ("" if late[0].startswith("not exported") else ". `synthesis doctor` says how each is cleared"), file=sys.stderr)
             return 2
         roots = [r and os.path.realpath(os.path.expanduser(r)) for r in args.records]  # each as the walk reads it; an empty name is no folder
-        found = sessions.prompts(args.workspace, day)
         try:
             left = sessions.uncited(found, roots) if roots else found
         except (OSError, RecursionError) as error:  # read as an empty folder, it left every prompt open and no word of why

@@ -80,7 +80,7 @@ class SharedRunTests(unittest.TestCase):
         with TemporaryDirectory() as td:
             d = Path(td)
             footer = (
-                "this article is part of the synthesis engineering series on "
+                "this article is part of the Synthesis Engineering series on "
                 "practical collaboration"
             )
             for i in range(4):
@@ -161,7 +161,7 @@ class AdversarialRegressionTests(unittest.TestCase):
     def test_strict_mode_exits_1_on_boilerplate(self) -> None:
         with TemporaryDirectory() as td:
             d = Path(td)
-            footer = "this piece belongs to the synthesis engineering series on collaboration"
+            footer = "this piece belongs to the Synthesis Engineering series on collaboration"
             for i in range(5):
                 write(d / f"doc{i}.md", f"Doc {i}",
                       f"Body {i} with its own distinct words and phrasing. {footer}")

@@ -4,6 +4,24 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.78.0] - 2026-12-24
+
+### Added
+
+- Synthesis Skills has a symbol of its own, three stacked sheets on a dark teal field, from the drawings made for the Synthesis Work family. Codex shows it for the plugin and for each collection, the starter package carries it, and it stands at the top of the README.
+
+### Changed
+
+- The practices and products are written as names, each word capitalized, in a sentence as in a title: Synthesis Engineering, Synthesis Coding, Synthesis Writing, Synthesis Project Management. The framing skill asked for lowercase in prose; it now asks for the names, and every page here follows it. Engineering, writing and synthesis stay ordinary words where no practice or product is named, and commands, addresses and quotations keep their spelling.
+
+### Fixed
+
+- A chat inside its app's sandbox can save its everyday records. The sandbox settings that setup writes for Codex and Claude Code now let a shell write every place where a session keeps its own records: sync marks, the state of an unattended run, the ritual history, calendar holds, the notes of what is still to be taken down, and the busy times that keep audio quiet. Only messages, claims and approval requests could be written there before, so each of the other commands failed and had to be run again outside the sandbox. Approvals, the installed runtime, the configuration and the archive of transcripts stay sealed. A release adds the new places to Codex's settings itself; for Claude Code, run `setup.py sandbox` again.
+- `synthesis sessions prompts` lists what you typed inside a sandbox too. It copied the newest transcripts into the archive first, which a sandbox keeps sealed, so there it refused, about 100 times in two weeks on one Mac. It now reads what the last copy does not hold yet from each app's own records, and writes nothing.
+- `synthesis tabs instance` gives the browser's lifetime inside a sandbox, where no program may list processes. It goes by Chrome's own lock file and asks the system about that one process. Safari keeps no such lock, so for Safari the command still says to take a profile hold.
+- A link put in the place of a folder that synthesis uses no longer leads its hooks elsewhere. The hooks run outside the sandbox, and a sandboxed shell can write in some of their folders. They now take such a link away and write through none, and setup refuses a place that lies behind one.
+- The hourly copy of transcripts and the weekday evening reminder no longer log in `/tmp`, where a sandboxed shell can put a link in the log's place. Their logs are in `~/Library/Logs/synthesis`. A schedule set up earlier keeps its old log until setup writes it again; `synthesis doctor` names it, with the line to run.
+
 ## [5.77.1] - 2026-12-24
 
 ### Fixed

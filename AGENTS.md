@@ -2,8 +2,8 @@
 
 ## Purpose
 
-This public repository is the canonical source for portable synthesis
-engineering skills. It is packaged as one native plugin for Claude Code, OpenAI
+This public repository is the canonical source for portable Synthesis
+Engineering skills. It is packaged as one native plugin for Claude Code, OpenAI
 Codex and Muse while remaining compatible with the Agent Skills standard.
 
 ## Canonical Sources

@@ -45,6 +45,12 @@ def requests() -> Path:
     return state() / "requests"
 
 
+# What a sandboxed agent writes in the synthesis home, by both harnesses' rules (sandbox.py); a name with a dot is one
+# file. Nothing here grants anything. Whatever else a command writes in the home needs a run outside the sandbox.
+WRITABLE = ("board", "outbox", "state/requests", "state/autopilot", "sync-watermarks", "rituals/history.jsonl", "rituals/lapse.lock",
+            "teardown.jsonl", "audio/freebusy.json")
+
+
 # Each sealed record's name in state/, where releases before the sandbox kept it, and its name in approvals/: the
 # installer, at the switch, and the first hook that finds the old layout move it once, until `moved` (install.move_approvals).
 MOVED = {"approvals": "grants", "approval-requests": "requests", "transcripts": "records", "approvals.lock": "lock", "sends": "sends",
@@ -191,19 +197,72 @@ def read_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _folder(folder: Path) -> int:
+    """The folder a state file goes into, made where it is missing, and open. In a place a sandboxed agent writes
+    (WRITABLE) each folder is opened by its own name, never through a link: such a shell can put a link in a folder's
+    place, and the hook, which has full access, would write wherever it led, the approval records among them."""
+    top = home()
+    below = folder.parts[len(top.parts):] if any(inside(str(folder), str(top / place)) for place in WRITABLE) else ()
+    start = top if below else folder
+    start.mkdir(parents=True, exist_ok=True)
+    held = os.open(start, os.O_RDONLY | os.O_DIRECTORY)
+    for name in below:
+        above = held
+        try:
+            held = _into(name, above)
+        except OSError as exc:
+            import errno  # here alone: every hook call loads this module
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):  # what the system answers for a link
+                raise OSError(exc.errno, "a link or a file is where synthesis keeps a folder, so nothing was written: take it "
+                              "away", str(folder)) from None
+            raise
+        finally:
+            os.close(above)
+    return held
+
+
+def _into(name: str, above: int) -> int:
+    """A folder by its name in an open one, never through a link, made where it is missing."""
+    try:
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
+    except FileNotFoundError:
+        try:
+            os.mkdir(name, dir_fd=above)
+        except FileExistsError:  # another session made it meanwhile
+            pass
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
+
+
+def take_links_off() -> None:
+    """Remove each link that stands where the hook reads records and clears old ones in a place a sandboxed agent writes:
+    it would do both, with full access, wherever the link led. Synthesis puts no link there. The board's own place is
+    left: nothing is written through it (`_folder`), and what lies in it then is not the board's."""
+    try:
+        for place in [state() / "requests", state() / "autopilot"] + ([] if board().is_symlink() or not board().is_dir() else [*board().iterdir()]):
+            if place.is_symlink():
+                place.unlink(missing_ok=True)
+    except OSError:  # one that cannot be taken off stays, and nothing is written through it
+        pass
+
+
 def write_json(path: Path, data: dict, *, compact: bool = False) -> None:
     """Replace a small state file atomically, so a reader never sees half of it; a write that fails leaves no
     temporary file beside it. Each call writes a temporary file of its own: named for the process alone, two
     threads of one process shared it, and a reader could find half a file (2026-11-13, a review)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     mine = object()  # at an address no other call has while this one runs
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{id(mine):x}.tmp")
+    tmp, formatting = f".{path.name}.{os.getpid()}.{id(mine):x}.tmp", {"separators": (",", ":")} if compact else {"indent": 1}
+    body = json.dumps(data, sort_keys=True, **formatting)
+    folder = _folder(path.parent)
     try:
-        formatting = {"separators": (",", ":")} if compact else {"indent": 1}
-        tmp.write_text(json.dumps(data, sort_keys=True, **formatting), encoding="utf-8")
-        os.replace(tmp, path)
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=folder), "w", encoding="utf-8") as made:
+            made.write(body)
+        os.replace(tmp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
     finally:
-        tmp.unlink(missing_ok=True)  # gone already where the replace was made
+        try:
+            os.unlink(tmp, dir_fd=folder)
+        except FileNotFoundError:  # gone already where the replace was made
+            pass
+        os.close(folder)
 
 
 WAITS = "harness-approvals.json"  # what was last seen of each harness's hook approval

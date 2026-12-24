@@ -177,26 +177,38 @@ Setup changes only these keys in `~/.codex/config.toml`, after copying the file 
   unset, it writes a `synthesis` profile that extends it (`:workspace` when unset) with
   those rules, inside a marked block, and names it in `default_permissions`. A config that
   still sets `sandbox_mode` gets the folders in `[sandbox_workspace_write] writable_roots`
-  instead, which is what Codex reads then. An install that granted the board alone gains
-  the outbox on the next run, and setup makes both folders, since the sandbox may write
-  inside a granted folder and never create it. Only those two are granted, apart from the
-  guard's sandbox below: `~/.synthesis/v5/approvals` holds approvals and send windows, which no
-  sandboxed agent may write, and the doctor fails a grant that covers it, as it fails a
-  config that leaves either folder out.
+  instead, which is what Codex reads then: these two and no other synthesis folder. A profile
+  gets every place a session keeps its own records in (listed below) in the same way, and an
+  install that granted fewer gains the rest on the next run. `~/.synthesis/v5/approvals` holds
+  approvals and send windows, which no sandboxed agent may write: the doctor fails a grant that
+  covers it, as it fails a config that leaves one of those places out.
 - The guard's sandbox, in the profile form only (design note 22.9, 4.3): what the guard
   trusts made read-only to Codex's shells, with `read` rules for `~/.synthesis` (every
   ancestor of the sealed folders, so none can be renamed away), `~/.synthesis/v5/approvals`
   (stated again), `~/.claude`, `~/.claude.json` (Claude Code's MCP servers), `~/.codex`,
   `~/.local/share/muse`, `~/.config/muse`,
   `~/Library/LaunchAgents`, `~/Library/Application Support/Claude`, `~/.local/share/claude`
-  and `~/.local/bin`, and a `write` rule for `~/.synthesis/v5/state/requests`, where a shell
-  files a request. A narrower rule wins in Codex, so the board and the outbox stay writable
-  inside the read-only `~/.synthesis`. For a session started in a workspace nothing that
+  and `~/.local/bin`. The `write` rules for the places in the next item come with every
+  setup, these read-only ones with `setup.py sandbox` alone. A narrower rule wins in Codex, so
+  those places stay writable inside the read-only `~/.synthesis`. For a session started in a workspace nothing that
   works today changes; a session started in the home folder loses those folders. A rule of
   the person's own for one of them is named and left as written, and a config that sets
   `sandbox_mode` gets none of them, since the older settings have no read rule: the doctor
   names both. The list lives in the runtime (`synthesis/sandbox.py`), the one place the
   sealed set is written down.
+- The places a session keeps its own records in, writable in both harnesses' sandboxes and
+  nowhere beside them. In `~/.synthesis/v5`: `board`, `outbox`, `state/requests` (the requests
+  the principal answers), `state/autopilot` (an unattended run), `sync-watermarks`,
+  `rituals/history.jsonl`, `rituals/lapse.lock`, `teardown.jsonl` and `audio/freebusy.json`;
+  beside it, `~/.synthesis/chief-of-staff/holds`. One list names them (`paths.WRITABLE` and
+  `sandbox.WRITABLE_BESIDE`). Setup makes each, since a sandbox lets a session write in a
+  place, never make it, and refuses one that lies behind a link: Codex starts no command at all
+  while a place it may write does. A release that adds a place grants it in the same config
+  itself, where setup had granted the board before. The hook, which runs outside the sandbox,
+  takes off a link it finds in place of a folder it uses there, and writes through none.
+  The archive of transcripts stays sealed: `synthesis sessions prompts` reads what was typed
+  since the last export from each harness's own records and writes nothing. Whether audio is
+  allowed (`synthesis audio on` and `off`) is the principal's to set outside the sandbox.
 
 Other keys, including feature keys the Codex app writes itself, are never touched. A
 rerun changes nothing.
@@ -244,7 +256,7 @@ shasum -a 256 < ~/.synthesis/v5/install/requirements.toml | grep -qxF '<sha256> 
   `/Library/Application Support/ClaudeCode/managed-settings.json`: the sandbox on
   (`enabled`, and `failIfUnavailable`, so no session runs unsandboxed for want of one), its
   write area a session's own folders and temp plus `~/workspaces` and `~/.Trash`, with the
-  board, the outbox and `state/requests` named as Codex's profile names them, an `Edit`
+  places a session keeps its own records in, as Codex's profile names them, an `Edit`
   deny rule for every sealed path (it binds the file tools in every mode and the shell's
   sandbox alike), Claude Code's own records denied to the shell alone (`denyWrite`, so the
   file tools keep the memory files the guard allows), and an ask rule for a command run
@@ -339,7 +351,8 @@ at 16:55 on weekdays (the evening banner, the critical-deadline alert, and a fix
 when a harness's guard has not been seen to run since the doctor, within a day, found its
 hooks waiting for approval, or when nothing has looked since synthesis was last updated),
 with the folders the install was made with (as the hourly copy
-below). An older schedule under that label is archived first and unloaded;
+below). It writes `~/Library/Logs/synthesis/com.synthesis.day-end-nudge.log`. An older
+schedule under that label is archived first and unloaded;
 the new one is loaded with `launchctl bootstrap`, or only written with `--no-launchctl`.
 The banner text is generic and fixed (others see banners on screen-shares). Uninstall
 unloads and removes only a schedule and a link that point at this install's copies: a
@@ -351,7 +364,9 @@ whole path (see the next section).
 `--sessions-export` writes the LaunchAgent `~/Library/LaunchAgents/com.synthesis.sessions-export.plist`, which
 runs the installed `synthesis sessions export --all --scheduled` and then `synthesis sessions sync` every hour and
 at login, through a login shell so git finds the person's credentials. It writes
-`/tmp/com.synthesis.sessions-export.log`. The scheduled export then fetches each knowledge root and sessions repo,
+`~/Library/Logs/synthesis/com.synthesis.sessions-export.log`. launchd opens a job's log with the account's full
+access, through any link, so neither schedule logs in `/tmp`, where a sandboxed chat's shell can put one; a schedule
+written before 5.78.0 does until this command writes it again, and `synthesis doctor` says so. The scheduled export then fetches each knowledge root and sessions repo,
 never merging (config `scheduled_fetch: false` turns it off). `--scheduled` marks the run as the schedule's own: `synthesis doctor`
 knows the schedule by that mark, and fails a loaded schedule that has made no run of its own in a day, since
 launchd runs what it loaded and a file replaced since does not show there.
@@ -730,7 +745,7 @@ collections that hold them with `--collections`, or `codex plugin remove <id>`. 
 
 ## Pick your collections (`--collections`)
 
-The principal's ruling C8 (2026-11-20): someone may want only the synthesis writing skills, and
+The principal's ruling C8 (2026-11-20): someone may want only the Synthesis Writing skills, and
 the core skills and the guards those need come with them; adding another collection later is
 easy. So setup takes `--collections` with `plugin` or the full install:
 

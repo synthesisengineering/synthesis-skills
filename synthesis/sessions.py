@@ -438,7 +438,7 @@ class _Session:
         whole line no reader can parse, or whose number is no whole number, stays, and the count goes on from before
         it."""
         for file in sorted(self.folder.glob("transcript-*.jsonl"), reverse=True):
-            with file.open("rb+") as f:
+            with file.open("rb" if self.dry else "rb+") as f:
                 size, step = f.seek(0, os.SEEK_END), 1 << 16
                 while size:
                     start = max(0, size - step)
@@ -447,7 +447,7 @@ class _Session:
                     whole = tail[:tail.rfind(b"\n") + 1]
                     if len(whole) < len(tail):
                         size -= len(tail) - len(whole)
-                        f.truncate(size)
+                        size = size if self.dry else f.truncate(size)
                     lines = whole.split(b"\n")
                     for line in reversed(lines if not start else lines[1:]):  # read from mid-file, the first is part of a line
                         try:
@@ -852,8 +852,14 @@ def export_file(harness: str, native: Path, project: str = "", again: bool = Fal
     `again`, a session the archive holds is read from its start under today's reader, and only what the archive
     does not hold is kept, after the numbers it has given. It reads the session again on its own wherever the
     archive holds more than the state counts, and where the harness rewrote its transcript smaller."""
-    native = Path(native)
-    s = _Session(harness, native, _identity(harness, native))
+    s, end = _gained(harness, Path(native), project, again)
+    return 0 if end is None else s.flush(end)
+
+
+def _gained(harness: str, native: Path, project: str = "", again: bool = False, dry: bool = False) -> tuple:
+    """(the session with what its native transcript gained since the last export read into it, how far that was read),
+    and None for how far where it gained nothing. A `dry` reading writes nothing."""
+    s = _Session(harness, native, _identity(harness, native), dry)
     if again and s.folder:
         s.read_again()
     size = native.stat().st_size
@@ -863,7 +869,7 @@ def export_file(harness: str, native: Path, project: str = "", again: bool = Fal
     elif size < s.offset:
         s.offset = 0
     if size == s.offset and not project:
-        return 0
+        return s, None
     if not s.folder:
         s.folder, s.meta["cwd"] = _place(harness, native, s.session)
         if harness == "claude-code" and "subagents" in native.parts:  # its prompts are the parent agent's briefs
@@ -890,7 +896,13 @@ def export_file(harness: str, native: Path, project: str = "", again: bool = Fal
             for rec in adapter(row, s) if isinstance(row, dict) else ():
                 s.emit(rec)
     s.meta["models"] = sorted(set(s.meta.get("models", [])) | ({s.model} if s.model else set()))
-    return s.flush(end)
+    return s, end
+
+
+def _uncopied(name: str, native, exc: Exception, at: str) -> dict:
+    """What is kept of a transcript that could not be copied: where it is, when that was tried and why it failed."""
+    return {"native": str(native), "at": at, "reason": f"{name}: not exported ("
+            + (str(exc) if isinstance(exc, OSError) else f"{type(exc).__name__}: {exc}") + ")"}
 
 
 def natives(days: float = 0, unread: list | None = None) -> list:
@@ -994,8 +1006,8 @@ def _export(days: float, only: str, scheduled: bool = False, again: bool = False
         try:
             kept = export_file(harness, native, getattr(live, "project", "") or "", again)
         except Exception as exc:  # unreadable, or a row of a shape the adapter does not expect: named, and the run goes on
-            failed.append(f"{harness} {session}: not exported ({exc if isinstance(exc, OSError) else f'{type(exc).__name__}: {exc}'})")
-            waiting[f"{harness} {session}"] = {"native": str(native), "at": now, "reason": failed[-1]}
+            waiting[f"{harness} {session}"] = _uncopied(f"{harness} {session}", native, exc, now)
+            failed.append(waiting[f"{harness} {session}"]["reason"])
             report.append(failed[-1])
             continue
         waiting.pop(f"{harness} {session}", None)  # copied, whichever run this is
@@ -1065,15 +1077,15 @@ def lost(session: str) -> str:
         return f"cleared: {said}. What it held is not in the archive; {stamp.parent / 'lost.jsonl'} keeps the loss on record"
 
 
-def behind(workspace: str, day: str) -> list:
-    """The transcripts not copied that may hold what was typed in a workspace on a day, each as the export named it
+def behind(workspace: str, day: str, waiting: dict) -> list:
+    """The transcripts not copied (`waiting`) that may hold what was typed in a workspace on a day, each as it was named
     (2026-11-12: one whose copy had failed lay outside the days the listing exports, so the listing of that day held
     none of its prompts and the day closed clean). One filed under another workspace holds nothing of this one's;
     one last written before the day began holds nothing typed on it; a sub-agent's or a reviewer's holds an agent's
     briefs, never the principal's words; one that is gone may have held anything written until a run found it gone;
     a folder that could not be listed may hold a transcript of any workspace, written on any day."""
     start, found = datetime.fromisoformat(day).timestamp(), []
-    for name, entry in (paths.read_json(root() / ".state" / "export.json").get("uncopied") or {}).items():
+    for name, entry in waiting.items():
         kept = _Session(name.partition(" ")[0], Path(entry["native"]), name.partition(" ")[2])
         try:
             written = os.path.getmtime(entry["native"])
@@ -1441,23 +1453,41 @@ STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"?')
 RECORDS = (".md", ".markdown", ".txt", ".json", ".jsonl", ".yaml", ".yml")  # the files a folder of records is read from
 
 
-def prompts(workspace: str, day: str) -> list:
+def typed(workspace: str, day: str) -> tuple:
+    """(what the principal typed in a workspace on one day, why it cannot all be listed): the archive is brought up to
+    date first, or nothing is listed. Where this process may not write the archive, which a harness's sandbox keeps
+    sealed, what each harness recorded since the last export is read with it and nothing is written, before the archive,
+    so an export that ends meanwhile hides none of it (2026-12-24: Codex's sandbox had refused this listing about 100
+    times in two weeks, and a day whose prompts cannot be listed cannot be closed)."""
+    days = max(2.0, (time.time() - datetime.fromisoformat(day).timestamp()) / 86400 + 1)  # whatever was written since that day began
+    with _writer(True) as sealed:
+        late = [] if sealed else [line for line in _export(days, "") if line.startswith("not exported")]
+    waiting = dict(paths.read_json(root() / ".state" / "export.json").get("uncopied") or {})
+    gained = peek(days, waiting) if sealed else []
+    late = late or behind(workspace, day, waiting)
+    return ([] if late else prompts(workspace, day, gained)), late
+
+
+def prompts(workspace: str, day: str, gained=()) -> list:
     """What the principal typed in a workspace on one day (the local date), oldest first, from this Mac's archive:
     each with what names it (harness, session, seq). A brief one agent wrote for another, injected
-    text and a tool's result are not prompts. Export first: this reads only what the archive holds."""
-    found = []
-    for meta in catalog(workspace, local_only=True):
+    text and a tool's result are not prompts. Export first: this reads only what the archive holds, and what `peek`
+    read past it (`gained`), a record in both once, by the number both give it."""
+    found = {}
+    for meta, read in [(meta, None) for meta in catalog(workspace, local_only=True)] + [
+            (meta, read) for meta, read in gained if Path(meta["folder"]).parts[-3] == workspace]:
         if str(meta.get("last", "9"))[:10] < _shift(day, -1) or str(meta.get("started", ""))[:10] > _shift(day, 1):
             continue  # a session over before that day or begun after it (a day's slack: the archive keeps UTC)
-        for rec in records(meta["folder"], ("user",)):
+        for rec in records(meta["folder"], ("user",)) if read is None else [rec for rec in read if rec.get("kind") == "user"]:
             try:
                 at = _when(rec.get("at")).astimezone()
             except (AttributeError, ValueError, OverflowError, OSError):  # no time it can read: on no day
                 continue
             if at.date().isoformat() == day:
-                found.append((at, {"harness": meta.get("harness"), "session": meta.get("session"), "seq": int(rec.get("seq", -1)),
-                                   "at": at.isoformat(timespec="minutes"), "text": str(rec.get("text", ""))}))
-    return [p for _, p in sorted(found, key=lambda f: (f[0], str(f[1]["session"]), f[1]["seq"]))]  # in the order typed; each keeps its minute
+                p = {"harness": meta.get("harness"), "session": meta.get("session"), "seq": int(rec.get("seq", -1)),
+                     "at": at.isoformat(timespec="minutes"), "text": str(rec.get("text", ""))}
+                found[p["harness"], p["session"], p["seq"]] = at, p
+    return [p for _, p in sorted(found.values(), key=lambda f: (f[0], str(f[1]["session"]), f[1]["seq"]))]  # in the order typed; each keeps its minute
 
 
 def _shift(day: str, days: int) -> str:
@@ -1621,33 +1651,26 @@ def _whole(rec: dict, folder: Path) -> dict:
     return rec
 
 
-def peek(days: float = 2) -> list:
+def peek(days: float = 2, waiting: dict | None = None) -> list:
     """What each harness recorded after the last export, read without writing anything, as (meta, records) pairs:
-    a session that cannot export (Codex's sandbox may write only the board) still sees the latest turns."""
-    found = []
-    for harness, native in natives(days):
-        s = _Session(harness, native, _identity(harness, native), dry=True)
+    a session that cannot export (a sandbox keeps the archive sealed) still sees the latest turns. `waiting`, for a
+    caller that must miss nothing: the transcripts no run has copied, as the stamp keeps them. One read here leaves it,
+    and one that cannot be read, or a folder that cannot be listed, joins it."""
+    found, unread, now = [], None if waiting is None else [], datetime.now().astimezone().isoformat(timespec="seconds")
+    waiting = {} if waiting is None else waiting
+    for harness, native in natives(days, unread):
+        name = f"{harness} {_identity(harness, native)}"
         try:
-            if native.stat().st_size <= s.offset:
-                continue
-            if not s.folder:  # never exported here: a copy another Mac synced gives its numbers, read and not written
-                s.folder = _place(harness, native, s.session)[0]
-                s.seed()
-            with native.open("rb") as f:
-                f.seek(s.offset)
-                for raw in f:
-                    if not raw.endswith(b"\n"):
-                        break  # a line still being written
-                    try:
-                        row = json.loads(raw)
-                    except ValueError:
-                        continue
-                    for rec in ADAPTERS[harness](row, s) if isinstance(row, dict) else ():
-                        s.emit(rec)
-        except Exception:  # the harness moved or removed the file meanwhile, or it holds a row the adapter cannot read
+            s, end = _gained(harness, native, dry=True)
+        except Exception as exc:  # the harness moved or removed the file meanwhile, or it holds a row the adapter cannot read
+            waiting[name] = _uncopied(name, native, exc, now)
             continue
-        found.append(({**s.meta, "harness": harness, "session": s.session, "folder": str(s.folder)},
-                      [json.loads(line) for line in s.lines]))
+        waiting.pop(name, None)
+        if end is not None:
+            found.append(({**s.meta, "harness": harness, "session": s.session, "folder": str(s.folder)},
+                          [json.loads(line) for line in s.lines]))
+    for harness, folder, why in unread or ():
+        waiting[f"{harness} {folder}"] = {**_uncopied(f"{harness} {folder}", folder, OSError(f"cannot be listed: {why}"), now), "folder": True}
     return found
 
 

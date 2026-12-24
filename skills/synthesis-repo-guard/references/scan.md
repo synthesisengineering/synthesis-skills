@@ -69,7 +69,7 @@ reader, and v5 keeps no per-run state that only grows.
 ## Alerts
 
 `--alert` posts a banner and speaks one sentence, both generic: `N repositories need
-attention. Details are in your synthesis console.` It never names a repository,
+attention. Details are in your Synthesis Console.` It never names a repository,
 workspace or client, and stays silent while `~/.synthesis/quiet-audio` exists (the
 synthesis-console header button creates and removes that file; `touch`/`rm` works too).
 

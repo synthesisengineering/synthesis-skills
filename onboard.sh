@@ -1,5 +1,5 @@
 #!/bin/sh
-# One command for the synthesis work system on a Mac:
+# One command for the Synthesis Work system on a Mac:
 #
 #   curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh
 #   curl -fsSL .../onboard.sh | sh -s -- workspace            # a workspace on a new Mac

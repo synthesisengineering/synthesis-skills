@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-project-management"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.5.0"
+  version: "3.5.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -61,6 +61,6 @@ One global `core.hooksPath` sends git's pre-commit, pre-merge-commit and commit-
 
 - Setting up a new workstation as part of the synthesis-engineering install
 - Auditing a system where false positives are driving repeated `--no-verify` bypasses
-- Adopting synthesis engineering as a team (the policy schema is per-user; the engine is shared)
+- Adopting Synthesis Engineering as a team (the policy schema is per-user; the engine is shared)
 
 Not for: one-off scripts or throwaway repos where policy infrastructure is overkill; environments where you genuinely need to commit credentials (very rare; almost always indicates a missing secrets store); CI/CD pipelines that run their own credential-leak scanners (the pre-commit is a developer-side layer; CI/CD-side scanning is a complementary, not redundant, control).

@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.0"
+  version: "2.1.1"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -94,4 +94,4 @@ The revitalized post must:
 
 ## Related
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.

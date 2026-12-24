@@ -252,7 +252,9 @@ in his own terminal, and the next calendar write begins it afresh),
 (the adapter's tarball, where dsh's profiles find it). What a shell
 may write stays in `state/`: the requests it files (`state/requests/`, named as a shell's
 when granted, and never granted under a code the hook filed), the close mark of
-`synthesis sends close`, the doctor's notes and the autopilot's pointers.
+`synthesis sends close`, the doctor's notes and the autopilot's pointers. A harness's
+sandbox lets a shell write two of these, the requests and the pointers, with the other
+places a session keeps its own records in (`paths.WRITABLE`).
 
 - **Review a send window or batch.** Run `synthesis sends open` or `synthesis sends batch`
   in the chat that will use it. The command prepares that scope and prints a

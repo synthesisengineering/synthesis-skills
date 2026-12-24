@@ -1157,6 +1157,21 @@ def test_the_hourly_export_is_scheduled_to_run_the_installed_command(day_end):
     assert calls(day_end)[-1].startswith("bootstrap gui/") and any("every hour" in line for line in lines)
 
 
+def test_neither_schedule_writes_its_log_where_a_sandboxed_shell_can_put_a_link(day_end):
+    """2026-12-24: launchd opens a job's log with the account's full access, through any link, and both logs lay in /tmp,
+    which a sandboxed chat's shell writes: a link there would have added the job's output to a file it may not touch."""
+    import plistlib
+    setup.register_day_end(load=False)
+    setup.register_sessions_export(load=False)
+    logs = Path.home() / "Library" / "Logs" / "synthesis"
+    for plist in (setup._nudge_plist(), setup._export_plist()):
+        named = {value for key, value in plistlib.loads(plist.read_bytes()).items() if key.endswith("Path")}
+        assert named == {str(logs / f"{plist.stem}.log")} == set(setup.install.job_logs(plist))
+    assert logs.is_dir() and not list(logs.iterdir())  # launchd makes the file, never the folder
+    template = setup.REPO / "skills" / "synthesis-daily-rituals" / "scripts" / "com.synthesis.day-end-nudge.plist"
+    assert not setup.install.job_logs(template)  # one copied by hand logs nowhere, and names no place that is not there
+
+
 def test_the_export_schedule_without_launchctl_is_written_and_not_loaded(day_end):
     setup.register_sessions_export(load=False)
     assert setup._export_plist().exists() and calls(day_end) == []
@@ -2346,6 +2361,59 @@ def test_codex_hooks_declares_the_named_plugin_folders_hooks_and_nothing_else(mo
     assert capsys.readouterr().out == "codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed\n"
     with pytest.raises(SystemExit):
         setup.main(["codex-hooks"])  # it names the folder it declares; there is no default
+
+
+@pytest.fixture
+def releasing(tmp_path, monkeypatch):
+    """The step a release runs with the runtime it installed, on a Mac whose Codex config an earlier setup wrote."""
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    monkeypatch.setattr(setup, "codex_hooks", lambda root, dry_run=False, version="", cleanup=True: ["codex hooks: declared"])
+    config = codex / "config.toml"
+    config.write_text('project_doc_max_bytes = 98304\nproject_doc_fallback_filenames = ["CLAUDE.md"]\ndefault_permissions = "mine"\n\n'
+                      '[features]\nhooks = true\n\n[permissions.mine]\nextends = ":workspace"\n[permissions.mine.filesystem]\n'
+                      f'"{setup.paths.outbox()}" = "write"\n"{setup.paths.board()}" = "write"\n', encoding="utf-8")
+    return config, lambda *more: setup.main(["codex-hooks", "--plugin-root", str(tmp_path), *more])
+
+
+def test_a_release_lets_codexs_sandbox_write_the_places_it_adds(releasing, capsys):
+    """H1: a release that gives sessions a new place for their records left Codex's sandbox refusing it, and its own closing
+    doctor failing, until someone ran setup again on each Mac."""
+    config, step = releasing
+    before = config.read_text(encoding="utf-8")
+    assert step("--dry-run") == 0 and config.read_text(encoding="utf-8") == before
+    assert "would let it write" in capsys.readouterr().out
+    assert step() == 0
+    said, held = capsys.readouterr().out, setup.doctor.read_toml(config.read_text(encoding="utf-8"))
+    assert said.startswith("codex hooks: declared\ncodex config: let it write ") and "sync-watermarks" in said
+    rules = held["permissions"]["mine"]["filesystem"]
+    assert rules == {str(place): "write" for place in setup.sandbox.places()} and all(p.exists() for p in setup.sandbox.places())
+    home = setup.paths.home()
+    assert setup.doctor.check_codex_board(held, setup.paths.board(), home / "approvals", setup.paths.outbox(), setup.sandbox.places()).status == "ok"
+    after = config.read_text(encoding="utf-8")
+    assert step() == 0 and capsys.readouterr().out == "codex hooks: declared\ncodex config: already set\n"
+    assert config.read_text(encoding="utf-8") == after
+
+
+@pytest.mark.parametrize("own", ['model = "x"\n', 'default_permissions = ":danger-full-access"\n',
+                                 'default_permissions = "mine"\n[permissions.mine.filesystem]\n"/srv/work" = "write"\n'])
+def test_a_release_leaves_a_codex_config_that_setup_gave_no_board(releasing, capsys, own):
+    config, step = releasing
+    config.write_text(own, encoding="utf-8")
+    assert step() == 0 and capsys.readouterr().out == "codex hooks: declared\n" and config.read_text(encoding="utf-8") == own
+
+
+def test_a_release_names_a_place_that_lies_behind_a_link_and_grants_none(releasing, capsys, tmp_path):
+    """The hooks it had declared are still named, then why the places were not granted, on one line."""
+    config, step = releasing
+    before = config.read_text(encoding="utf-8")
+    (tmp_path / "synced").mkdir()
+    setup.paths.home().mkdir(parents=True, exist_ok=True)
+    (setup.paths.home() / "sync-watermarks").symlink_to(tmp_path / "synced")
+    assert step() == 1 and config.read_text(encoding="utf-8") == before
+    declared, why = capsys.readouterr().out.splitlines()
+    assert declared == "codex hooks: declared" and why.startswith("codex config: ") and "sync-watermarks is a link" in why
 
 
 @pytest.mark.parametrize("error", [OSError("hooks.json: Permission denied"), ValueError("'utf-8' codec can't decode byte 0xff")])

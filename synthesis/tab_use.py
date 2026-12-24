@@ -7,8 +7,10 @@ import json
 import os
 import re
 import sqlite3
+import struct
 import subprocess
 import sys
+import time
 
 from synthesis import board, paths, rituals
 
@@ -22,21 +24,44 @@ def browser_instance(browser):
         raise ValueError("a verified browser lifetime is unavailable here; take a profile hold")
     uid = str(os.getuid())
     opts = dict(capture_output=True, text=True, timeout=5, env={"LC_ALL": "C", "TZ": "UTC"})
-    lookup = subprocess.run(["/usr/bin/pgrep", "-x", "-u", uid, app], **opts)
-    pids = lookup.stdout.split()
-    if lookup.returncode or not pids or not all(pid.isdecimal() for pid in pids):
-        raise ValueError("cannot find the main browser process; take a profile hold")
-    proc = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(pids), "-o", "uid=", "-o", "pid=",
-                           "-o", "lstart=", "-o", "comm="], **opts)
     matches = []
-    for line in proc.stdout.splitlines():
-        fields = line.split(None, 7)
-        if (len(fields) == 8 and fields[0] == uid and fields[1] in pids
-                and fields[7].endswith(f"/{app}.app/Contents/MacOS/{app}")):
-            matches.append(" ".join(fields[1:7]))
-    if proc.returncode or len(matches) != 1:
+    try:
+        lookup = subprocess.run(["/usr/bin/pgrep", "-x", "-u", uid, app], **opts)
+        pids = lookup.stdout.split()
+        if lookup.returncode > 1:  # it could not list the processes, which is not that there is none
+            raise PermissionError(lookup.stderr)
+        if lookup.returncode or not pids or not all(pid.isdecimal() for pid in pids):
+            raise ValueError("cannot find the main browser process; take a profile hold")
+        proc = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(pids), "-o", "uid=", "-o", "pid=",
+                               "-o", "lstart=", "-o", "comm="], **opts)
+        for line in proc.stdout.splitlines():
+            fields = line.split(None, 7)
+            if (len(fields) == 8 and fields[0] == uid and fields[1] in pids
+                    and fields[7].endswith(f"/{app}.app/Contents/MacOS/{app}")):
+                matches.append(" ".join(fields[1:7]))
+        failed = proc.returncode
+    except PermissionError:  # a harness's sandbox runs no process lister: Chrome's own lock names its process (`<host>-<pid>`)
+        try:
+            lock = os.readlink(os.path.expanduser("~/Library/Application Support/Google/Chrome/SingletonLock")) if browser == "chrome" else ""
+            failed, matches = 0, [_launched(int(lock.rpartition("-")[2]), app)]
+        except (OSError, ValueError):
+            failed = 1
+    if failed or len(matches) != 1:
         raise ValueError("cannot identify one running browser lifetime; take a profile hold")
     return hashlib.sha256(matches[0].encode()).hexdigest()
+
+
+def _launched(pid, app):
+    """`<pid> <start>` of this account's process that runs `app`, worded as `ps` words them, so a chat inside a sandbox and
+    one outside name the same lifetime; a ValueError where that process runs something else or has ended. The kernel is
+    asked for the one process by its number (kern.proc.pid.<pid>), which both harnesses' sandboxes allow."""
+    import ctypes  # 5 ms the hook, which loads this module, never needs
+    asked, size, told = (ctypes.c_int * 4)(1, 14, 1, pid), ctypes.c_size_t(648), ctypes.create_string_buffer(648)  # its answer: a kinfo_proc
+    if (ctypes.CDLL(None).sysctl(asked, 4, told, ctypes.byref(size), None, 0) or size.value != 648
+            or told.raw[243:260].split(b"\0")[0] != app.encode() or struct.unpack_from("<I", told, 392)[0] != os.getuid()):
+        raise ValueError(f"process {pid} is not this account's {app}")
+    began = time.gmtime(struct.unpack_from("<q", told)[0])
+    return f"{pid} {time.strftime('%a %b', began)} {began.tm_mday} {time.strftime('%H:%M:%S %Y', began)}"
 
 
 def scope_id(browser, profile):

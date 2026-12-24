@@ -5,7 +5,7 @@ license: "CC0-1.0"
 user-invocable: false
 depends_on: []
 metadata:
-  version: "3.0.1"
+  version: "3.0.2"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -83,4 +83,4 @@ A character audit reports what it found in the text. For a judgment about the pa
 
 Use [synthesis-text-provenance](../synthesis-text-provenance/SKILL.md) for a record of model choice, source and output hashes or an authorized detector result. For checking a claim in the prose against an original record, use [synthesis-fact-checking](../synthesis-fact-checking/SKILL.md). The [routing history](references/editorial-routing-history.md) preserves earlier instructions.
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.

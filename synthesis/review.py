@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from synthesis import __version__, board, doctor, install, paths
+from synthesis import __version__, board, doctor, install, paths, sandbox
 
 SEVERITY = ("fail", "unknown", "warn")  # worst first: broken now or work that can be lost, cannot be told, drifting
 AREAS = ("installed", "schedules", "workspaces", "claims", "repositories", "projects")  # the order findings print in
@@ -299,7 +299,7 @@ def installed(report, config, home: Path, fetch: bool) -> None:
         except (OSError, ValueError):
             toml = {}
         return [doctor.check_codex_features(toml), doctor.check_codex_doc_bytes(toml), doctor.check_codex_board(toml, home / "board",
-                home / "approvals", home / "outbox"), doctor.check_codex_nested_hooks(paths.codex_home())]
+                home / "approvals", home / "outbox", sandbox.places()), doctor.check_codex_nested_hooks(paths.codex_home())]
     checks = [("runtime", lambda: doctor.check_runtime(home)), ("config", lambda: doctor.check_config(home)),
               ("board", lambda: doctor.check_board(home)), ("approvals", lambda: doctor.check_approvals_layout(home))]
     if (home / "bin" / "synthesis-hook").is_file():  # when it is missing, the runtime's line says so

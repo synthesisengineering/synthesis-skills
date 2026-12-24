@@ -984,6 +984,16 @@ def scheduled(plist: Path) -> list:
         return []
 
 
+def job_logs(plist: Path) -> list:
+    """The files launchd opens for what a schedule's run prints, as the schedule names them."""
+    import plistlib
+    try:
+        job = plistlib.loads(plist.read_bytes())
+        return [str(job[key]) for key in ("StandardOutPath", "StandardErrorPath") if job.get(key)]
+    except Exception:  # not there, cut short, or of another shape
+        return []
+
+
 def runs_only(plist: Path, target: Path) -> bool:
     """Whether a schedule is this install's: the program of every command its line runs is `target`, the whole path.
     One whose command only ends like that path, or hands it to another program as a word, is another's, and so is a

@@ -1,3 +1,5 @@
+<img src="assets/synthesis-skills.svg" alt="" width="72" height="72">
+
 # Synthesis Skills
 
 Synthesis Skills is one plugin for Claude Code, Codex and Muse. It carries 75 skills
@@ -431,7 +433,7 @@ keeps Codex's skill catalog within its budget.
 | [synthesis-reader-briefing](skills/synthesis-reader-briefing/SKILL.md) | Brief the reader before drafting a public article from internal material; catches insider context collapse. |
 | [synthesis-article-writing](skills/synthesis-article-writing/SKILL.md) | Write and review articles: research, drafting, critical review, and review of the title, description and slug as a package. |
 | [synthesis-article-refresh](skills/synthesis-article-refresh/SKILL.md) | Refresh an older published article while keeping the author's voice and its temporal integrity. |
-| [synthesis-content-framing](skills/synthesis-content-framing/SKILL.md) | Frame synthesis engineering and synthesis coding articles: topic, sophistication, engagement and confidentiality gates. |
+| [synthesis-content-framing](skills/synthesis-content-framing/SKILL.md) | Frame Synthesis Engineering and Synthesis Coding articles: topic, sophistication, engagement and confidentiality gates. |
 | [synthesis-content-quality](skills/synthesis-content-quality/SKILL.md) | Evaluate what five writing qualities mean for the reader, quote the words behind each judgment and keep factual checks separate. |
 | [synthesis-model-writing-patterns](skills/synthesis-model-writing-patterns/SKILL.md) | Study dated patterns in model writing on request, with comparison groups, counterexamples and limits. |
 | [synthesis-writing-pitfalls](skills/synthesis-writing-pitfalls/SKILL.md) | Find where a writing habit, such as a long preamble or an unexplained reference, gets in the reader’s way. |
@@ -611,17 +613,17 @@ and so do each collection's; every collection carries both license files.
 ## Related
 
 - Many of these skills are practical artifacts of
-  [synthesis engineering](https://synthesiswork.org/engineering/), including
-  [synthesis coding](https://synthesiswork.org/engineering/coding/),
-  [synthesis writing](https://synthesiswork.org/writing/) and
-  [synthesis project management](https://synthesiswork.org/blog/2025/12/14/ai-native-project-management/).
+  [Synthesis Engineering](https://synthesiswork.org/engineering/), including
+  [Synthesis Coding](https://synthesiswork.org/engineering/coding/),
+  [Synthesis Writing](https://synthesiswork.org/writing/) and
+  [Synthesis Project Management](https://synthesiswork.org/blog/2025/12/14/ai-native-project-management/).
 - [The article that introduced these skills](https://synthesiswork.org/blog/2026/03/18/synthesis-skills-install-methodology-into-your-ai-workflow/)
   (March 2026; its install steps predate version 5).
 - [Slopcheck](https://tools.synthesiswriting.org/slopcheck/): the content-quality and
   fact-checking methods as a web page.
   [tools/slop-detection/manifest.md](tools/slop-detection/manifest.md) lets a chatbot
   use the same pinned rubric for a review without installing software.
-- [Why synthesis engineering exists](docs/why-synthesis-engineering.md) and the
+- [Why Synthesis Engineering exists](docs/why-synthesis-engineering.md) and the
   [runtime contract](docs/runtime-integration.md) for adding another harness.
 
 ## Contributing and support

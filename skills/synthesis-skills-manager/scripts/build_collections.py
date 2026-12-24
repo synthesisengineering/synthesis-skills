@@ -50,8 +50,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_directory_package import (MANIFEST, Unreadable, committed, count, depends_on, git, is_test,  # noqa: E402
-                                     read_json, tracked)
+from build_directory_package import (ICONS, MANIFEST, Unreadable, committed, count, depends_on, git,  # noqa: E402
+                                     is_test, read_json, tracked)
 
 REPO = Path(__file__).resolve().parents[3]
 if str(REPO) not in sys.path:  # the runtime's own rule for what its install takes, which the core's guard carries
@@ -326,9 +326,10 @@ def impure(text: bytes) -> list:
 
 
 def sources(repo: Path, commit: bool = False) -> tuple:
-    """(the collections file, the whole set's Codex manifest, (skill files, their modes), (licenses, their modes), (the
-    runtime's files a collection may carry, their modes), every path the repository tracks, (the whole set's guard,
-    which the core carries: {path: bytes}, their modes, and the hooks its Muse manifest registers))."""
+    """(the collections file, the whole set's Codex manifest, (skill files, their modes), (the licenses and the images
+    that manifest's listing names, which every folder carries, their modes), (the runtime's files a collection may carry,
+    their modes), every path the repository tracks, (the whole set's guard, which the core carries: {path: bytes}, their
+    modes, and the hooks its Muse manifest registers))."""
     spec, whole = read_spec(repo, commit), committed(repo, MANIFEST) if commit else read_json(repo / MANIFEST)
     runtime = ["synthesis/__init__.py", *(f"synthesis/{module}.py" for module in CARRIABLE)]
     listed = git(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD") if commit else git(repo, "ls-files", "-z")
@@ -342,7 +343,8 @@ def sources(repo: Path, commit: bool = False) -> tuple:
     carried = {path: held[path] if path in held else skills[0].get(path) for path in wanted}
     if any(data is None for data in carried.values()):  # a path the guard names that no file read gives: a test's, say
         raise Unreadable(f"the guard names {sorted(p for p, d in carried.items() if d is None)[0]}, which cannot be read")
-    return (spec, whole, skills, tracked(repo, list(LICENSES), commit), tracked(repo, runtime, commit), paths,
+    images = {str(value)[2:] for field, value in (whole.get("interface") or {}).items() if field.startswith(ICONS)}
+    return (spec, whole, skills, tracked(repo, [*LICENSES, *sorted(images)], commit), tracked(repo, runtime, commit), paths,
             (carried, {path: held_modes.get(path) or skills[1].get(path, "100644") for path in carried},
              list((muse.get("capabilities") or {}).get("hooks") or [])))
 
@@ -433,11 +435,11 @@ def verify(repo: Path, files: dict, commit: bool = False) -> list:
                     [f"{name}/{path}: differs from its source"] * (runtime.get(path) != data)
                 continue
             ours = parts[0] == "skills" and len(parts) > 2 and parts[1] in mine  # no test is a source: tracked skips it
-            source = licenses.get(path) if path in LICENSES else skills.get(path) if ours else None
+            source = licenses.get(path) if path in licenses else skills.get(path) if ours else None
             source = relink(path, source, should, everywhere, paths, at) if source is not None else None
             found += [f"{name}/{path}: its link to {target} leads out of {name}" for _, target, _ in LINK.findall(
                 data.decode("utf-8", "replace")) if path.endswith(".md") and leaving(path, target, should, everywhere)]
-            found += [f"{name}/{path}: not a manifest, a license or a file of a skill in {name}"] if source is None else \
+            found += [f"{name}/{path}: not a manifest, a license, an image its listing names or a file of a skill in {name}"] if source is None else \
                 [f"{name}/{path}: differs from its source"] * (source != data)
         found += [f"{name}/{path}: missing" + ("; the core carries the guard" if guarded and path in guarding else "")
                   for path in [*(f"skills/{skill}/SKILL.md" for skill in mine), *licenses, *sorted(expected)]
@@ -463,6 +465,8 @@ def verify(repo: Path, files: dict, commit: bool = False) -> list:
                 found += [f"{name}/{path}: registers a hook"] * hooked(made[path])
             found += [f"{name}/{path}: lets Codex load the core's own copy of the guard's hooks (its `hooks` is not {{}}), "
                       "which waits for an approval every release breaks"] * (guarded and path == MANIFEST and made[path].get("hooks") != {})
+        found += [f"{name}/{MANIFEST}: interface.{field} names {value}, which {name} does not hold" for field, value in
+                  sorted((made[MANIFEST].get("interface") or {}).items()) if field.startswith(ICONS) and str(value)[2:] not in held]
         declared, wanted = made[MANIFESTS[0]].get("dependencies", []), [] if name == spec["core"] else [core]
         found += [f"{name}/{MANIFESTS[0]}: depends on {declared}, not on {wanted}"] * (declared != wanted)
         listed = (made[MANIFESTS[2]].get("capabilities") or {}).get("skills")

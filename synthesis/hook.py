@@ -251,12 +251,11 @@ def _carried_since(session_id: str, me) -> list:
         from synthesis import board, paths, project
         folder = project.find(me.project) if me and me.project else None
         ids = board.carried_ids(me.project, folder) if folder else []
-        told = paths.board() / "carried-told" / board._session_file(session_id).stem
-        known = set(told.read_text(encoding="utf-8").split()) if told.is_file() else set()
+        told = paths.board() / "carried-told" / board._session_file(session_id).name
+        known = set(paths.read_json(told).get("ids") or [])
         if not set(ids) - known:
             return []
-        told.parent.mkdir(parents=True, exist_ok=True)
-        told.write_text("\n".join(sorted(known | set(ids))) + "\n", encoding="utf-8")
+        paths.write_json(told, {"ids": sorted(known | set(ids))})
         return [f"{len(ids)} message(s) carried in this project's records that this Mac has not shown: `synthesis inbox` "
                 "shows them, each as the file's own words"]
     except (OSError, ValueError):
@@ -658,6 +657,7 @@ def main(argv):
             pass  # a failed first install must never block a session; doctor reports it
     from synthesis import approvals, paths
     approvals.IN_HOOK = True  # a request this process files is sealed, and named as the hook's
+    paths.take_links_off()
     if paths.old_board():  # seven lstat calls; true only after an older release wrote the board where it used to be
         try:
             from synthesis import install

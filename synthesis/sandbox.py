@@ -43,7 +43,8 @@ SEALED = (APPROVALS, "install", "releases", "current", "bin", "git-hooks", "conf
 # lies, there or not (H1-F4): the inbox engine's config, which its scheduled purge reads (the IMAP host, the accounts,
 # the keychain item whose password it sends), and the fallback password beside it. F5b-4 adds its own files here.
 SEALED_FILES = ("inbox-cleanup/config.yaml", "inbox-cleanup/imap.secret")
-WRITABLE = ("board", "outbox", "state/requests")  # what a sandboxed agent writes in the synthesis home
+WRITABLE = paths.WRITABLE  # what a sandboxed agent writes in the synthesis home: the list the hook's own writes go by too
+WRITABLE_BESIDE = ("chief-of-staff/holds",)  # and under ~/.synthesis: the calendar holds, which a session records itself
 STAGED = "install"  # where setup stages the two files: sealed, so no session changes one before it is installed
 WRITE_AREA = ("~/workspaces", "~/.Trash")  # Claude Code's beyond a session's own folders and temp (the ruling on D8)
 PROJECT = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json")  # what any repository sets for Claude Code:
@@ -53,6 +54,25 @@ ASK = "Bash(dangerouslyDisableSandbox:true)"  # the backstop to the guard's hold
 HOOK = '"$HOME/.synthesis/v5/bin/synthesis-hook"'
 MATCHER = ("Bash|bash|exec_command|write_stdin|exec|shell|shell_command|local_shell|run_shell_command|Write|Edit|MultiEdit|"
            "NotebookEdit|write_file|edit_file|apply_patch|mcp__.*")
+
+
+def places() -> list:
+    """Each folder and file of synthesis's own that a sandboxed agent writes: the one list both harnesses' rules name."""
+    return [paths.home() / name for name in WRITABLE] + [Path.home() / ".synthesis" / name for name in WRITABLE_BESIDE]
+
+
+def make_places() -> None:
+    """Make each of them (setup): a sandbox lets a session write in the folders and files its rules name, not beside them.
+    One behind a link is refused: Codex starts no command at all while a place it may write lies behind one."""
+    for place in places():
+        link = next((p for p in (place, *place.parents) if p.is_symlink() and p.parent != p.parent.parent), None)  # /tmp's kind apart
+        if link:
+            raise OSError(f"{tilde(link)} is a link, and {tilde(place)}, where a sandboxed session keeps its records, lies behind it, so "
+                          "nothing was set: Codex would then start no command. Put the folder or file itself there, then run this again")
+        folder = place.parent if "." in place.name else place
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if folder != place:
+            place.touch()
 
 
 def tilde(path) -> str:
@@ -113,7 +133,7 @@ def claude_managed() -> dict:
     ruling on D8 set with the synthesis folders a session writes, named as Codex's profile names them (review round 1 of
     5.25.0: they were writable only through a person's own setting), and every sealed path denied to the file tools and
     the shell alike, apart from Claude Code's own records, which only the shell is denied."""
-    writes = [*WRITE_AREA, *(tilde(paths.home() / w) for w in WRITABLE)]
+    writes = [*WRITE_AREA, *map(tilde, places())]
     return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True,
                         "filesystem": {"allowWrite": writes, "denyWrite": [tilde(p) for p, _, only in sealed() if only]}},
             "permissions": {"deny": [f"Edit({_rule(p)}{'/**' if folder else ''})" for p, folder, only in sealed() if not only]
@@ -121,15 +141,15 @@ def claude_managed() -> dict:
 
 
 def codex_rules() -> list:
-    """(folder, access) for Codex's profile (the note's 4.3): the folders a session writes, the synthesis home's parent
-    read-only so no ancestor of a sealed folder can be renamed away, the approval records stated again, and each
+    """(folder or file, access) for Codex's profile (the note's 4.3): the places a session writes, the synthesis home's
+    parent read-only so no ancestor of a sealed folder can be renamed away, the approval records stated again, and each
     harness's own folders read-only."""
     home, user, roots, ((claude, state), *others) = paths.home(), Path.home(), paths.transcript_roots(), _claudes()
     above = home.parent if home.parent not in (user, Path(home.anchor)) else home
     harness = [claude, state, paths.codex_home(), roots["muse"].parent, user / ".config" / "muse",
                user / "Library" / "LaunchAgents", paths.desktop_dir(), user / ".local" / "share" / "claude", user / ".local" / "bin"]
     harness += [p for other, kept in others for p in ((other,) if kept.parent == other else (other, kept))]  # each Claude home (C2)
-    return [(home / w, "write") for w in WRITABLE] + [(above, "read"), (home / APPROVALS, "read")] + [(p, "read") for p in harness]
+    return [(p, "write") for p in places()] + [(above, "read"), (home / APPROVALS, "read")] + [(p, "read") for p in harness]
 
 
 def managed_hooks() -> dict:
@@ -759,7 +779,7 @@ def _write_area() -> list:
         allowed = paths.read_json(claude / "settings.json").get("permissions")
         added += allowed.get("additionalDirectories") or [] if isinstance(allowed, dict) else []
     projects = codex_config().get("projects")
-    roots = [*WRITE_AREA, *[str(paths.home() / w) for w in WRITABLE], "/tmp", "/var/tmp", "/private/var/folders",
+    roots = [*WRITE_AREA, *map(str, places()), "/tmp", "/var/tmp", "/private/var/folders",
              os.environ.get("TMPDIR", ""), *[str(d) for d in added if isinstance(d, str)],
              *[p for p, v in (projects.items() if isinstance(projects, dict) else ()) if isinstance(v, dict) and v.get("trust_level") == "trusted"]]
     return [os.path.realpath(os.path.expanduser(r)) for r in roots if r and os.path.isabs(os.path.expanduser(r))]

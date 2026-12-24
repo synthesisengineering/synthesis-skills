@@ -5517,6 +5517,44 @@ PLUGIN_BUDGET += 1 + 5 + 4
 CORE_BUDGET += 17 + 15
 PLUGIN_BUDGET += 17 + 15
 
+# 5.78.0 Inside a harness's sandbox a session could not write most of its own records (2026-12-24: sync marks, an unattended
+# run, the ritual history, holds, teardown notes and the audio check's busy times were each refused there, and the commands
+# run again outside it). CORE, 38 more: the one list of those places, in paths.py 6; what both harnesses' rules and setup read
+# from it, in sandbox.py 20 (places 3, make_places 12, their 4 blank lines, the holds folder beside the list 1); in audio.py 5,
+# the busy times written in the file itself, since a sandbox lets a shell write that file and no other beside it; and in
+# doctor.py 7, a place Codex may not write named. setup.py 22: _places_made 5, codex_places 6, a release granting the places
+# it adds, their 4 blank lines, main 3, stage_sandbox 2, _seal 1 and configure_codex 1.
+CORE_BUDGET += 6 + 20 + 5 + 7
+PLUGIN_BUDGET += 6 + 20 + 5 + 7 + 22
+
+# 5.78.0 With more places a sandboxed shell may write, a link it puts in one could lead the hook, which has full access, to
+# the approval records. CORE, 53 more, in paths.py: _folder 22 and _into 10, each folder of such a place opened by its own name
+# and never through a link; write_json 5, which writes through that; take_links_off 10; and their 6 blank lines.
+CORE_BUDGET += 53
+PLUGIN_BUDGET += 53
+
+# 5.78.0 What the principal typed could not be listed inside a sandbox, which keeps the archive sealed (about 100 refusals in
+# two weeks on one Mac). CORE, 20 more: sessions.py 23 (_gained 41, from export_file's 37 and peek's 7; typed 13; _uncopied 4;
+# prompts 3; 6 blank lines), and cli.py 3 fewer, the listing's steps moved into `typed`.
+CORE_BUDGET += 23 - 3
+PLUGIN_BUDGET += 23 - 3
+
+# 5.78.0 A sandbox runs no process lister, so no tab could be registered there with its browser's lifetime. CORE, 25 more, in
+# tab_use.py: _launched 11, the system asked for one process by its number; browser_instance 10, Chrome's own lock naming that
+# process; the 2 modules it needs, and 2 blank lines.
+CORE_BUDGET += 25
+PLUGIN_BUDGET += 25
+
+# 5.78.0 Both schedules logged in /tmp, where a sandboxed shell can put a link that launchd follows with the account's full
+# access. CORE, 20 more: install.job_logs 8 and doctor.check_job_logs 8, a log there named, with 4 blank lines. setup.py 10:
+# _job_log 7 with its 2 blank lines, and register_day_end 1.
+CORE_BUDGET += 20
+PLUGIN_BUDGET += 20 + 10
+
+# 5.78.0 Codex shows a plugin's symbol from the plugin's own folder, so each collection carries the one its listing names.
+# build_collections.py 4: the images read with the licenses 1 and its docstring 1, and a named image that is not there refused 2.
+PLUGIN_BUDGET += 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

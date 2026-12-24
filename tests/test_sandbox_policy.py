@@ -62,9 +62,13 @@ DESIGN_DENY = [
     # and what a repository sets for Claude Code: with unsandboxed commands allowed (D2), Claude Code honors a repository's
     # settings that loosen the sandbox, and its hooks and MCP servers run outside it (the note's 4.6 left these open)
     "Edit(//**/.claude/settings.json)", "Edit(//**/.claude/settings.local.json)", "Edit(//**/.mcp.json)"]
+# The records a session keeps itself, named where they lie: the note's own list (4.1) with the holds ledger, which came after.
+DESIGN_WRITES = [
+    "~/.synthesis/v5/board", "~/.synthesis/v5/outbox", "~/.synthesis/v5/state/requests", "~/.synthesis/v5/state/autopilot",
+    "~/.synthesis/v5/sync-watermarks", "~/.synthesis/v5/rituals/history.jsonl", "~/.synthesis/v5/rituals/lapse.lock",
+    "~/.synthesis/v5/teardown.jsonl", "~/.synthesis/v5/audio/freebusy.json", "~/.synthesis/chief-of-staff/holds"]
 DESIGN_RULES = {
-    "~/.synthesis": "read", "~/.synthesis/v5/board": "write", "~/.synthesis/v5/outbox": "write",
-    "~/.synthesis/v5/state/requests": "write", "~/.synthesis/v5/approvals": "read", "~/.claude": "read",
+    **dict.fromkeys(DESIGN_WRITES, "write"), "~/.synthesis": "read", "~/.synthesis/v5/approvals": "read", "~/.claude": "read",
     "~/.claude.json": "read", "~/.codex": "read",
     "~/.local/share/muse": "read", "~/.config/muse": "read", "~/Library/LaunchAgents": "read",
     "~/Library/Application Support/Claude": "read", "~/.local/share/claude": "read", "~/.local/bin": "read"}
@@ -75,8 +79,7 @@ DESIGN_RULES = {
 def test_claude_codes_managed_settings_are_the_design_notes_file(mac):
     assert sandbox.claude_managed() == {
         "sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True,
-                    "filesystem": {"allowWrite": ["~/workspaces", "~/.Trash", "~/.synthesis/v5/board", "~/.synthesis/v5/outbox",
-                                                  "~/.synthesis/v5/state/requests"],  # named, as Codex's profile names them
+                    "filesystem": {"allowWrite": ["~/workspaces", "~/.Trash", *DESIGN_WRITES],  # named, as Codex's profile names them
                                    "denyWrite": ["~/.claude/projects", "~/Library/Application Support/Claude/local-agent-mode-sessions",
                                                  "~/Library/Application Support/Claude/claude-code"]}},
         "permissions": {"deny": DESIGN_DENY, "ask": ["Bash(dangerouslyDisableSandbox:true)"]}}
@@ -178,10 +181,30 @@ def test_the_managed_hooks_are_the_plugins_own_as_codex_reads_them():
     assert sandbox.managed_hooks() == plugin  # the guard's onFailure block included: Codex reads it from 0.173.0-alpha.3
 
 
-def test_codexs_profile_rules_are_the_sealed_set_read_only_and_the_three_folders_a_session_writes(mac):
+def test_codexs_profile_rules_are_the_sealed_set_read_only_and_the_places_a_session_writes(mac):
     rules = {sandbox.tilde(p): access for p, access in sandbox.codex_rules()}
     assert rules == DESIGN_RULES
-    assert [str(p) for p, a in sandbox.codex_rules() if a == "write"] == [str(paths.home() / w) for w in sandbox.WRITABLE]
+    assert [p for p, a in sandbox.codex_rules() if a == "write"] == sandbox.places()
+
+
+def test_no_place_a_session_writes_holds_or_lies_in_a_sealed_one(mac):
+    sealed = [str(p) for p, _, _ in sandbox.sealed()]
+    for place in map(str, sandbox.places()):
+        assert not any(paths.inside(place, s) or paths.inside(s, place) for s in sealed), place
+
+
+def test_setup_makes_every_place_a_session_writes_a_file_empty_and_a_folder_its_owners(mac):
+    """A sandbox lets a session write in a folder or a file its rules name, and make nothing beside it. What is there
+    already stays as it is."""
+    kept = paths.home() / "teardown.jsonl"
+    kept.parent.mkdir(parents=True)
+    kept.write_text('{"id": 1, "what": "a test key"}\n')
+    for _ in range(2):
+        sandbox.make_places()
+        for place in sandbox.places():
+            assert place.is_file() if "." in place.name else (place.is_dir() and place.stat().st_mode & 0o777 == 0o700), place
+    assert kept.read_text() == '{"id": 1, "what": "a test key"}\n'
+    assert (paths.home() / "rituals" / "history.jsonl").read_bytes() == b""
 
 
 # ---- staging and the one command ---------------------------------------------------------------------------------
@@ -627,7 +650,7 @@ def _seatbelt_profile(shape, home, workspace):
               "(deny file-write-unlink file-write-create " + " ".join(kept) + ")")
     if shape != "deny default":
         return "(version 1)(allow default)" + denies
-    roots = [workspace, *(paths.home() / w for w in sandbox.WRITABLE), home / "workspaces", home / ".Trash"]
+    roots = [workspace, *sandbox.places(), home / "workspaces", home / ".Trash"]
     return ("(version 1)(deny default)(allow file-read*)(allow process*)(allow sysctl-read)(allow mach-lookup)"
             '(allow file-write* (literal "/dev/null") ' + " ".join(f'(subpath "{os.path.realpath(r)}")' for r in roots) + ")"
             + denies)

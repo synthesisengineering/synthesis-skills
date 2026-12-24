@@ -494,16 +494,19 @@ def test_finding_11_a_code_binds_the_script_it_runs(world):
     assert _verdict(world, line), "a rewritten script is a new command"
 
 
-def test_finding_12_proofs_are_made_once_a_call(world, pace):
+def test_finding_12_proofs_are_made_once_a_call(world, monkeypatch):
+    """Counted, never timed: on a busy Mac the one call ran past its allowance though each proof was made once (2026-12-24)."""
     body = "import sys\nlines = open(sys.argv[1], encoding='utf-8').read().splitlines()\n" + "".join(
         f"count_{i} = sum(1 for line in lines if '{i}' in line)\n" for i in range(220))
-    for i in range(8):
+    for i in range(7):
         (world["work"] / f"r{i}.py").write_text(body + f"print({i})\n", encoding="utf-8")
     values = "; ".join(f"V={i}" for i in range(16))
-    line = values + "; echo \"$V\"; " + "; ".join(f"python3 -I {world['work']}/r{i}.py {world['record']}" for i in range(8))
-    began = time.perf_counter()
+    line = values + "; echo \"$V\"; " + "; ".join(f"python3 -I {world['work']}/r{i}.py {world['record']}" for i in range(7))
+    made, read = [], guards._read_whole
+    monkeypatch.setattr(guards, "_read_whole", lambda text, names, roots, *rest: made.append(
+        (text, tuple(names), tuple(roots))) or read(text, names, roots, *rest))
     _verdict(world, line)
-    assert time.perf_counter() - began < 2.0 * pace
+    assert len({text for text, _, _ in made}) == 7 and len(set(made)) == len(made)  # sixteen readings of the line, one of each program
 
 
 def test_finding_13_a_shell_reads_the_transcript_the_hook_recorded_not_the_callers(world, monkeypatch):

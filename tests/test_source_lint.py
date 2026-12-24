@@ -4,7 +4,8 @@ The plugin manifests agree; the CHANGELOG names the version; skill names are uni
 their folders; every `depends_on` resolves; every skill is in exactly one collection and depends
 only on its own or the core; every skill carries an SPDX license and
 `agents/openai.yaml`; Muse's manifest lists every skill; Codex's skill catalog fits its
-budget; no personal path appears anywhere; nothing needs PyYAML (one standard-library YAML
+budget; no personal path appears anywhere; the practices' and products' names are written as names, and
+the listings show the one symbol; nothing needs PyYAML (one standard-library YAML
 reader serves everything); and every config a skill documents as fail-closed ships an
 example, because a guard that refuses to run without config blocks a new user.
 """
@@ -185,6 +186,70 @@ def test_the_personal_path_rule_catches_real_paths_and_spares_placeholders(tmp_p
         assert personal_paths([ok]) == {}
     finally:
         ROOT = old
+
+
+# ---- the names of the practices and the products ----------------------------------
+
+# Written as names, each word capitalized, in a sentence as in a title (synthesis-content-framing, rule 10; 2026-12-24).
+NAMES = ("engineering", "coding", "writing", "project management", "product management", "design", "work", "console")
+NAME = re.compile(r"\bsynthesis((?:\s|#|>)+)(" + "|".join(name.replace(" ", r"\s+") for name in NAMES) + r")\b(?!-)", re.I)
+THEN = re.compile(r"^CHANGELOG\.md$|(?:^|/)tests/|/archive/|/references/(?:preserved[\w-]*|coverage-map)\.md$")  # as it was written then; samples
+SAID = "someone may want only the synthesis writing skills."  # a person's own words, quoted in a comment
+
+
+def names_in_lowercase(root: Path, files) -> list:
+    """Each place that writes one of these names as ordinary words: `<file>: <the words>`."""
+    archive = root / "skills/synthesis-content-quality/tests/fixtures/editorial-archive-moves.json"
+    kept = {item["to"] for item in json.loads(archive.read_text(encoding="utf-8"))["files"]} if archive.is_file() else set()
+    found = []
+    for name in sorted(files):
+        if THEN.search(name) or name in kept:
+            continue
+        try:
+            text = (root / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for m in NAME.finditer(text):
+            quoted = SAID in " ".join(text[max(0, m.start() - 40):m.end() + 20].lower().split())
+            if not quoted and not all(word[0].isupper() for word in ["Synthesis" if m.group(0)[0] == "S" else "s", *m.group(2).split()]):
+                found.append(f"{name}: {' '.join(m.group(0).split())}")
+    return found
+
+
+def test_the_names_of_the_practices_and_products_are_written_as_names():
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True)
+    if listed.returncode:
+        pytest.skip("not a git checkout: the files are the ones git lists")
+    assert names_in_lowercase(ROOT, listed.stdout.splitlines()) == []
+
+
+def test_the_names_rule_finds_each_lowercase_form_and_spares_ordinary_words(tmp_path):
+    files = {"a.md": "What synthesis coding is. Synthesis engineering began\nlater, and synthesis\nproject management.\n",
+             "b.sh": "# One command for the synthesis\n# work system\n",
+             "ok.md": "Synthesis Coding, Synthesis\nProject Management, a synthesis project, the synthesis skills, `synthesis worktree`, "
+                      "synthesis-writing-craft, synthesis project-management records, the engineering of a synthesis.\n",
+             "CHANGELOG.md": "synthesis writing\n", "skills/a/references/preserved.md": "synthesis writing\n",
+             "skills/a/tests/test_a.py": "# synthesis writing\n",
+             "c.py": '# "Someone may want only the synthesis writing skills. However, core\n'}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    assert names_in_lowercase(tmp_path, files) == ["a.md: synthesis coding", "a.md: Synthesis engineering",
+                                                   "a.md: synthesis project management", "b.sh: synthesis # work"]
+
+
+def test_the_listings_and_the_readme_show_the_one_skills_symbol():
+    """Codex shows a plugin's logo and composer icon from its `./assets/`, and OpenAI's plugin directory the starter
+    package's: the same drawing, in the color of its field. Beside the name in the README it says nothing the name does
+    not, so its alternative text is empty."""
+    drawing, manager = (ROOT / "assets/synthesis-skills.svg").read_bytes(), ROOT / "skills/synthesis-skills-manager/assets"
+    whole = json.loads((ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))["interface"]
+    starter = json.loads((manager / "directory-package.json").read_text(encoding="utf-8"))["manifest"]["interface"]
+    for listing in (whole, starter):
+        assert listing["logo"] == listing["composerIcon"] == "./assets/synthesis-skills.svg"
+        assert f'fill="{listing["brandColor"]}"'.encode() in drawing
+    assert (manager / "directory-package/synthesis-skills.svg").read_bytes() == drawing
+    assert '<img src="assets/synthesis-skills.svg" alt="" ' in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 # ---- one YAML reader -------------------------------------------------------------
@@ -1366,8 +1431,9 @@ NOT_PYTHON = {
     "sandbox.codex_config": ({"read_text": 1}, "Codex's config.toml"),
     "sandbox.judge": ({"read_text": 2}, "an administrator file and its staged copy"),
     "sandbox.managed_hooks_hold": ({"read_text": 1}, "Codex's managed requirements TOML"),
-    "hook._carried_since": ({"read_text": 1}, "the hook's record of carried messages"),
     "hook._upgrade_note": ({"read_text": 1}, "the upgrade log"),
+    "paths._folder": ({"open": 1}, "a folder synthesis writes in, opened to write in it"),
+    "paths._into": ({"open": 2}, "a folder in an open one, never through a link"),
     "paths._policy_ledger": ({"open": 1}, "the YAML commit policy, read for the configured ledger path"),
     "paths.codex_root": ({"open": 1}, "a Codex rollout's first line"),
     "paths.config": ({"read_text": 1}, "synthesis's config"),

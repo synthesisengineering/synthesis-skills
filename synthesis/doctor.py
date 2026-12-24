@@ -450,10 +450,11 @@ def codex_write_roots(config: dict) -> tuple:
     return found, name == ":danger-full-access"
 
 
-def check_codex_board(config: dict, board: Path, sealed: Path, outbox: Path) -> Check:
+def check_codex_board(config: dict, board: Path, sealed: Path, outbox: Path, places=()) -> Check:
     """Codex's sandbox writes only the workspace and the folders its config grants: without the board among them, a
-    Codex session can neither claim files nor post (2026-10-30), and without the outbox it cannot stage a file it
-    attaches. A grant over the sealed approvals folder would let a sandboxed agent write approvals and send windows."""
+    Codex session can neither claim files nor post (2026-10-30), without the outbox it cannot stage a file it attaches,
+    and without the other `places` (sandbox.places) its sync marks, rituals and holds are refused. A grant over the
+    sealed approvals folder would let a sandboxed agent write approvals and send windows."""
     found, unsandboxed = codex_write_roots(config)
     roots = [os.path.realpath(os.path.expanduser(r)) for r in found]
     exposed = [r for r in roots if paths.inside(os.path.realpath(sealed), r)]
@@ -466,6 +467,11 @@ def check_codex_board(config: dict, board: Path, sealed: Path, outbox: Path) -> 
         if not any(paths.inside(os.path.realpath(folder), r) for r in roots):
             return Check("fail", "codex board access", f"Codex's sandbox cannot write {_short(folder)}, so a Codex session "
                          f"{cost}: run the onboarding setup for codex again")
+    lacking = [_short(p) for p in places if config.get("sandbox_mode") is None and not any(
+        paths.inside(os.path.realpath(p), r) for r in roots)]  # the older settings are the sandbox line's to name
+    if lacking:
+        return Check("fail", "codex board access", f"Codex's sandbox cannot write {', '.join(lacking)}, so a Codex session "
+                     "cannot keep its own records there: run the onboarding setup for codex again")
     return Check("ok", "codex board access", f"Codex's sandbox may write {_short(board)} and {_short(outbox)}")
 
 
@@ -600,7 +606,7 @@ def check_sessions_export(plist: Path, stamp: Path, now: float = 0, run=subproce
     transcript it could not copy; then scheduled, loaded, running this home's own `command` (2026-11-12: another
     install's schedule under the one label read as this home's), and an export finished within the last day, by this job or any session."""
     how, command = "python3 <synthesis-onboarding>/scripts/setup.py plugin --sessions-export", command or paths.home() / "bin" / "synthesis"
-    last = paths.read_json(stamp)
+    last, log = paths.read_json(stamp), _short(Path((install.job_logs(plist) or ["the log its file names"])[0]))
     if last.get("failed"):
         since = f"since {str(last['complete'])[:16]}" if last.get("complete") else "yet"
         gone = [f"{name} (its copy last failed {str(entry.get('at'))[:16]})" for name, entry in (last.get("uncopied") or {}).items()
@@ -626,7 +632,7 @@ def check_sessions_export(plist: Path, stamp: Path, now: float = 0, run=subproce
         age = None
     if age is None or age > 24:
         return Check("fail", "sessions export", "scheduled, and no export has finished " + ("yet" if age is None else f"in {age:.0f} hours")
-                     + f": read /tmp/{plist.stem}.log")
+                     + f": read {log}")
     try:  # launchd runs what it loaded, which a file replaced since does not show: the schedule's own run does
         own = ((now or time.time()) - datetime.fromisoformat(last.get("scheduled", "")).timestamp()) / 3600
     except ValueError:
@@ -634,8 +640,18 @@ def check_sessions_export(plist: Path, stamp: Path, now: float = 0, run=subproce
     if own is None or own > 24:
         return Check("fail", "sessions export", "loaded, and the schedule itself has finished no export "
                      + ("yet" if own is None else f"in {own:.0f} hours") + ": launchd may hold an older schedule under this label, "
-                     f"or the job cannot run ({how}, which loads this one again; it writes /tmp/{plist.stem}.log)")
+                     f"or the job cannot run ({how}, which loads this one again; it writes {log})")
     return Check("ok", "sessions export", f"every hour; the last one finished {age * 60:.0f} min ago")
+
+
+def check_job_logs(agents: Path, agent: str = "auto") -> list:
+    """The schedules of synthesis whose log lies in /tmp, where both were written until 2026-12-24: a sandboxed chat's
+    shell may put a link there, and launchd opens the log with the account's full access (H1)."""
+    ways = {"com.synthesis.sessions-export": "--sessions-export", "com.synthesis.day-end-nudge": f"--day-end {agent}"}
+    there = [way for label, way in ways.items() if any(
+        os.path.realpath(os.path.dirname(log)) == "/private/tmp" for log in install.job_logs(agents / f"{label}.plist"))]
+    return [Check("warn", "schedule logs", "a scheduled job writes its log in /tmp, where a sandboxed chat can put a link in its place: "
+                  f"run python3 <synthesis-onboarding>/scripts/setup.py plugin {' '.join(there)}")] if there else []
 
 
 def live_claims(sessions: list) -> list:
@@ -2127,6 +2143,7 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
                        check_claude_fail_closed(hooks, version, where if len(claudes) > 1 else ""),
                        check_claude_retention(paths.transcript_roots()["claude-code"].parent / "settings.json")]
     if "codex" in found:
+        from synthesis import sandbox
         codex_home = paths.codex_home()
         listing, error = _finish(procs["codex"])
         held = codex_entries(listing, codex_home)
@@ -2147,12 +2164,11 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
         except OSError:
             config = {}
         checks += [check_plugin("codex", entry, error), check_codex_features(config), check_codex_doc_bytes(config),
-                   check_codex_board(config, home / "board", home / "approvals", home / "outbox"),
+                   check_codex_board(config, home / "board", home / "approvals", home / "outbox", sandbox.places()),
                    check_codex_instructions(cwd or Path.cwd(), config, codex_home)]
         if entry:
             versions["codex"] = entry.get("version", "")
             hooks = _hooks_file(entry["path"])
-            from synthesis import sandbox
             if sandbox.managed_hooks_hold():
                 trust = check_codex_managed_hooks()
             else:  # judged by the hash each Codex here computes, as its version decides it (A54)
@@ -2253,6 +2269,7 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
     if sys.platform == "darwin":
         checks.append(check_sessions_export(Path.home() / "Library" / "LaunchAgents" / "com.synthesis.sessions-export.plist",
                                             home / "sessions" / ".state" / "export.json", command=home / "bin" / "synthesis"))
+        checks += check_job_logs(Path.home() / "Library" / "LaunchAgents", _text(home / "agent-cli").strip() or "auto")
         try:
             fetching = paths.config()
         except (OSError, ValueError):

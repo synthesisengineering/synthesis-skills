@@ -59,6 +59,6 @@ A writing review can draw on three methods. Use the craft principles to develop 
 
 ---
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
 
 This skill draws on the writing-craft tradition. For the working bibliography and recommended reading, see [`references/recommended-reading.md`](recommended-reading.md). The skill is intended for AI agents assisting writers; humans should read the original works.

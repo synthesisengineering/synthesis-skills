@@ -6994,14 +6994,14 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("hook", "_batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
-                "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes keep_trusted note_wait write_json"),
+                "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "_folder _into keep_homes keep_trusted note_wait take_links_off write_json"),
     ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation handoff publish_records resume"),
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
-    ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
+    ("sandbox", "_append _broker _create _delete _hook _remove _rename make_places probes"),  # the seal check's probes (doctor --seal)
     ("sends", "_mark _note _put _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed hand_over log open_batch "
               "open_window read_batch review_proposal sender_ticket settle ticket undo upload window_request"),
-    ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
+    ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _gained _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync typed"),
     ("wait", "_watch live main record unread wake watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
                                                                     "paths", "decisions"))  # the writers approvals rest on; the board's grant nothing

@@ -32,7 +32,7 @@ name, no release version:
 
 ```
 Use the skill synthesis-project-resume to resume the synthesis
-project with id <id> in the synthesis project management
+project with id <id> in the Synthesis Project Management
 workspace <name>.
 ```
 

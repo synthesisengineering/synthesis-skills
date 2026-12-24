@@ -57,7 +57,9 @@ person who publishes this plugin and makes the policy attestations a submission 
   [assets/directory-package/](../assets/directory-package/), the folder beside the list,
   carried under `assets/`. The manifest's `interface.logo` and `interface.composerIcon`
   name them as `./assets/` paths; a package in the Codex format must name both. Today
-  both name one file, the Synthesis Work mark, the owner's choice.
+  both name one file, the Synthesis Skills symbol of the suite's identity kit, the owner's
+  choice (2026-12-24; the Synthesis Work mark before it). It is the same drawing as
+  [the whole set's](../../../assets/synthesis-skills.svg).
 - **Nothing else.** No `hooks/` folder, no `synthesis/` core, no second manifest and no
   license text: the manifest names both licenses and links the repository, where
   `LICENSE-APACHE` and `LICENSE-CC0` are.
@@ -167,7 +169,7 @@ in, asks a question or catches them; a React hook that runs after a render; a gu
 clause; a write guard on a migration; a project's own git hooks and a commit check that
 passes in CI; a pull request someone approved; a board of directors, a board update,
 across the board; a press release that claims a result; and a wrapped line of prose
-that begins with "synthesis engineering". For the same reason a hook that holds the
+that begins with "synthesis project". For the same reason a hook that holds the
 reader, a bare `the commit check` and `git hooks` without `the` are not counted.
 
 ## A skill that fails leaves the list

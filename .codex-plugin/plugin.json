@@ -1,7 +1,7 @@
 {
   "name": "synthesis-skills",
-  "version": "5.77.1",
-  "description": "Synthesis engineering workflows for durable human-agent work across ChatGPT, Codex, Claude Code, and other Agent Skills runtimes.",
+  "version": "5.78.0",
+  "description": "Synthesis Engineering workflows for durable human-agent work across ChatGPT, Codex, Claude Code, and other Agent Skills runtimes.",
   "author": {
     "name": "Rajiv Pant",
     "url": "https://rajiv.com"
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Synthesis Skills",
     "shortDescription": "Durable workflows for human-agent collaboration",
-    "longDescription": "Portable synthesis engineering, coding, writing, research, and project-management workflows with cross-agent conformance.",
+    "longDescription": "Portable workflows for Synthesis Engineering, Synthesis Coding, Synthesis Writing, Synthesis Project Management and research, with cross-agent conformance.",
     "developerName": "Synthesis Engineering",
     "category": "Developer Tools",
     "capabilities": [
@@ -34,6 +34,8 @@
       "Audit this work with synthesis implementation integrity.",
       "Check Claude and Codex conformance for this project."
     ],
-    "brandColor": "#1E3A5F"
+    "brandColor": "#005E65",
+    "composerIcon": "./assets/synthesis-skills.svg",
+    "logo": "./assets/synthesis-skills.svg"
   }
 }
