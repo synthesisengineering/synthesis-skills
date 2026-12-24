@@ -4,6 +4,15 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.77.1] - 2026-12-24
+
+### Fixed
+
+- A shell script that a line writes and then runs is judged by that script's own text. A line that wrote a Python file and a shell script, and ran the script, had both read as the script, and it waited for a code over the brackets in the Python. What the script held before now counts as well: where the line adds to it with `>>`, edits it with `sed -i`, or ran it before writing it anew. A script the line copies, moves or links from another file is read as that file, where it always waited before. A code typed for such a line holds only while the file its text came from is unchanged.
+- Moving, deleting or copying onto a large folder of your own needs no code. The guard lists what is in such a folder, since a name in it may lead to a protected place, and a folder with more than 256 folders in it was more than it lists. So `rm -rf build` or `mv results old` waited. It now judges such a folder by itself and looks through it only for what leads elsewhere: a Git repository or a hooks folder and, when files are copied onto it, links and files with a second name. One with more than 131,072 names still waits.
+- `plutil` on a path that starts with a variable is read as a file's name. `plutil -p "$app/Contents/Info.plist"` waited, as a change of folder the guard does not follow. A word that could be an option still waits, such as the only word of `plutil "$x"`.
+- zsh's `${(f)list}`, which gives a value's lines as separate words, is no longer taken for a pattern of filenames, and neither are its flags that sort or list a value. A flag that runs the value, names another variable by it or makes it a pattern still waits.
+
 ## [5.77.0] - 2026-12-24
 
 ### Added

@@ -5484,6 +5484,28 @@ PLUGIN_BUDGET += 5
 CORE_BUDGET += 1 + 7
 PLUGIN_BUDGET += 1 + 7
 
+# 5.77.1 A script a line writes and runs was read as every text on the line, and one the line copies waited (2026-12-24: of two
+# weeks' lines that write a file and name it again, 25 that were held pass now, and none is newly held). CORE, 55 more, in
+# guards.py: _leaves 20, what each file a command writes may hold; _told 10, that as one text; _line_texts 3 and _put_there 5,
+# what the other checks read for a file the line writes; their 8 blank lines; Added 2 with 2 blank lines, `>>` told from `>`,
+# and 1 where the reader notes it; 2 in _walk, that note and what a command makes; 1 in check_outgoing, all the parts; and 1
+# in _self_grant, a refusal names the script a copy or a link leads to.
+CORE_BUDGET += 55
+PLUGIN_BUDGET += 55
+
+# 5.77.1 A folder with more than 256 folders in it was not moved, removed or copied onto without a code (2026-12-24: 39 of 177
+# held lines of two weeks pass now with the two readings below, and none is newly held). CORE, 51 more, in guards.py: the names
+# looked at 1; _stands_for 17, the folder judged by itself; _throughout 24, what in it leads elsewhere; 4 blank lines; and
+# _hook_path 5 with 2 blank lines, less the 2 _hook_folder gives up, the hooks folder a repository's settings name.
+CORE_BUDGET += 51
+PLUGIN_BUDGET += 51
+
+# 5.77.1 plutil on a path a variable starts was held as a change of folder: CORE, 7 more in plist_options.py's outputs, where a
+# word is a file and can be no option. zsh's list of a value's lines, `${(f)x}`, was held as a pattern of file names: 1 more in
+# shell_patterns.py, which of zsh's flags make none.
+CORE_BUDGET += 7 + 1
+PLUGIN_BUDGET += 7 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -159,7 +159,8 @@ def _bracket_end(text, i):
 
 
 # What a variable gives, written with a pattern or an index of its own (`${path##*/}`, `${names[0]}`): no file's name.
-EXPANSION = r"\$\{[\w#!@*][^{}()<>|;&$`'\"\\\s]*\}"
+EXPANSION = r"\$\{(?:\([@fkvou]+\))?[\w#!@*][^{}()<>|;&$`'\"\\\s]*\}"  # with zsh's flags that split, list or sort a
+# value; its others may run the value (`e`), name another variable (`P`) or make the value a pattern (`~`)
 
 
 def _brace_words(chars, room=64):

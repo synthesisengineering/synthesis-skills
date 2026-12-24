@@ -1350,6 +1350,7 @@ NOT_PYTHON = {
     "guards._shared_tabs": ({"open": 1}, "a session's transcript"),
     "guards._synthesis_own": ({"open": 1}, "synthesis's own module, its bytes parsed as Python reads them"),
     "guards._tail": ({"open": 1}, "a session's transcript"),
+    "guards._told": ({"_marked": 1}, "a file the line adds to, edits, copies or ran first; a Python one's text is _python_text's"),
     "guards._toml_table": ({"_code_of": 1}, "a project or runner configuration in TOML format"),
     "guards._tox_config": ({"_code_of": 1}, "tox configuration in INI, CFG or TOML format"),
     "guards._unread": ({"_code_of": 1}, "the script of a program other than Python"),

@@ -143,7 +143,7 @@ def test_one_shell_read_collects_commands_inputs_and_file_writes(tmp_path, line,
     assert (combined, combined_ok, feeds, writes, bodies) == (separate, ok, separate_feeds, separate_writes, separate_bodies)
     assert combined_ok is readable
     if readable:
-        assert any(feeds) and writes and bodies[str(tmp_path / "notes.txt")].strip() == "hello"
+        assert any(feeds) and writes and guards._told(bodies, str(tmp_path / "notes.txt")).strip() == "hello"
 
 
 def test_reading_a_long_command_stays_fast(where, pace):

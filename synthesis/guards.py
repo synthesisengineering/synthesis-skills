@@ -2505,6 +2505,10 @@ def _uncased(tokens: list) -> list:
     return out
 
 
+class Added(str):
+    """A file `>>` adds to: it keeps what it held."""
+
+
 def _simple(tokens: list) -> list:
     """Simple commands: "(" and ")" for subshells, else (words, stdin texts, scripts, piped in, files written,
     link, the operator after it). The link is "&&" when only `&&` stands between a command and the one before it, so it
@@ -2519,7 +2523,8 @@ def _simple(tokens: list) -> list:
             elif not skip:
                 words.append(rest[0])
             elif skip in OUTPUTS or (skip == ">&" and not rest[0].isdigit()):
-                writes.append(rest[0])  # a file this command writes (2026-10-13: a `>` inside quotes is not one)
+                writes.append(Added(rest[0]) if ">>" in skip and type(rest[0]) is str else rest[0])  # a file this command
+                # writes (2026-10-13: a `>` inside quotes is not one)
             skip = ""
         elif kind == "in":
             stdin.append((rest[0], rest[1]))
@@ -3096,6 +3101,52 @@ def _after_directory_move(state):
     return successful, joined, state[2]
 
 
+def _leaves(bodies: dict, words: list, stdin: list, made: list, adds: list, found: list) -> None:
+    """Note in `bodies` what a command leaves in each file it writes, in parts `_told` reads: what the file may still
+    hold, then the heredoc `cat` puts there (`cat > run.sh <<'EOF'`) or what the file copied, moved or linked there
+    holds; no part at all where that is not known. A part is a text, or `(file,)`, one on disk as it stands. What a file
+    held on disk counts where it may stay (`>>` adds to it, `sed -i` edits it, `cp -n` keeps it) and where a command
+    before this one ran it."""
+    fed = "\n".join(text for text, _ in stdin) if words == ["cat"] else ""
+    edits = os.path.basename((words or [""])[0]) in ("sed", "gsed", "perl") and any(re.match(r"-[0-9Eanlprsw]*i|--in-place", w) for w in words[1:])
+    for at, (target, source) in enumerate(made):
+        file, into, new = _real(target), at < len(adds), ()
+        if into or edits:
+            new = ("",) if not into else (fed,) if fed else ()
+        elif source:
+            new = bodies.get(_real(source), ((_real(source),),) if os.path.lexists(source) else ())
+        if new and file not in bodies:
+            stays = os.path.lexists(file) and (not into or adds[at] or any(
+                os.path.basename(file) in map(os.path.basename, ran) for ran, _ in found for head in [os.path.basename(ran[0])]
+                if head in SHELLS or head in (".", "source") or "/" in ran[0] or SCRIPT.match(head) or UNREAD.match(head)))
+            bodies[file] = ((file,),) if stays else ("",)
+        bodies[file] = bodies[file] + new if new and bodies[file] else ()
+
+
+def _told(bodies: dict | None, file: str) -> str:
+    """The text of a file the line writes and runs, from the parts `_leaves` noted; "" where it is not known, or a part is
+    too large for a script or no text. A file on disk that gives a part is marked, so the principal's code binds it."""
+    def read(part) -> str | None:
+        data = b"" if isinstance(part, str) else _marked(part[0])
+        return part if isinstance(part, str) else None if data is None or len(data) > SCRIPT_LIMIT or b"\0" in data[:8192] else (
+            data.decode("utf-8", "replace"))
+    parts = (bodies or {}).get(file) or ()
+    texts = _once(("told", parts), lambda: [read(part) for part in parts]) if parts else ()
+    return "" if None in texts else "\n".join(filter(None, texts))
+
+
+def _line_texts(feeds: list, bodies: dict | None = None) -> dict:
+    """What `_put_there` reads: `bodies`, and under "" every text the line feeds a program."""
+    return {**(bodies or {}), "": "\n".join(f for f in feeds if f.strip())}
+
+
+def _put_there(bodies: dict | None, file: str) -> str:
+    """What a file the line writes and runs holds: its text where the line tells it (`_told`), else every text the line
+    feeds a program, since any may be what it holds (December 24, 2026: a line that wrote a Python file and a shell
+    script and ran the script had both read as the script, and waited for a code)."""
+    return _told(bodies, file) or (bodies or {}).get("", "")
+
+
 def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: bool, mode: dict, todo: list, bodies: dict | None = None,
           directory_contexts=None) -> list:
     """The commands of a line read from one starting point (its item, the folder, the one before it, pushd's stack, the
@@ -3118,6 +3169,7 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
                 stack, pending = list(stack), list(pending)
             continue
         words, stdin, scripts, piped, targets, link, ended = item
+        adds = [isinstance(t, (Added, shell_patterns.Word)) for t in targets]  # a pattern's operator is not kept: it may add
         if not prose and (mode["filenames"] or any(isinstance(w, shell_patterns.BasicWord)
                 for w in (*words, *targets, *(value for value, lit in stdin)))):
             words = _filename_args(words, cwd, mode["filenames"] == "literal")
@@ -3186,9 +3238,10 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
             head in OPAQUE or head in READERS - WORDS or head in ACTORS)  # a reader may still redirect: `date >> file`; a key press handed to `watch`
         if writes is not None and taken:
             writes += [(t, cwd) for t in targets]
-        if bodies is not None and words == ["cat"] and stdin:  # `cat > s.py <<'EOF'`: the file holds the heredoc's body
-            bodies.update({_real(os.path.join(cwd, os.path.expanduser(t))): "\n".join(text for text, _ in stdin) for t in targets})
-        for target, source in [(os.path.join(cwd, os.path.expanduser(t)), "") for t in targets] + _made(words, here) if taken else ():
+        made_here = [(os.path.join(cwd, os.path.expanduser(t)), "") for t in targets] + _made(words, here) if taken else []
+        if bodies is not None:
+            _leaves(bodies, words, stdin, made_here, adds if len(adds) == len(targets) else [True] * len(targets), found)
+        for target, source in made_here:
             if line["written"].get(_real(target)) != "":  # where a program it then runs may be; what it writes itself stays its own
                 line["written"][_real(target)] = _real(source) if source else ""
             line["names"].add(os.path.basename(target))
@@ -5297,7 +5350,7 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
         if isinstance(target, shell_patterns.Selected):
             targets.append(path)
         else:
-            targets.extend(_globbed(path, True, may_be_literal=may_be_literal))
+            targets.extend(_stands_for(path, may_be_literal))
 
     for text in _resolved(command):
         writes = []
@@ -7705,6 +7758,7 @@ SUBSCRIPTED = _Pattern(r"(?:^|(?<=[\s;&|({]))([A-Za-z_]\w*)\[[^\]\n]*\]\+?=")  #
 
 
 GLOB_NAMES, GLOB_FOLDERS, GLOB_ENTRIES = 1024, 256, 32768  # bound the matches, folders and directory entries inspected
+TREE_ENTRIES = 131072  # the names `_throughout` looks at in a folder a command moves, removes or copies onto
 
 
 def _filename_args(words: list, cwd: str, literal: bool) -> list:
@@ -7800,6 +7854,51 @@ def _globbed(path: str, hidden: bool = False, *, where: str = "", may_be_literal
         return [literal]
     except re.error:  # a simple reversed range on Apple's Python matches no filename
         return [literal]
+    return found
+
+
+def _stands_for(path: str, may_be_literal: bool = True) -> list:
+    """The names a target stands for (`_globbed`). A folder a command changes throughout (`GONE`, `OVER`) that holds more
+    than that lists is judged by itself and by the names in it that lead elsewhere (`_throughout`): the rest lie in that
+    folder and nowhere else (December 2026: moving or deleting a build folder of the agent's own waited for a code)."""
+    end, was = next((e for e in (OVER, GONE) if path.endswith(e)), ""), _CALL["unmatched"]
+    _CALL["unmatched"] = ""
+    found = _globbed(path, True, may_be_literal=may_be_literal)
+    if end and _CALL["unmatched"]:
+        _CALL["unmatched"] = ""
+        tops = _globbed(path[:-len(end)], True)
+        led = [] if _CALL["unmatched"] else [_once(("throughout", top, end), lambda top=top: _throughout(top, end == OVER)) for top in tops]
+        if led and None not in led:
+            found = [top + end for top in tops] + [name for names in led for name in names]
+        else:
+            _CALL["unmatched"] = path
+    _CALL["unmatched"] = _CALL["unmatched"] or was
+    return found
+
+
+def _throughout(top: str, through: bool) -> list | None:
+    """The names under a folder that a change throughout it may reach something else by: a hooks folder and, where the
+    command writes `through` what is there (a copy onto it, chmod -R), each link and each file with a second name. None
+    where it holds a repository or the hooks folder of one, whose programs git runs, or more names than can be looked at."""
+    found, queue, seen, hooks = [], [top], 0, _hook_path(top)
+    if hooks and paths.inside(hooks, _real(top)):
+        return None
+    while queue:
+        try:
+            with os.scandir(queue.pop()) as scan:
+                for entry in scan:
+                    seen += 1
+                    if entry.name == ".git" or seen > TREE_ENTRIES or (seen % 64 == 0 and time.monotonic() > _CALL["until"]):
+                        return None
+                    if entry.is_dir(follow_symlinks=False):
+                        queue.append(entry.path)
+                        found += [entry.path] if entry.name in ("hooks", ".githooks") else []
+                    elif through and (entry.is_symlink() or entry.stat(follow_symlinks=False).st_nlink > 1):
+                        found.append(entry.path)
+                    if len(found) > GLOB_NAMES:
+                        return None
+        except OSError:
+            return None
     return found
 
 
@@ -7937,7 +8036,7 @@ def _unread(words: list, where: str, written: set, line: str, bodies: dict | Non
 
     def code(name: str, python: bool = False, skip: bool = False) -> str:  # Python's as Python reads it, a body the line writes too (H17)
         path = _real(os.path.join(where, os.path.expanduser(name)))
-        body = (bodies or {}).get(path)
+        body = _told(bodies, path)
         return "" if not name else (_python_text(path, body, skip) if python and body else body) or (
             line if path in written else _python_text(path, skip=skip) if python else _code_of(path))
 
@@ -10281,7 +10380,7 @@ def _tox_run(args: list, here: str, env: dict, bodies: dict) -> list:
         return []
     path, sections = _tox_config((opts.get("-c") or opts.get("--conf") or [""])[-1], os.path.join(here, os.path.expanduser(
         (opts.get("--root") or ["."])[-1])), bodies)
-    if not path or _over_read_limit(path, bodies.get(_real(path))):  # one larger than the guard reads waits (review R5)
+    if not path or _over_read_limit(path, _told(bodies, _real(path)) or None):  # one larger than the guard reads waits (review R5)
         return _beyond(path, here) if path else []
     root, core = os.path.dirname(path), sections.get("tox", {})
     listed = ",".join(opts.get("-e", []) + opts.get("--env", [])) or env.get("TOXENV", "")
@@ -10329,7 +10428,7 @@ def _tox_config(conf: str, start: str, bodies: dict) -> tuple:
     for path, kind in spots:
         if not os.path.isfile(path):
             continue
-        text = bodies.get(_real(path))
+        text = _told(bodies, _real(path)) or None
         if _over_read_limit(path, text):
             return path, {}
         text = _code_of(path) if text is None else text
@@ -10469,7 +10568,7 @@ def _task_file(path: str, posargs: list, bodies: dict) -> list:
     """A runner's Python task file (a noxfile, invoke's tasks), as `_runner_commands` lists it: the program it loads, run
     in its folder as the script it is, and the commands its tasks run (`_nox_commands`), a file that cannot be read
     waiting."""
-    folder, held = os.path.dirname(path), bodies.get(_real(path))
+    folder, held = os.path.dirname(path), _told(bodies, _real(path)) or None
     text = _python_text(path, held)
     if _over_read_limit(path, held):  # one larger than the guard reads waits (review R5)
         return _beyond(path, folder)
@@ -10839,7 +10938,7 @@ def _make_text(args: list, here: str, env: dict | None = None, bodies: dict | No
 
     def read(file, depth, needed=True):
         real = _real(file)
-        text = bodies[real] if real in bodies else _code_of(file)
+        text = _told(bodies, real) or _code_of(file)
         state["goals"] = state["goals"] or "MAKECMDGOALS" in text
         large = _over_read_limit(file, text)
         state["large"] = state.get("large") or large
@@ -11637,8 +11736,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         target = _real(os.path.join(where, os.path.expanduser(words[0] if "/" in words[0] and head not in SHELLS else next(
             (w for w in words[1:] if not w.startswith(("-", "+"))), "")))) if runs else ""
         runs = runs and not _kinds_at(target) & {"startup", "snapshots"}  # what a shell runs at its start anyway (22.26)
-        body = ("\n".join(f for f in feeds if f.strip()) or _script_file(words, where) or "") if runs and target in written else (
-            _script_file(words, where) if runs else None)  # one the line writes: its bodies, else the file as it stands; built at run time, unread
+        body = (_put_there(_line_texts(feeds, bodies), target) or _script_file(words, where) or "") if runs and target in written else (
+            _script_file(words, where) if runs else None)  # one the line writes: what it puts there, else the file as it stands; built at run time, unread
         if body == TOO_LARGE:
             pass  # held already, as a script whose deploys cannot be read (5.20.1)
         elif (body and depth >= 3) or (runs and body is None and os.path.exists(target) and not os.path.isdir(target)
@@ -11653,7 +11752,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             _CALL["zsh"] = was
             said = re.sub(r"^Refused: this command |\. Approvals come[\s\S]*$", "", inner) if inner else ""
             alike = words[0].name if isinstance(words[0], LookAlike) else head if "/" in words[0] and head not in SHELLS and _trusted(head) else ""
-            shown = f"{target}, a shell script" + (f" under the name of `{alike}`," if alike else "")  # a look-alike (22.32)
+            came = next((part[0] for part in bodies.get(target, ())[-1:] if isinstance(part, tuple)), target)  # what the line copies there
+            shown = f"{came}, a shell script" + (f" under the name of `{alike}`," if alike else "")  # a look-alike (22.32)
             why = why or (f"runs {shown} that {said}" if inner and not isinstance(inner, Unproven) else "")
             waits = waits or (Unproven(f"runs {shown} that {inner}") if isinstance(inner, Unproven) else None)
             if not inner and re.search(r"\b(?:from|import)\s+synthesis\b|\bsynthesis\.\w", text_) and not _parse(text_, where)[1]:
@@ -11677,7 +11777,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         why = ("writes to a place this guard cannot read (the target starts with a variable or a substitution the command "
                "does not set) while it names the synthesis state folder, its board or a harness's transcripts")
     targets = [os.path.join(w, t) for t, w in asked]
-    real = [_real(m) for t in targets for w in wheres for m in _globbed(os.path.join(w, os.path.expanduser(t)), True)]  # as the shell expands a pattern
+    real = [_real(m) for t in targets for w in wheres for m in _stands_for(os.path.join(w, os.path.expanduser(t)))]  # as the shell expands a pattern
     real += [aim.rstrip(os.sep) + t[len(link):] or os.sep for t in real for link, aim in linked if t not in links and paths.inside(t, link)]  # through a link made here
     real += [os.path.join(t, store.name) for t in real] if mine else []  # a copy into its folder
     owned = next((o for o in map(_cli_owned, real) if o), "") if not why else ""
@@ -13463,9 +13563,9 @@ def _home(word: str) -> str:
     return os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", word))
 
 
-def _osa_source(words: list, where: str, feed: str, written: set, bodies: str) -> tuple:
+def _osa_source(words: list, where: str, feed: str, written: set, bodies: dict | None) -> tuple:
     """(text, JavaScript, readable) of the script an osascript or osacompile command runs: its -e lines, the file it
-    names (read as the line's own heredocs when the same line writes it), or its input."""
+    names (read as what the line puts there when the same line writes it, `_put_there`), or its input."""
     lines, lang, i, name = [], "", 1, "-"
     while i < len(words):
         word = words[i]
@@ -13485,7 +13585,7 @@ def _osa_source(words: list, where: str, feed: str, written: set, bodies: str) -
     if lines:
         return "\n".join(lines), lang.lower() == "javascript", True
     path = paths.real(os.path.join(where, _home(name))) if name != "-" else ""
-    text = feed if name == "-" else "" if "$" in _home(name) or name == HANDED else bodies if path in written else _code_of(path)
+    text = feed if name == "-" else "" if "$" in _home(name) or name == HANDED else _put_there(bodies, path) if path in written else _code_of(path)
     jxa = lang.lower() == "javascript" or (text.startswith("#!") and "javascript" in text.split("\n", 1)[0].lower())
     return text, jxa, bool(text.strip()) and UNREAD_INPUT not in text
 
@@ -13681,7 +13781,7 @@ def _recipe(words: list, where: str) -> str | None:
     return None
 
 
-def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, written: set = frozenset(), bodies: str = ""):
+def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, written: set = frozenset(), bodies: dict | None = None):
     """(channel, what it does, the words it types or sends) for a command that presses keys or clicks, sends through
     an app, or runs code in another app, read through the scripts, programs, runners and shell files it runs; None for
     any other."""
@@ -13722,7 +13822,7 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
         cat = re.fullmatch(r"\$\(\s*(?:cat\s+|<\s*)([\w./~-]+)\s*\)", given) if kind == "inline" else None
         path = paths.real(os.path.join(where, _home(cat[1] if cat else given))) if (kind == "file" or cat) and given else ""
         module = _module_file(given, "" if _isolated(words) else os.path.realpath(where)) if words[_program(words)[1]:][:1] == ["-m"] and head.startswith("python") else ""
-        held = (bodies or "\0") if path in written else given if kind == "inline" and not cat else None  # a program the line holds
+        held = (_put_there(bodies, path) or "\0") if path in written else given if kind == "inline" and not cat else None  # a program the line holds
         python = head.startswith("python") and held != "\0"  # read as Python reads it (H17)
         text = (_python_text(path or "its -c program", held) if python else held) if held is not None else feed if kind == "stdin" else (
             _python_text if python else _code_of)(module or path) if path or module else ""
@@ -13746,10 +13846,10 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
     runs_file = head in SHELLS or head in (".", "source") or "/" in words[0]
     target = paths.real(os.path.join(where, os.path.expanduser(words[0] if "/" in words[0] and head not in SHELLS
                                                                else next((w for w in words[1:] if not w.startswith(("-", "+"))), ""))))
-    if runs_file and target in written:  # a shell file the same line writes is read as the line's own heredocs
-        if not bodies:
+    if runs_file and target in written:  # a shell file the same line writes is read as what the line puts there
+        script = _put_there(bodies, target)
+        if not script:
             return "desktop", UNREAD_OSA + " (a script the line writes before it runs it)", ""
-        script = bodies
     else:
         script = _script_file(words, where)
         script = script if script and script != TOO_LARGE else _recipe(words, where)
@@ -13771,12 +13871,12 @@ def osa_send(words: list, cwd: str):
     sends nothing or does something else the guard holds as its own."""
     if os.path.basename(words[0]) not in ("osascript", "osacompile"):
         return None
-    text, jxa, readable = _osa_source(words, cwd, "", frozenset(), "")  # its script alone: this reads, and files no hold
+    text, jxa, readable = _osa_source(words, cwd, "", frozenset(), None)  # its script alone: this reads, and files no hold
     found = _osa_judge(text, jxa) if readable else None
     return found[0] if found and found[0] != "desktop" else None
 
 
-def _acts_in_line(command: str, cwd: str, written: set, bodies: str, parsed: tuple | None = None) -> list:
+def _acts_in_line(command: str, cwd: str, written: set, bodies: dict, parsed: tuple | None = None) -> list:
     """(words, folder, what it does) for each command a shell line runs that presses keys, clicks or acts through an
     app, read in every reading of the variables the line gives (`O=osascript; $O -e …`); a line the guard cannot read
     that names such a program is held whole."""
@@ -15429,7 +15529,7 @@ def _filled(words: list, values: dict) -> list:
             for choice in itertools.product(*(values[n] for n in used))]
 
 
-def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies: str = "", depth: int = 0) -> list:
+def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies: dict | None = None, depth: int = 0) -> list:
     """(tool or None, arguments or None, how, folder, program file) for each call a parsed line makes on a local MCP
     server: an HTTP client to an address here, a program whose text posts JSON-RPC or calls a client's call_tool (with
     the modules of its own it imports), and the shell files it runs. Each command is read with the variables the line
@@ -15463,7 +15563,7 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
             module = _module_file(given, "" if _isolated(words) else paths.real(where)) if words[at:at + 1] == ["-m"] else ""
             path = module or (paths.real(os.path.join(where, _home(given))) if kind == "file" and given else "")
             python = head.startswith("python")  # its program as Python reads it (H17)
-            text = given if kind == "inline" else feed if kind == "stdin" else bodies if path in written else (_python_text if python else _code_of)(path) if path else ""
+            text = given if kind == "inline" else feed if kind == "stdin" else _put_there(bodies, path) if path in written else (_python_text if python else _code_of)(path) if path else ""
             text = _python_text(path or "its -c program", text) if python and text and (kind == "inline" or path in written) else text
             if UNREAD_INPUT in text or (not text and path in written):  # input another program writes, or a file the line
                 text = "'tools/call'" if MCP_LINE.search(line) else ""  # writes with no heredoc: unknown where the line names a server
@@ -15491,7 +15591,7 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
                     parsed = _parse(script, where, feeds=inner)[0]
                 except (Unreadable, ValueError):
                     continue
-                calls += _mcp_calls(parsed, inner, written, script, "\n".join(f for f in inner if f.strip()), depth + 1)
+                calls += _mcp_calls(parsed, inner, written, script, _line_texts(inner), depth + 1)
     return calls
 
 
@@ -16049,7 +16149,7 @@ def _posted_bodies(files: list, head: str, where: str, path: str, args, feed: st
         except (Unreadable, ValueError):
             calls.append((None, None, how, where, path))
             continue
-        calls += _mcp_calls(parsed, inner, written, line, "\n".join(f for f in inner if f.strip()), depth + 1)
+        calls += _mcp_calls(parsed, inner, written, line, _line_texts(inner), depth + 1)
     return calls
 
 
@@ -16192,13 +16292,14 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
                 return sends.review_proposal(reference, origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 return f"The send preview could not be verified: {exc}"
-    posts, writes, feeds = [], [], []
+    posts, writes, feeds, bodies = [], [], [], {}
     # Read the command and its redirects together so a body file it rewrites before posting is judged as written.
-    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes)
+    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes, bodies=bodies)
+    bodies = _line_texts(feeds, bodies)
     written = {paths.real(os.path.join(w, os.path.expanduser(t))) for t, w in writes} | {
         paths.real(os.path.join(where, t)) for words, where in commands if os.path.basename(words[0]) in COPIERS | {"tee"}
         for t in (words[-1:] if os.path.basename(words[0]) in COPIERS else words[1:])}
-    found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
+    found = _acts_in_line(command, cwd, written, bodies, (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
     posts += [(a[0], a[2], where) for _, where, a in found]
     values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
@@ -16216,7 +16317,7 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             if problem:
                 return f"This command posts to {chan}, but {problem}. Put the text in the command or a readable file."
             posts.append((chan, text, where))
-    found_calls = _mcp_calls(commands, feeds, written, command, "\n".join(f for f in feeds if f.strip()))  # `U=…; curl "$U"` read whole
+    found_calls = _mcp_calls(commands, feeds, written, command, bodies)  # `U=…; curl "$U"` read whole
     reason = _check_mcp(found_calls, command, config, session)  # 5.24.0
     if reason:
         return reason
@@ -16840,10 +16941,15 @@ def _hook_folder(path: str) -> str:
     for mark in re.finditer(r"/hooks(?=/|$)", real):  # a git dir's own hooks: a bare repository's, a common dir's
         if os.path.isfile(os.path.join(real[:mark.start()], "HEAD")) and os.path.isdir(os.path.join(real[:mark.start()], "objects")):
             return real[:mark.end()]
-    user, local, _, gitdir, top, common = _git_scopes(os.path.dirname(real), lambda name: os.environ.get(name, ""))
-    value = next((v for k, v in reversed(user + local) if k == "core.hookspath"), None)
-    folder = paths.real(os.path.join(top, _home(value))) if value else ""
+    folder = _hook_path(os.path.dirname(real))
     return folder if folder and paths.inside(real, folder) and folder != paths.real(str(paths.home() / "git-hooks")) else ""
+
+
+def _hook_path(folder: str) -> str:
+    """The hooks folder core.hooksPath names for the repository `folder` lies in, or ''."""
+    user, local, _, _, top, _ = _git_scopes(folder, lambda name: os.environ.get(name, ""))
+    value = next((v for k, v in reversed(user + local) if k == "core.hookspath"), None)
+    return paths.real(os.path.join(top, _home(value))) if value else ""
 
 
 def _hooks_pointed(words: list, where: str) -> str:
