@@ -253,6 +253,14 @@ def test_a_schedule_that_logs_in_tmp_is_named_with_the_line_that_writes_it_again
     assert _steps(report) == [("agent-with-code", f"python3 -s {setup} plugin --sessions-export", ["F1"])]
 
 
+def test_the_mail_purges_schedule_is_mended_by_its_own_installer(machine):
+    _schedule(Path.home() / "Library" / "LaunchAgents" / f"{review.PURGE}.plist", "/nowhere/python3")
+    report = review.review(run=machine.run, platform="darwin")
+    assert _rows(report) == [("fail", "schedules", review.PURGE)]
+    script = machine.synthesis / "current" / "skills" / "synthesis-inbox-cleanup" / "scripts" / "catchall_purge_agent.py"
+    assert _steps(report) == [("agent-with-code", f"python3 -s {script} install --yes", ["F1"])]
+
+
 def test_a_checkout_whose_commit_a_handoff_published_as_a_copy_is_landed_never_rebased(machine):
     """R15: a handoff published a session's commit from a clean checkout of the remote, and the shared checkout, which
     could not land then, still holds the commit by its own id. By content it is only behind, so the step lands it with
