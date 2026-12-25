@@ -452,6 +452,8 @@ def test_a_process_list_asked_for_outside_the_sandbox_is_told_of_the_one_inside_
                        ("echo ps", False)):
         reason = guards.check("Bash", {"command": line, "dangerouslyDisableSandbox": True}, {}, cwd=str(tmp_path))
         assert "type approve followed by the code" in reason and ("`pgrep -fl" in reason) is told, line
+    codex = {"cmd": "ps aux", "sandbox_permissions": "require_escalated"}  # its sandbox opens no list of processes
+    assert "`pgrep" not in guards.check("exec_command", codex, {}, cwd=str(tmp_path))
 
 
 def test_a_command_in_the_sandbox_waits_for_nothing_new(tmp_path):

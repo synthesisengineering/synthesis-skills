@@ -326,8 +326,10 @@ leave it waits for the principal's code of exactly that command. So the managed 
 the three things everyday programs lacked in the pilot of December 25, 2026: the hosts of
 GitHub and Bitbucket, by name; the macOS service that checks certificates, without which `gh`
 and other programs written in Go trust no server; and the one that lists processes. None of
-them writes a file for the shell. The rest stays shut. Look here before asking to leave the
-sandbox:
+them writes a file for the shell. Data can leave through a named host and, as Claude Code's
+documentation warns, through the certificate service: this sandbox keeps a shell out of the
+sealed folders, and does not keep data in. The rest stays shut. Look here before asking to
+leave the sandbox:
 
 | In the sandbox | What to do |
 |---|---|

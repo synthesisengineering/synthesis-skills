@@ -55,7 +55,8 @@ PROJECT = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json") 
 ASK = "Bash(dangerouslyDisableSandbox:true)"  # the backstop to the guard's hold of an unsandboxed command (D2)
 # What everyday programs lacked in Claude Code's sandbox in the pilot of 2026-12-25, each of which would then wait for a code
 # outside it: the code hosts by name; the service `gh`, a Go program, has macOS check a certificate with (this key opens it);
-# and the one `pgrep` reads the process list from, since no sandbox starts `ps`. None of them writes a file for the shell.
+# and the one `pgrep` reads the process list from, since no sandbox starts `ps`. None of them writes a file for the shell. Data can
+# leave by the hosts and, as Claude Code's documentation warns, by the certificate service: the seal keeps writes out, not data in.
 # What stays shut would act for it with full access: a local port (a connector may answer there with no sign-in), Apple
 # events, a socket, and `excludedCommands`, which runs a program outside the sandbox past the guard's hold.
 OPEN = {"enableWeakerNetworkIsolation": True, "network": {"allowMachLookup": ["com.apple.sysmond"], "allowedDomains": [
