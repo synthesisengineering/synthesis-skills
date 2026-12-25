@@ -1,18 +1,24 @@
 """Private, machine-local declarations of which work still needs a browser tab."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import hashlib
 import json
 import os
 import re
-import sqlite3
+import struct
 import subprocess
 import sys
+import time
 
-from synthesis import board, paths, rituals
+from synthesis import board, paths, rituals, tables
 
 RETIRED = 2  # The browser restarted. The page's fate is unknown.
+TABLES = """
+CREATE TABLE tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab));
+CREATE TABLE use (scope TEXT, tab TEXT, session TEXT, task TEXT, PRIMARY KEY(scope, tab, session, task));
+CREATE TABLE creating (session TEXT, agent TEXT, call TEXT, name TEXT, stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call));
+CREATE TABLE reservations (scope TEXT, tab TEXT, read_id TEXT, PRIMARY KEY(scope, tab));
+"""
 
 
 def browser_instance(browser):
@@ -22,21 +28,44 @@ def browser_instance(browser):
         raise ValueError("a verified browser lifetime is unavailable here; take a profile hold")
     uid = str(os.getuid())
     opts = dict(capture_output=True, text=True, timeout=5, env={"LC_ALL": "C", "TZ": "UTC"})
-    lookup = subprocess.run(["/usr/bin/pgrep", "-x", "-u", uid, app], **opts)
-    pids = lookup.stdout.split()
-    if lookup.returncode or not pids or not all(pid.isdecimal() for pid in pids):
-        raise ValueError("cannot find the main browser process; take a profile hold")
-    proc = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(pids), "-o", "uid=", "-o", "pid=",
-                           "-o", "lstart=", "-o", "comm="], **opts)
     matches = []
-    for line in proc.stdout.splitlines():
-        fields = line.split(None, 7)
-        if (len(fields) == 8 and fields[0] == uid and fields[1] in pids
-                and fields[7].endswith(f"/{app}.app/Contents/MacOS/{app}")):
-            matches.append(" ".join(fields[1:7]))
-    if proc.returncode or len(matches) != 1:
+    try:
+        lookup = subprocess.run(["/usr/bin/pgrep", "-x", "-u", uid, app], **opts)
+        pids = lookup.stdout.split()
+        if lookup.returncode > 1:  # it could not list the processes, which is not that there is none
+            raise PermissionError(lookup.stderr)
+        if lookup.returncode or not pids or not all(pid.isdecimal() for pid in pids):
+            raise ValueError("cannot find the main browser process; take a profile hold")
+        proc = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(pids), "-o", "uid=", "-o", "pid=",
+                               "-o", "lstart=", "-o", "comm="], **opts)
+        for line in proc.stdout.splitlines():
+            fields = line.split(None, 7)
+            if (len(fields) == 8 and fields[0] == uid and fields[1] in pids
+                    and fields[7].endswith(f"/{app}.app/Contents/MacOS/{app}")):
+                matches.append(" ".join(fields[1:7]))
+        failed = proc.returncode
+    except PermissionError:  # a harness's sandbox runs no process lister: Chrome's own lock names its process (`<host>-<pid>`)
+        try:
+            lock = os.readlink(os.path.expanduser("~/Library/Application Support/Google/Chrome/SingletonLock")) if browser == "chrome" else ""
+            failed, matches = 0, [_launched(int(lock.rpartition("-")[2]), app)]
+        except (OSError, ValueError):
+            failed = 1
+    if failed or len(matches) != 1:
         raise ValueError("cannot identify one running browser lifetime; take a profile hold")
     return hashlib.sha256(matches[0].encode()).hexdigest()
+
+
+def _launched(pid, app):
+    """`<pid> <start>` of this account's process that runs `app`, worded as `ps` words them, so a chat inside a sandbox and
+    one outside name the same lifetime; a ValueError where that process runs something else or has ended. The kernel is
+    asked for the one process by its number (kern.proc.pid.<pid>), which both harnesses' sandboxes allow."""
+    import ctypes  # 5 ms the hook, which loads this module, never needs
+    asked, size, told = (ctypes.c_int * 4)(1, 14, 1, pid), ctypes.c_size_t(648), ctypes.create_string_buffer(648)  # its answer: a kinfo_proc
+    if (ctypes.CDLL(None).sysctl(asked, 4, told, ctypes.byref(size), None, 0) or size.value != 648
+            or told.raw[243:260].split(b"\0")[0] != app.encode() or struct.unpack_from("<I", told, 392)[0] != os.getuid()):
+        raise ValueError(f"process {pid} is not this account's {app}")
+    began = time.gmtime(struct.unpack_from("<q", told)[0])
+    return f"{pid} {time.strftime('%a %b', began)} {began.tm_mday} {time.strftime('%H:%M:%S %Y', began)}"
 
 
 def scope_id(browser, profile):
@@ -57,40 +86,12 @@ def target(instance, tab):
 
 
 def record():
-    return paths.board() / "browser-tabs" / "usage.sqlite3"
+    return paths.board() / "browser-tabs" / "usage.json"
 
 
-@contextmanager
 def ledger(write=False):
-    path = record()
-    if write:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        db = sqlite3.connect(path)
-    else:
-        try:
-            path.stat()
-        except FileNotFoundError:
-            yield None
-            return
-        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
-    try:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if write and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
-            db.execute("CREATE TABLE IF NOT EXISTS tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', "
-                       "closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab))")
-            db.execute("CREATE INDEX IF NOT EXISTS native_tab ON tabs(tab) WHERE tab<>''")
-            db.execute("CREATE TABLE IF NOT EXISTS use (scope TEXT, tab TEXT, session TEXT, task TEXT, "
-                       "PRIMARY KEY(scope, tab, session, task))")
-            db.execute("CREATE TABLE IF NOT EXISTS creating (session TEXT, agent TEXT, call TEXT, name TEXT, "
-                       "stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call))")
-            db.execute("CREATE TABLE IF NOT EXISTS reservations (scope TEXT, tab TEXT, read_id TEXT, PRIMARY KEY(scope, tab))")
-            db.commit()  # rejecting the first operation must not roll back the schema
-            db.execute("BEGIN IMMEDIATE")
-        yield db
-        if write:
-            db.commit()
-    finally:
-        db.close()
+    """The record as a database in memory, None where there is none to read; with `write`, kept once the work succeeds."""
+    return tables.opened(record(), TABLES, write)
 
 
 def owned(db, me):
@@ -458,7 +459,7 @@ def chrome_receipts(payload, config, tool="", uses=None):
     given = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     me, agent = paths.session_id(payload), payload.get("agent_id") or ""
     with ledger() as db:
-        waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
+        waiting = db is not None
         rows = db.execute("SELECT call, name, stamp, instance FROM creating WHERE session=? AND agent=?",
                           (me, agent)).fetchall() if waiting else []
         closing = waiting and me and name == CLOSE and not agent and db.execute(
@@ -598,11 +599,8 @@ def review_access(db, scope, tab, *, weekly):
         return "keep", None
     if not closer:
         return "review", None
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
-        row = db.execute("SELECT read_id FROM reservations WHERE scope=? AND tab=?", (scope, tab)).fetchone()
-        if row:
-            return "closing", row[0]
-    return "cancel", None  # interrupted reservation predating the independent read
+    row = db.execute("SELECT read_id FROM reservations WHERE scope=? AND tab=?", (scope, tab)).fetchone()
+    return ("closing", row[0]) if row else ("cancel", None)  # interrupted reservation predating the independent read
 
 
 def inventory(data, profile, *, single=False):

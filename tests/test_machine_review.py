@@ -242,6 +242,17 @@ def test_a_machine_with_one_of_each_problem_yields_its_findings_and_its_plan(mac
     assert report["counts"] == {"fail": 4, "unknown": 0, "warn": 6} and report["exit"] == 1 and report["healthy"] is False
 
 
+def test_a_schedule_that_logs_in_tmp_is_named_with_the_line_that_writes_it_again(machine):
+    """A schedule written before 5.78.0 logs in /tmp, where a sandboxed chat's shell can put a link in the log's place."""
+    import plistlib
+    plist = Path.home() / "Library" / "LaunchAgents" / f"{EXPORT}.plist"
+    plist.write_bytes(plistlib.dumps({**plistlib.loads(plist.read_bytes()), "StandardOutPath": "/tmp/x.log"}))
+    report = review.review(run=machine.run, platform="darwin")
+    assert _rows(report) == [("warn", "schedules", "schedule logs")]
+    setup = machine.synthesis / "current" / "skills" / "synthesis-onboarding" / "scripts" / "setup.py"
+    assert _steps(report) == [("agent-with-code", f"python3 -s {setup} plugin --sessions-export", ["F1"])]
+
+
 def test_a_checkout_whose_commit_a_handoff_published_as_a_copy_is_landed_never_rebased(machine):
     """R15: a handoff published a session's commit from a clean checkout of the remote, and the shared checkout, which
     could not land then, still holds the commit by its own id. By content it is only behind, so the step lands it with

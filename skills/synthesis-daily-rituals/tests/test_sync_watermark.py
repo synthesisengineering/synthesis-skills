@@ -21,6 +21,8 @@ import json
 import re
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -854,6 +856,19 @@ def test_advances_from_parallel_workers_all_persist(tmp_path):
     kept = {surface: len(entry.get("targets") or {}) for surface, entry in stored.items()}
     assert kept == {surface: 40 for surface in ("slack", "gchat", "mail", "jira", "confluence", "drive")}
     assert not list((tmp_path / "sync-watermarks").glob(".*.tmp"))  # no half-written file is left behind
+
+
+def test_the_first_advances_of_a_new_store_all_persist(tmp_path):
+    """macOS tells one of two that make a file at the same moment, by its name in an open folder, that it is not there:
+    the first two to take a new store's lock."""
+    ready = threading.Barrier(4)
+
+    def first(n):
+        ready.wait(timeout=30)
+        return MODULE.advance(f"space-{n // 4}", "slack", "2026-08-28T11:00:00-04:00", (f"C{n % 4}",), now=NOW, home=tmp_path)["moved"]
+    with ThreadPoolExecutor(4) as pool:
+        assert all(pool.map(first, range(120)))
+    assert [sorted(MODULE.load(f"space-{n}", tmp_path)["surfaces"]["slack"]["targets"]) for n in range(30)] == [["C0", "C1", "C2", "C3"]] * 30
 
 
 def test_a_refused_advance_writes_nothing_and_leaves_the_store_usable(tmp_path):

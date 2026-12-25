@@ -25,8 +25,8 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 PLUGIN = Path(__file__).resolve().parents[3]
-BANNER = '-e display notification "Evening ritual window — details in your synthesis console" with title "Synthesis"'
-UNCHECKED = '-e display notification "Critical-deadline check could not run — details in your synthesis console" with title "Synthesis"'
+BANNER = '-e display notification "Evening ritual window — details in your Synthesis Console" with title "Synthesis"'
+UNCHECKED = '-e display notification "Critical-deadline check could not run — details in your Synthesis Console" with title "Synthesis"'
 SWEEP = Path("current") / "skills" / "synthesis-daily-rituals" / "scripts" / "decay_sweep.py"
 def today() -> str:
     """Today as the code under test reads it, taken when each test runs, so a suite that crosses midnight agrees with it."""
@@ -124,9 +124,9 @@ def test_the_banner_texts_are_fixed_and_name_nothing() -> None:
     assert all("$" not in part.splitlines()[0] for part in text.split("display notification")[1:])
 
 
-ONE = '-e display notification "One agent app has guards not confirmed running — details in your synthesis console" with title "Synthesis"'
-SEVERAL = '-e display notification "More than one agent app has guards not confirmed running — details in your synthesis console" with title "Synthesis"'
-NO_LOOK = '-e display notification "Agent app guards not checked since synthesis last updated — details in your synthesis console" with title "Synthesis"'
+ONE = '-e display notification "One agent app has guards not confirmed running — details in your Synthesis Console" with title "Synthesis"'
+SEVERAL = '-e display notification "More than one agent app has guards not confirmed running — details in your Synthesis Console" with title "Synthesis"'
+NO_LOOK = '-e display notification "Agent app guards not checked since synthesis last updated — details in your Synthesis Console" with title "Synthesis"'
 EVENTS = ["session_start", "user_prompt_submit", "pre_tool_use", "stop"]
 
 
@@ -158,9 +158,9 @@ def test_the_nudge_says_when_a_harness_has_not_shown_its_guard_running(tmp_path:
     assert nudge(home, tmp_path) == [SEVERAL, BANNER]                           # and the evening banner beside it
 
 
-UNSAVED_ONE = '-e display notification "One repository has claimed records left unsaved — details in your synthesis console" with title "Synthesis"'
-UNSAVED_SEVERAL = ('-e display notification "More than one repository has claimed records left unsaved — details in your synthesis '
-                   'console" with title "Synthesis"')
+UNSAVED_ONE = '-e display notification "One repository has claimed records left unsaved — details in your Synthesis Console" with title "Synthesis"'
+UNSAVED_SEVERAL = ('-e display notification "More than one repository has claimed records left unsaved — details in your Synthesis '
+                   'Console" with title "Synthesis"')
 
 
 def _claimed_and_unsaved(home: Path, tmp_path: Path, name: str) -> None:

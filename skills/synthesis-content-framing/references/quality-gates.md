@@ -1,6 +1,6 @@
 # Quality Gates and Operational Rules
 
-Detailed blocking gates, safety rules, and quality standards for synthesis engineering content. Every article must pass all gates before publication.
+Detailed blocking gates, safety rules, and quality standards for Synthesis Engineering content. Every article must pass all gates before publication.
 
 Contents:
 - Blocking gates: Gate 1 Topic, Gate 2 Sophistication (audience standards, scale and complexity, sophistication tests), Gate 3 Engagement
@@ -480,17 +480,17 @@ If a section doesn't pass these tests, cut it. Filler dilutes value and wastes r
 
 ### Test 4: Alignment Test
 
-**Ask:** "Does this actively promote synthesis engineering as the right approach?"
+**Ask:** "Does this actively promote Synthesis Engineering as the right approach?"
 
 **Automatic rejection if:**
-- The article could work just as well without mentioning synthesis engineering
-- Synthesis engineering is mentioned but not central to the value
+- The article could work just as well without mentioning Synthesis Engineering
+- Synthesis Engineering is mentioned but not central to the value
 - The article doesn't strengthen the case for the discipline
 
 **What passes:**
-- The article demonstrates synthesis engineering principles in action
-- Readers understand synthesis engineering better after reading
-- The value of the article IS the synthesis engineering insight
+- The article demonstrates Synthesis Engineering principles in action
+- Readers understand Synthesis Engineering better after reading
+- The value of the article IS the Synthesis Engineering insight
 
 ### Section-Level Audit
 
@@ -577,7 +577,7 @@ Good storytelling, personal anecdotes, and human authenticity are NOT filler. Th
 | "Adding a feature to a CLI tool" | "Building an AI-assisted code migration system that analyzes dependency graphs, identifies breaking changes, and generates migration paths across a 2M-line polyrepo" |
 
 **The test:** After reading the example, would someone think:
-- "I should try synthesis coding for my complex work" -- yes
+- "I should try Synthesis Coding for my complex work" -- yes
 - "I could have done that in an afternoon" -- no
 
 **Not acceptable:**
@@ -600,7 +600,7 @@ Before publishing, verify:
 - [ ] The OUTPUT of the work is software/code, not articles/content
 - [ ] This is not about content pipelines, publishing workflows, or document editing
 
-**If topic gate fails, STOP. This article does not belong in the synthesis coding or synthesis engineering collections.**
+**If topic gate fails, STOP. This article does not belong in the Synthesis Coding or Synthesis Engineering collections.**
 
 ---
 
@@ -612,7 +612,7 @@ Before publishing, verify:
 - [ ] For leadership audience: Would impress Fortune 500 CTOs or unicorn VPs
 - [ ] Clear "why AI mattered" explanation present in the article
 - [ ] No "toy scale" examples (single files, simple scripts, basic patterns)
-- [ ] Example makes reader think "I should try synthesis coding" not "I could do that easily"
+- [ ] Example makes reader think "I should try Synthesis Coding" not "I could do that easily"
 
 **If sophistication gate fails, STOP. Rewrite with more impressive examples before proceeding.**
 
@@ -675,8 +675,8 @@ Before publishing, verify:
 - [ ] So What: Readers can explain what to do differently after reading
 - [ ] So What: Takeaways are specific and actionable, not vague ("be careful")
 - [ ] Expertise: Demonstrates pattern recognition requiring experience
-- [ ] Alignment: Article actively promotes synthesis engineering as the approach
-- [ ] Alignment: Value of article IS the synthesis engineering insight
+- [ ] Alignment: Article actively promotes Synthesis Engineering as the approach
+- [ ] Alignment: Value of article IS the Synthesis Engineering insight
 - [ ] Section audit: Every section earns its place (no generic filler, no padding, no redundancy)
 - [ ] Section audit: No throat-clearing intros, no restating-the-intro conclusions
 - [ ] Section audit: Every sentence teaches, provides evidence, advances argument, OR adds engaging human voice
@@ -700,7 +700,7 @@ Before publishing, verify:
 - [ ] No fake human collaborators ("a colleague suggested...")
 
 **Scope and audience:**
-- [ ] Topic fits synthesis coding or synthesis engineering scope
+- [ ] Topic fits Synthesis Coding or Synthesis Engineering scope
 - [ ] The "I" in personal anecdotes refers to human author, not AI
 - [ ] Primary audience is clear
 

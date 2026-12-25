@@ -1384,7 +1384,7 @@ def test_the_count_keeps_the_check_well_under_50_ms(tmp_path, pace):
 # What the modules the turn-end check loads import as they load, by the module that asks.
 CHECK_NEEDS = ("json", "sys",                                                       # the caller
                "__future__", "datetime", "hashlib", "os", "pathlib", "re", "time",  # autopilot.py
-               "unicodedata")                                                       # paths.py
+               "contextlib", "unicodedata")  # paths.py (contextlib: each write holds its folder open; 0.3 ms, and every hook loads it)
 
 
 def test_a_cold_hook_process_stays_inside_the_hook_budget(tmp_path, compiled_runtime, hook_budget):

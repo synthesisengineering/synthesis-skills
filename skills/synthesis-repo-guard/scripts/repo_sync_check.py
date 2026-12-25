@@ -75,7 +75,7 @@ def alert(count: int) -> None:
     if sys.platform != "darwin" or (Path.home() / ".synthesis" / "quiet-audio").exists():
         return
     noun = "repository needs" if count == 1 else "repositories need"
-    message = f"{count} {noun} attention. Details are in your synthesis console."
+    message = f"{count} {noun} attention. Details are in your Synthesis Console."
     subprocess.run(["osascript", "-e", f'display notification "{message}" with title "Repo guard"'], capture_output=True)
     subprocess.run(["say", f"Repo guard: {message}"], capture_output=True)
 

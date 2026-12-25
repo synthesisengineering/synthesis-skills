@@ -1,6 +1,6 @@
-# Why synthesis engineering exists
+# Why Synthesis Engineering exists
 
-AI coding products keep getting better. That makes synthesis engineering more
+AI coding products keep getting better. That makes Synthesis Engineering more
 useful, not less.
 
 Claude Code, Codex, Muse and other agent harnesses are powerful working
@@ -9,7 +9,7 @@ and strengths. None should be reduced to a replaceable model endpoint. At the
 same time, a user's projects, methods, knowledge, decisions, and safety rules
 should not be trapped inside one client or one chat.
 
-Synthesis engineering supplies that missing layer.
+Synthesis Engineering supplies that missing layer.
 
 ## The problem it solves
 
@@ -31,7 +31,7 @@ single session, but it cannot make the operating system durable by itself.
 
 ## What the ecosystem provides
 
-Synthesis engineering combines six public capabilities:
+Synthesis Engineering combines six public capabilities:
 
 1. **Portable methods.** Skills follow the [Agent Skills](https://agentskills.io)
    standard, in one format that every supported harness reads whole, and keep
@@ -54,13 +54,13 @@ Synthesis engineering combines six public capabilities:
    workspace moving to a new Mac, and an organization whose members share
    configuration from a data-only repository.
 
-The same architecture supports synthesis coding, synthesis writing, project
+The same architecture supports Synthesis Coding, Synthesis Writing, project
 management, knowledge work, and operational workflows. The artifact changes;
 the continuity and verification problem does not.
 
 ## What it is not
 
-Synthesis engineering is not a replacement client and does not proxy every
+Synthesis Engineering is not a replacement client and does not proxy every
 model through one lowest-common-denominator interface. Native harnesses retain
 their own execution, permissions, user experience, and integrations. The
 ecosystem provides a shared contract beneath them and adapters at their edges.
@@ -73,7 +73,7 @@ the model to remember them.
 ## Why vendors should care
 
 An agent vendor benefits when users can trust upgrades, move substantial work
-into the product, and diagnose failures without guesswork. Synthesis engineering
+into the product, and diagnose failures without guesswork. Synthesis Engineering
 offers reusable tests for hook registration and latency, skill-format budgets
 matched to how harnesses truncate and re-attach skills, and doctor checks for
 installed plugin bytes and hook trust. Those checks can expose integration

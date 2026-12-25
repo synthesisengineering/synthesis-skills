@@ -5517,6 +5517,65 @@ PLUGIN_BUDGET += 1 + 5 + 4
 CORE_BUDGET += 17 + 15
 PLUGIN_BUDGET += 17 + 15
 
+# 5.78.0 Inside a harness's sandbox a session could not write most of its own records (2026-12-24: sync marks, an unattended
+# run, the ritual history, holds, teardown notes and the audio check's busy times were each refused there, and the commands
+# run again outside it). CORE, 40 more. paths.py 13, the one list of those places: its two names 5, places 4, their 4 blank
+# lines. sandbox.py 16, what both harnesses' rules and setup read from it: make_places 12 with its 2 blank lines, a comment 1,
+# and the snapshots' stores among what is sealed 1. audio.py 4, the busy times written in the file itself, since a sandbox lets
+# a shell write that file and no other beside it. doctor.py 7, a place Codex may not write named: check_codex_board 6 and
+# run_checks 1. setup.py 38, a release granting the places it adds and changing nothing else: codex_places 17, _codex_config
+# 15, less the 11 configure_codex gives up to it, _places_made 5, their 6 blank lines, main 3, stage_sandbox 2 and _seal 1.
+CORE_BUDGET += 13 + 16 + 4 + 7
+PLUGIN_BUDGET += 13 + 16 + 4 + 7 + 38
+
+# 5.78.0 A sandboxed shell can put a link in the place of any folder or file it may write, and what runs outside the sandbox,
+# the hook, a commit and the person's own commands, wrote, marked and deleted wherever it led: the approval records, a harness's
+# settings (2026-12-24, a review). CORE, 144 more. paths.py 125, the one way by which all that is written there goes: _folder 19
+# and _into 11, each folder opened by its own name in the one above and never through a link; within 10, a file's folder held
+# open so; _no_link 7, the refusal with its whole path; write_bytes 18, less the 10 write_json gives up to it; append 15, 6 of
+# them for macOS, which tells one of two that make a file at once that it is not there; touch 4, remove 8 and remove_tree 15; links 7, what stands there named; their 20 blank lines and an import 1. hook.py 17: in
+# session_start 11, the board's record kept where it can be and a link told to the person, in _upgrade_note 3 and
+# user_prompt_submit 3 an event answered though a mark of its own is refused, an import 1, less 1 in _carried_since. doctor.py
+# 9, check_links 7 with its 2 blank lines, and the machine review's run of it 1. board.py 5: touched 9 with 2 blank lines, inbox 4, a
+# file that is no message passed over, woken 1, less 11 in touch, _claim_lock and the marks. checkout.py 3: _look 10 and
+# _journals 4, git reading what no shell writes, less 11 in _journal, _open_log, _store and _own. install.py 2, the approved
+# lines of an older release taken over by an install alone. cli.py 1 fewer: main 5, a refusal said on one line, and
+# cmd_inbox 1, less 7 in _refusal and cmd_tabs. approvals.py 14 fewer: _drop 5 with 2 blank lines and void 1, less 22 in
+# stage_send and put_back. integrate.py 1 and project.py 2 fewer. The scripts 44: sync_watermark.py 23 (_folder 10, _opened 8,
+# save 2, 4 blank lines, less 1 in held), holds_state.py 15, autopilot_cli.py 3, ritual_state.py 3, teardown.py 1, less 1 in
+# lapse.py.
+CORE_BUDGET += 125 + 17 + 9 + 1 + 5 + 3 + 2 - 1 - 14 - 1 - 2
+PLUGIN_BUDGET += 125 + 17 + 9 + 1 + 5 + 3 + 2 - 1 - 14 - 1 - 2 + 44
+
+# 5.78.0 A database in such a place is worse than a file: SQLite 3.45.1 deletes whatever file a journal planted beside one names, as
+# soon as the database is opened to be written (measured 2026-12-24). CORE, 22 more: tables.py 77, the same tables kept as JSON
+# and worked on in memory (opened 24, _alone 16, _older 5, found 3, _names 2, and 27 of its docstring, imports, names and blank
+# lines), less the 28 in assignments.py and the 27 in tab_use.py that opened a database each.
+CORE_BUDGET += 77 - 28 - 27
+PLUGIN_BUDGET += 77 - 28 - 27
+
+# 5.78.0 What the principal typed could not be listed inside a sandbox, which keeps the archive sealed (about 100 refusals in
+# two weeks on one Mac). CORE, 20 more: sessions.py 23 (_gained 41, from export_file's 37 and peek's 7; typed 13; _uncopied 4;
+# prompts 3; 6 blank lines), and cli.py 3 fewer, the listing's steps moved into `typed`.
+CORE_BUDGET += 23 - 3
+PLUGIN_BUDGET += 23 - 3
+
+# 5.78.0 A sandbox runs no process lister, so no tab could be registered there with its browser's lifetime. CORE, 25 more, in
+# tab_use.py: _launched 11, the system asked for one process by its number; browser_instance 10, Chrome's own lock naming that
+# process; the 2 modules it needs, and 2 blank lines.
+CORE_BUDGET += 25
+PLUGIN_BUDGET += 25
+
+# 5.78.0 Both schedules logged in /tmp, where a sandboxed shell can put a link that launchd follows with the account's full
+# access. CORE, 25 more: install.job_logs 8 and doctor.check_job_logs 9, a log there named, with 4 blank lines; and in review.py
+# 4, the machine review running that check 2 and its step 2. setup.py 10: _job_log 7 with its 2 blank lines, register_day_end 1.
+CORE_BUDGET += 25
+PLUGIN_BUDGET += 25 + 10
+
+# 5.78.0 Codex shows a plugin's symbol from the plugin's own folder, so each collection carries the one its listing names.
+# build_collections.py 4: the images read with the licenses 1 and its docstring 1, and a named image that is not there refused 2.
+PLUGIN_BUDGET += 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

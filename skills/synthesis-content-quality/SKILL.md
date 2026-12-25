@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: 6.1.1
+  version: 6.1.2
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5

@@ -27,6 +27,29 @@ Five lines of the 1.1.0 SKILL.md are not carried over verbatim; `v5-skill-covera
 - `- **Operational Rules** — Mechanics of content creation`: now the Contents entry for references/operational-rules.md, which keeps the phrase "the mechanics of content creation".
 - ``For detailed gate criteria and checklists, see: `references/quality-gates.md` ``: now the Contents entry for references/quality-gates.md; the Quality Gates Summary keeps its own pointer to the same file.
 
+## 2.1.0: the names are written as names
+
+Since 2.1.0 the names of the practices and products are capitalized word by word in prose as well, the owner's decision of 2026-12-24: a
+reader who meets "Synthesis Coding" in a sentence should see that one practice is named, and not a phrase about synthesis. The rule
+before it, word for word. Binding rule 10 of SKILL.md:
+
+> 10. **Write "synthesis coding" and "synthesis engineering" in lowercase in prose,** in title case only in headlines, and never hyphenated.
+
+"Terminology Consistency" in references/operational-rules.md:
+
+> **Lowercase in prose:**
+> - synthesis coding
+> - synthesis engineering
+> - synthesis project management
+>
+> **Title case in headlines/titles:**
+> - "The Foundation-First Pattern"
+> - "Synthesis Engineering Best Practices"
+>
+> **Never:**
+> - synthesis-coding (no hyphen)
+> - Synthesis Coding (mid-sentence)
+
 ## The 1.1.0 frontmatter
 
 Kept whole, so the old description and keys stay on record.

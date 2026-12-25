@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import synthesis
-from synthesis import doctor, install, paths
+from synthesis import doctor, install, paths, sandbox
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_HOOKS = json.loads((ROOT / "hooks" / "hooks.json").read_text())
@@ -1170,6 +1170,14 @@ def test_codex_must_write_the_board_and_the_outbox_and_never_the_approval_record
             assert exposed.status == "fail" and "approvals and send windows" in exposed.detail
             assert doctor._short(board) in exposed.detail and doctor._short(outbox) in exposed.detail  # what to grant instead
         assert doctor.check_codex_board(config(str(board), str(outbox), str(requests)), board, state, outbox).status == "ok"
+    # The records a session keeps itself, each named where a Codex set up by an earlier release may not write it.
+    marks, holds = tmp_path / "v5" / "sync-watermarks", tmp_path / "chief-of-staff" / "holds"
+    short = doctor.check_codex_board(profile(str(board), str(outbox), str(marks)), board, state, outbox, [board, marks, holds])
+    assert short.status == "fail" and doctor._short(holds) in short.detail and doctor._short(marks) not in short.detail
+    assert "setup for codex again" in short.detail
+    assert doctor.check_codex_board(profile(str(board), str(outbox), str(marks), str(holds)), board, state, outbox,
+                                    [board, marks, holds]).status == "ok"
+    assert doctor.check_codex_board(older(str(board), str(outbox)), board, state, outbox, [board, marks, holds]).status == "ok"
     assert doctor.check_codex_board({}, board, state, outbox).status == "fail"  # the built-in :workspace
     ignored = {"sandbox_workspace_write": older(str(board), str(outbox))["sandbox_workspace_write"]}  # read only with sandbox_mode
     assert doctor.check_codex_board(ignored, board, state, outbox).status == "fail"
@@ -1486,7 +1494,7 @@ def machine(tmp_path, monkeypatch):
     (home / ".codex" / "config.toml").write_text(
         f"project_doc_max_bytes = 98304\ndefault_permissions = \"synthesis\"\n\n[features]\nhooks = true\n\n"
         f"[permissions.synthesis]\nextends = \":workspace\"\n[permissions.synthesis.filesystem]\n"
-        f"\"{synthesis_home / 'board'}\" = \"write\"\n\"{synthesis_home / 'outbox'}\" = \"write\"\n\n{state}")
+        + "".join(f'"{place}" = "write"\n' for place in sandbox.places()) + f"\n{state}")
     claude_settings = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
     claude_settings.parent.mkdir(parents=True, exist_ok=True)
     claude_settings.write_text('{"cleanupPeriodDays": 3650}')
@@ -2853,6 +2861,32 @@ def test_the_hourly_export_is_checked_for_its_schedule_and_its_last_run(tmp_path
     stamp.write_text(json.dumps({"exported": "2026-11-12T08:20:00-05:00", "scheduled": "2026-11-12T08:20:00-05:00"}), encoding="utf-8")
     found = doctor.check_sessions_export(plist, stamp, now, loaded)
     assert found.status == "ok" and "every hour" in found.detail and "40 min ago" in found.detail
+
+
+def test_the_doctor_names_the_log_a_schedule_names_and_a_schedule_that_logs_in_tmp(tmp_path):
+    """2026-12-24: both schedules wrote their logs in /tmp, where a sandboxed chat's shell can put a link in a log's place
+    and launchd follows it. A schedule written before keeps its place until setup writes it again, so the doctor says so."""
+    agents, stamp = tmp_path / "LaunchAgents", tmp_path / "export.json"
+    agents.mkdir()
+    loaded = lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", "")           # noqa: E731
+    assert doctor.check_job_logs(agents, tmp_path) == []
+    own = f'"{install._home() / "bin" / "synthesis"}" sessions export --all --scheduled'
+    export, nudge = (agents / f"com.synthesis.{name}.plist" for name in ("sessions-export", "day-end-nudge"))
+    kept = str(Path.home() / "Library" / "Logs" / "synthesis" / "x.log")
+    _schedule(export, {"ProgramArguments": ["/bin/bash", "-lc", own], "StandardOutPath": kept, "StandardErrorPath": kept})
+    assert "read ~/Library/Logs/synthesis/x.log" in doctor.check_sessions_export(export, stamp, 0, loaded).detail
+    _schedule(nudge, {"ProgramArguments": ["/bin/bash", "-lc", "x"], "StandardErrorPath": "/tmp/nudge.err"})
+    (tmp_path / "agent-cli").write_text("codex\n")
+    [found] = doctor.check_job_logs(agents, tmp_path)
+    assert found.status == "warn" and "setup.py plugin --day-end codex" in found.detail and "--sessions-export" not in found.detail
+    _schedule(export, {"ProgramArguments": ["/bin/bash", "-lc", own], "StandardOutPath": "/private/tmp/x.log"})
+    (tmp_path / "agent-cli").unlink()
+    [found] = doctor.check_job_logs(agents, tmp_path)
+    assert "setup.py plugin --sessions-export --day-end auto" in found.detail
+    _schedule(export, b"not a schedule")
+    _schedule(nudge)
+    assert doctor.check_job_logs(agents, tmp_path) == [] and "read the log its file names" in doctor.check_sessions_export(
+        _schedule(export), stamp, 0, loaded).detail
 
 
 def test_the_hourly_export_is_known_by_a_run_of_the_schedule_itself(tmp_path):

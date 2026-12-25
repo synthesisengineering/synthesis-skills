@@ -76,6 +76,8 @@ OWN_GIT = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM":
 
 # ---- one real build, read back -----------------------------------------------------
 
+IMAGE = "assets/synthesis-skills.svg"  # the listing's, at the top of the whole set and of each folder
+
 @pytest.fixture(scope="module")
 def this_checkout():
     """The collections are cut from the files git tracks, so a test of the real ones needs the checkout itself."""
@@ -157,7 +159,7 @@ def test_worked_source_examples_check_the_claim_with_the_available_evidence(buil
             "d739ee364795110efdefcad3af5de30c55e5c26fe9e2a81540502fd637060a3a"} <= preserved
 
 
-def test_each_folder_holds_its_skills_its_three_manifests_and_the_two_licenses(built):
+def test_each_folder_holds_its_skills_its_three_manifests_the_two_licenses_and_the_listing_s_image(built):
     """And the core the guard besides: the whole set's hooks and the runtime they run, the scripts the runtime keeps of
     skills in other collections among it (C8)."""
     home, guard = homes(), guard_files()
@@ -171,7 +173,10 @@ def test_each_folder_holds_its_skills_its_three_manifests_and_the_two_licenses(b
             assert {path for path in mine if path.startswith("skills/") and home.get(path.split("/")[1]) != "core"} == {
                 path for path in guard if path.startswith("skills/") and home[path.split("/")[1]] != "core"}
         assert {path for path in mine if not path.startswith("skills/")} == {*collections.MANIFESTS, *collections.LICENSES,
-                                                                              *carried}, name
+                                                                              IMAGE, *carried}, name
+        assert built[f"{name}/{IMAGE}"] == (ROOT / IMAGE).read_bytes()
+        listing = manifest(built, name, collections.MANIFEST)["interface"]
+        assert listing["logo"] == listing["composerIcon"] == f"./{IMAGE}"
     assert {path for path in built if path.split("/")[0] not in FIVE} == set(collections.MARKETPLACES)
 
 
@@ -390,6 +395,19 @@ def test_a_sound_checkout_builds_with_no_problem_and_each_part_where_it_belongs(
         "kit-core", "kit-writing", "kit-engineering"]
 
 
+def test_every_folder_carries_the_image_the_listing_names_and_a_listing_that_names_none_it_holds_is_refused(tmp_path):
+    repo, names = checkout(tmp_path), ("core", "writing", "engineering")
+    whole = {**WHOLE_MANIFEST, "interface": {**WHOLE_MANIFEST["interface"], "logo": "./assets/kit.svg"}}
+    (repo / collections.MANIFEST).write_text(json.dumps(whole), encoding="utf-8")
+    assert problems(repo) == [f"{name}/{collections.MANIFEST}: interface.logo names ./assets/kit.svg, which {name} does not hold"
+                              for name in names]
+    (repo / "assets").mkdir()
+    (repo / "assets" / "kit.svg").write_text("<svg/>\n", encoding="utf-8")
+    git(repo, "add", ".")
+    files, _ = collections.build(repo)
+    assert problems(repo) == [] and all(files[f"{name}/assets/kit.svg"] == b"<svg/>\n" for name in names)
+
+
 def test_a_build_from_the_commit_is_the_build_of_a_clean_checkout(tmp_path):
     repo = checkout(tmp_path)
     assert collections.build(repo, commit=True) == collections.build(repo)
@@ -448,11 +466,11 @@ def edited(files: dict, path: str, edit) -> bytes:
 
 
 @pytest.mark.parametrize("change, expected", [
-    (lambda f: {"writing/README.md": b"Extra.\n"}, "writing/README.md: not a manifest, a license or a file of a skill in writing"),
+    (lambda f: {"writing/README.md": b"Extra.\n"}, "writing/README.md: not a manifest, a license, an image its listing names or a file of a skill in writing"),
     (lambda f: {"writing/skills/base/SKILL.md": f["core/skills/base/SKILL.md"]},
-     "writing/skills/base/SKILL.md: not a manifest, a license or a file of a skill in writing"),
+     "writing/skills/base/SKILL.md: not a manifest, a license, an image its listing names or a file of a skill in writing"),
     (lambda f: {"writing/skills/pen/tests/test_pen.py": b"x = 1\n"},
-     "writing/skills/pen/tests/test_pen.py: not a manifest, a license or a file of a skill in writing"),
+     "writing/skills/pen/tests/test_pen.py: not a manifest, a license, an image its listing names or a file of a skill in writing"),
     (lambda f: {"writing/skills/pen/SKILL.md": b"Reworded.\n"}, "writing/skills/pen/SKILL.md: differs from its source"),
     (lambda f: {"writing/LICENSE-CC0": b"Other terms.\n"}, "writing/LICENSE-CC0: differs from its source"),
     (lambda f: {"writing/skills/pen/SKILL.md": None}, "writing/skills/pen/SKILL.md: missing"),
@@ -582,7 +600,7 @@ def test_a_whole_set_with_hooks_has_its_guard_built_into_the_core_and_into_no_ot
                                                           lambda m: m["capabilities"]["hooks"].append(MUSE_STOP))},
      "writing/.muse-plugin/plugin.json: registers a hook"),
     (lambda f: {"core/skills/gear/SKILL.md": f["engineering/skills/gear/SKILL.md"]},
-     "core/skills/gear/SKILL.md: not a manifest, a license or a file of a skill in core"),
+     "core/skills/gear/SKILL.md: not a manifest, a license, an image its listing names or a file of a skill in core"),
 ])
 def test_a_core_that_does_not_carry_the_whole_sets_guard_as_it_is_is_refused(tmp_path, change, expected):
     repo = guarded(tmp_path)

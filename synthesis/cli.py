@@ -31,29 +31,22 @@ def cmd_tabs(args) -> int:
     try:
         result = tab_use.command(args)
     except (ValueError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
-        refused = args.action not in ("instance", "mine", "status") and (  # the board's record, never a --read inventory
-            isinstance(exc, sqlite3.OperationalError) and any(w in str(exc) for w in ("readonly database", "unable to open"))
-            or isinstance(exc, PermissionError) and str(exc.filename or "").startswith(str(paths.board())))
-        print(f"tab coordination: the tab record cannot be written from this chat ({_refusal(exc, tab_use.record())}), "
+        refused = args.action not in ("instance", "mine", "status") and isinstance(exc, PermissionError) and str(
+            exc.filename or "").startswith(str(paths.board()))  # the board's record, never a --read inventory
+        print(f"tab coordination: the tab record cannot be written from this chat ({_refusal(exc)}), "
               "so nothing was recorded" if refused else f"tab coordination: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result))
     return 0
 
 
-def _refusal(exc, record=None) -> str:
+def _refusal(exc: OSError) -> str:
     """Why a write of synthesis's own state was refused, as the person in the chat needs it (2026-12-21: in a DeepSeek
     chat's shell, whose sandbox keeps the synthesis home read-only, resume ended in a traceback and tabs in sqlite's
     words). The sandbox is named where the kernel says this process is inside one and the refusal is one it gives:
-    Seatbelt's EPERM (a file's own mode gives EACCES), or for sqlite, which says no errno, a `record` whose mode and
-    folder's let its owner write."""
+    Seatbelt's EPERM (a file's own mode gives EACCES)."""
     from synthesis import sandbox
-    try:
-        held = exc.errno == errno.EPERM if isinstance(exc, OSError) else all(
-            p.stat().st_mode & 0o200 for p in (record, record.parent) if p.exists())
-    except OSError:  # a record whose mode cannot be read is never said to be the sandbox's
-        held = False
-    return "its sandbox keeps it read-only" if held and sandbox.in_sandbox() else f"the system refused the write: {exc}"
+    return "its sandbox keeps it read-only" if exc.errno == errno.EPERM and sandbox.in_sandbox() else f"the system refused the write: {exc}"
 
 
 def cmd_claim(args) -> int:
@@ -220,7 +213,8 @@ def cmd_worktree(args) -> int:
 def cmd_inbox(args) -> int:
     session_id = _session(args)
     me = board.load(session_id)
-    unread = board.inbox(session_id, me.project if me else "", recent_hours=args.recent)
+    others: list = []
+    unread = board.inbox(session_id, me.project if me else "", recent_hours=args.recent, others=others)
     folder = project.find(me.project) if me and me.project else None
     messages, unreadable = board.carried(me.project, folder) if folder else ([], [])
     refused = (unread or messages) and not args.peek and board.marking_refused(session_id, me.project if messages else "")
@@ -244,7 +238,7 @@ def cmd_inbox(args) -> int:
             board.mark_carried(me.project, [m["id"]])
     if len(messages) > 20:
         print(f"{len(messages) - 20} more carried message(s): run `synthesis inbox` again")
-    for line in unreadable:
+    for line in [*others, *unreadable]:
         print(f"not read as a message: {line}", file=sys.stderr)
     return 0
 
@@ -517,16 +511,13 @@ def cmd_sessions(args) -> int:
         if not sound:
             print(f"--date {args.date!r} is not a day: write it YYYY-MM-DD", file=sys.stderr)
             return 2
-        reach = max(2.0, (time.time() - datetime.fromisoformat(day).timestamp()) / 86400 + 1)  # whatever was written since that day began
-        busy = [line for line in sessions.export(reach) if line.startswith("not exported")]
-        late = busy or sessions.behind(args.workspace, day)  # the archive holds what was typed that day, or nothing is said
-        if late:
+        found, late = sessions.typed(args.workspace, day)
+        if late:  # everything typed that day is listed, or nothing is said
             print(f"the archive is not current, so what was typed on {day} cannot all be listed: {late[0]}"
                   + (f" (and {len(late) - 1} more)" if len(late) > 1 else "")
-                  + ("" if busy else ". `synthesis doctor` says how each is cleared"), file=sys.stderr)
+                  + ("" if late[0].startswith("not exported") else ". `synthesis doctor` says how each is cleared"), file=sys.stderr)
             return 2
         roots = [r and os.path.realpath(os.path.expanduser(r)) for r in args.records]  # each as the walk reads it; an empty name is no folder
-        found = sessions.prompts(args.workspace, day)
         try:
             left = sessions.uncited(found, roots) if roots else found
         except (OSError, RecursionError) as error:  # read as an empty folder, it left every prompt open and no word of why
@@ -976,6 +967,11 @@ def main(argv: list[str] | None = None) -> int:
         return _main(argv)
     except paths.Unreadable as exc:  # a command whose reader of the config handles nothing itself: one line, no traceback
         print(f"synthesis: the config cannot be read ({exc}); fix {paths.config_file()}", file=sys.stderr)
+        return 2
+    except OSError as exc:  # so too where a folder or file of synthesis's own takes no write
+        if not any(paths.inside(str(exc.filename or ""), str(place)) for place in paths.places()):
+            raise
+        print(f"synthesis: {_refusal(exc)}", file=sys.stderr)
         return 2
 
 

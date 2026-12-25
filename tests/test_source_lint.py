@@ -4,11 +4,13 @@ The plugin manifests agree; the CHANGELOG names the version; skill names are uni
 their folders; every `depends_on` resolves; every skill is in exactly one collection and depends
 only on its own or the core; every skill carries an SPDX license and
 `agents/openai.yaml`; Muse's manifest lists every skill; Codex's skill catalog fits its
-budget; no personal path appears anywhere; nothing needs PyYAML (one standard-library YAML
+budget; no personal path appears anywhere; the practices' and products' names are written as names, and
+the listings show the one symbol; nothing needs PyYAML (one standard-library YAML
 reader serves everything); and every config a skill documents as fail-closed ships an
 example, because a guard that refuses to run without config blocks a new user.
 """
 
+import ast
 import json
 import os
 import re
@@ -185,6 +187,70 @@ def test_the_personal_path_rule_catches_real_paths_and_spares_placeholders(tmp_p
         assert personal_paths([ok]) == {}
     finally:
         ROOT = old
+
+
+# ---- the names of the practices and the products ----------------------------------
+
+# Written as names, each word capitalized, in a sentence as in a title (synthesis-content-framing, rule 10; 2026-12-24).
+NAMES = ("engineering", "coding", "writing", "project management", "product management", "design", "work", "console")
+NAME = re.compile(r"\bsynthesis((?:\s|#|>)+)(" + "|".join(name.replace(" ", r"\s+") for name in NAMES) + r")\b(?!-)", re.I)
+THEN = re.compile(r"^CHANGELOG\.md$|(?:^|/)tests/|/archive/|/references/(?:preserved[\w-]*|coverage-map)\.md$")  # as it was written then; samples
+SAID = "someone may want only the synthesis writing skills."  # a person's own words, quoted in a comment
+
+
+def names_in_lowercase(root: Path, files) -> list:
+    """Each place that writes one of these names as ordinary words: `<file>: <the words>`."""
+    archive = root / "skills/synthesis-content-quality/tests/fixtures/editorial-archive-moves.json"
+    kept = {item["to"] for item in json.loads(archive.read_text(encoding="utf-8"))["files"]} if archive.is_file() else set()
+    found = []
+    for name in sorted(files):
+        if THEN.search(name) or name in kept:
+            continue
+        try:
+            text = (root / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for m in NAME.finditer(text):
+            quoted = SAID in " ".join(text[max(0, m.start() - 40):m.end() + 20].lower().split())
+            if not quoted and not all(word[0].isupper() for word in ["Synthesis" if m.group(0)[0] == "S" else "s", *m.group(2).split()]):
+                found.append(f"{name}: {' '.join(m.group(0).split())}")
+    return found
+
+
+def test_the_names_of_the_practices_and_products_are_written_as_names():
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True)
+    if listed.returncode:
+        pytest.skip("not a git checkout: the files are the ones git lists")
+    assert names_in_lowercase(ROOT, listed.stdout.splitlines()) == []
+
+
+def test_the_names_rule_finds_each_lowercase_form_and_spares_ordinary_words(tmp_path):
+    files = {"a.md": "What synthesis coding is. Synthesis engineering began\nlater, and synthesis\nproject management.\n",
+             "b.sh": "# One command for the synthesis\n# work system\n",
+             "ok.md": "Synthesis Coding, Synthesis\nProject Management, a synthesis project, the synthesis skills, `synthesis worktree`, "
+                      "synthesis-writing-craft, synthesis project-management records, the engineering of a synthesis.\n",
+             "CHANGELOG.md": "synthesis writing\n", "skills/a/references/preserved.md": "synthesis writing\n",
+             "skills/a/tests/test_a.py": "# synthesis writing\n",
+             "c.py": '# "Someone may want only the synthesis writing skills. However, core\n'}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    assert names_in_lowercase(tmp_path, files) == ["a.md: synthesis coding", "a.md: Synthesis engineering",
+                                                   "a.md: synthesis project management", "b.sh: synthesis # work"]
+
+
+def test_the_listings_and_the_readme_show_the_one_skills_symbol():
+    """Codex shows a plugin's logo and composer icon from its `./assets/`, and OpenAI's plugin directory the starter
+    package's: the same drawing, in the color of its field. Beside the name in the README it says nothing the name does
+    not, so its alternative text is empty."""
+    drawing, manager = (ROOT / "assets/synthesis-skills.svg").read_bytes(), ROOT / "skills/synthesis-skills-manager/assets"
+    whole = json.loads((ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))["interface"]
+    starter = json.loads((manager / "directory-package.json").read_text(encoding="utf-8"))["manifest"]["interface"]
+    for listing in (whole, starter):
+        assert listing["logo"] == listing["composerIcon"] == "./assets/synthesis-skills.svg"
+        assert f'fill="{listing["brandColor"]}"'.encode() in drawing
+    assert (manager / "directory-package/synthesis-skills.svg").read_bytes() == drawing
+    assert '<img src="assets/synthesis-skills.svg" alt="" ' in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 # ---- one YAML reader -------------------------------------------------------------
@@ -1366,8 +1432,11 @@ NOT_PYTHON = {
     "sandbox.codex_config": ({"read_text": 1}, "Codex's config.toml"),
     "sandbox.judge": ({"read_text": 2}, "an administrator file and its staged copy"),
     "sandbox.managed_hooks_hold": ({"read_text": 1}, "Codex's managed requirements TOML"),
-    "hook._carried_since": ({"read_text": 1}, "the hook's record of carried messages"),
     "hook._upgrade_note": ({"read_text": 1}, "the upgrade log"),
+    "paths._folder": ({"open": 1}, "a folder synthesis writes in, opened to write in it"),
+    "paths._into": ({"open": 2}, "a folder in an open one, never through a link"),
+    "paths.append": ({"open": 2}, "a log or a lock of synthesis's own, opened to add to it"),
+    "paths.remove_tree": ({"open": 1}, "a folder synthesis takes away, opened to empty it"),
     "paths._policy_ledger": ({"open": 1}, "the YAML commit policy, read for the configured ledger path"),
     "paths.codex_root": ({"open": 1}, "a Codex rollout's first line"),
     "paths.config": ({"read_text": 1}, "synthesis's config"),
@@ -1432,3 +1501,83 @@ def test_the_reading_rule_counts_each_way_to_open_a_file_and_spares_writes():
     assert file_openings(source) == {"reads": {"_code_of": 1, "open": 1, "read_text": 1, "_regular": 1, "_marked": 1},
                                      "later": {"_code_of": 1, "open": 2, "fdopen": 1}, "<module>": {"read_bytes": 1},
                                      "others": {"open_code": 1, "FileIO": 1, "getline": 1, "getlines": 1, "mmap": 1, "ZipFile": 1, "open": 1}}
+
+
+# ---- What the core writes in a place an agent's shell writes too goes by paths' functions (H1) ---------------------
+
+# In the places of `paths.places` a sandboxed shell can put a link, and whoever writes there from outside that sandbox, the
+# hook or a person's own command, would write, move or delete what the link names: the approvals, a harness's settings.
+# `paths`' functions go down such a place folder by folder and follow no link (`test_sandbox_links.py`). Any other function
+# of the core that writes, moves or takes away a file is named here with where that file lies, which is none of those
+# places. A new one fails until it uses them, or is named here with a place no sandboxed shell writes.
+ELSEWHERE = {
+    "the approvals folder": "approvals._end_changed approvals._file_request approvals._ledger approvals._row approvals._spend approvals.alone "
+                            "banner._kept guards._note_account guards._note_guests guards._record_deploys guards._swap hook.stop sends._note "
+                            "sends.batch_spend sends.batch_unspend sends.close_window sends.filed sends.log sends.open_batch sends.ticket",
+    "the state, in none of its places a shell writes": "judge._locked judge._log judge._subscription paths.note_wait update._change",
+    "the state, or the board where this process has no more rights than the shell that writes there": "checkout._kept checkout._look checkout._own "
+                                                                                                      "checkout._store",
+    "the audio folder, whose one file a session writes is kept by paths.append": "audio._write audio.main audio.turn_on",
+    "the installed releases, their launchers and install's own records": "install._install_lock install._install_locked install._merge "
+                                                                         "install._spend_release install._stage install._unwritable install._write_exec "
+                                                                         "install.install install.uninstall",
+    "the archive of sessions and the repositories it is synced through": "sessions._Session sessions._commit_archive_files "
+                                                                         "sessions._finish_archive_commit sessions._ritual_history "
+                                                                         "sessions._sync_workspace sessions._write_synced sessions._writer sessions.lost",
+    "a repository, or a temporary folder of the system's": "checkout.index_set commit_check._in_head commit_check.git_bytes "
+                                                           "doctor._version_probe integrate._integrate project._carry_out "
+                                                           "worktree._remove_unpopulated worktree._unregister_empty",
+    "each place named, by the seal check's own probes": "sandbox._append sandbox._create sandbox._delete sandbox._hook sandbox._remove sandbox._rename "
+                                                        "sandbox.probes",
+    "no file: a table in memory, and an older release's file opened read-only": "tables._older tables.opened",
+    "the functions that follow no link": "paths._folder paths._into paths.append paths.remove paths.remove_tree paths.touch paths.write_bytes",
+}
+WRITERS = frozenset("""write_text write_bytes unlink rmdir mkdir makedirs mkfifo mknod rename renames symlink symlink_to link link_to hardlink_to
+                       rmtree copy2 copyfile copyfileobj copytree copymode copystat mkdtemp mkstemp NamedTemporaryFile TemporaryDirectory
+                       TemporaryFile chmod lchmod chown lchown utime touch connect""".split())
+BY_MODULE = {"os": {"replace", "remove", "removedirs", "truncate", "mkdir"}, "shutil": {"move", "copy", "chown"}}  # words that are not a file's alone
+TO_WRITE = {"O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND", "O_TRUNC"}
+
+
+def file_writers(source: str) -> set:
+    """Each function or class at the top level of a module that names a way to write, move or take away a file, other than
+    one of `paths`' and the board's own functions."""
+    found = set()
+    for top in ast.parse(source).body:
+        for node in ast.walk(top):
+            wrote = False
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+                owner = getattr(node.value, "id", "")
+                wrote = owner not in ("paths", "board") and node.attr in WRITERS or node.attr in BY_MODULE.get(owner, ())
+            elif isinstance(node, ast.ImportFrom):
+                wrote = node.module in ("os", "shutil", "tempfile", "sqlite3")  # each is named with its module, so that this reads it
+            elif isinstance(node, ast.Call):
+                name, owner = getattr(node.func, "attr", getattr(node.func, "id", "")), getattr(getattr(node.func, "value", None), "id", "")
+                given = [*node.args, *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
+                if name in ("open", "fdopen"):
+                    modes = [a.value for a in given if isinstance(a, ast.Constant) and isinstance(a.value, str) and re.fullmatch("[rwaxbt+]{1,4}", a.value)]
+                    flags = {n.attr for a in given for n in ast.walk(a) if isinstance(n, ast.Attribute) and n.attr.startswith("O_")}
+                    wrote = any(set(mode) & set("wax+") for mode in modes) or bool(flags & TO_WRITE) or (owner, name, flags) == ("os", "open", set())
+                else:
+                    wrote = name == "replace" and len(node.args) == 1 and not node.keywords  # a path's; a text's takes two words
+            if wrote:
+                found.add(getattr(top, "name", "<module>"))
+    return found
+
+
+def test_what_the_core_writes_where_a_sandboxed_shell_writes_goes_by_the_functions_that_follow_no_link():
+    found = {f"{file.stem}.{name}" for file in (ROOT / "synthesis").glob("*.py") for name in file_writers(file.read_text(encoding="utf-8"))}
+    named = [name for names in ELSEWHERE.values() for name in names.split()]
+    assert sorted(found) == sorted(named), (
+        "a function of the core writes, moves or takes away a file by a way of its own: use paths.write_json, write_bytes, append, touch, "
+        "remove or remove_tree, or name it here with where that file lies, never in a place of paths.places")
+
+
+def test_the_writing_rule_knows_each_way_to_write_a_file_and_spares_the_rest():
+    writes = ["os.replace(a, b)", "a.replace(b)", "open(a, 'w')", "a.open('ab')", "open(a, mode='r+')", "os.open(a, os.O_RDONLY | os.O_CREAT)",
+              "os.open(a, flags)", "a.unlink(missing_ok=True)", "take = os.unlink", "shutil.move(a, b)", "sqlite3.connect(a)", "os.fdopen(a, 'w')",
+              "a.touch()", "tempfile.mkstemp()", "from shutil import rmtree", "os.link(a, b)", "Path(a).write_text(b)"]
+    reads = ["'x'.replace('a', 'b')", "a.replace(tzinfo=b)", "open(a)", "open(a, encoding='utf-8')", "a.open('rb')", "os.open(a, os.O_RDONLY)",
+             "held.remove(a)", "held.copy()", "paths.write_bytes(a, b)", "paths.touch(a)", "board.touch(a)", "touch(a)", "os.fdopen(a)", "a.read_bytes()"]
+    source = "\n".join(f"def f{n}():\n    {line}" for n, line in enumerate(writes + reads))
+    assert file_writers(source) == {f"f{n}" for n in range(len(writes))}

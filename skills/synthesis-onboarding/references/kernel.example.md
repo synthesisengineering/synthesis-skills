@@ -15,7 +15,7 @@ what the available evidence does and does not establish.
 
 ## Routing
 
-- Project or session work: load synthesis project management and context lifecycle.
+- Project or session work: load Synthesis Project Management and context lifecycle.
 - Code implementation: load synthesis code planning; verify completion with
   synthesis implementation integrity.
 - Evidence, absence, or provenance questions: load synthesis grounding discipline.

@@ -127,6 +127,20 @@ def test_append_only_log_keeps_every_seat(store) -> None:
     assert ids == {f"c{i:02d}" for i in range(seats)}
 
 
+def test_the_seats_that_make_a_new_ledger_at_once_all_record(store, monkeypatch) -> None:
+    """macOS tells one of two that make a file at the same moment, by its name in an open folder, that it is not there."""
+    ready = threading.Barrier(4)
+
+    def first(i):
+        ready.wait(timeout=30)
+        place(f"h{i}", "2026-09-04T14:00:00-04:00", "2026-09-04T16:00:00-04:00")
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for n in range(30):
+            monkeypatch.setenv("HOLDS_STATE_DIR", str(store / str(n)))
+            list(ex.map(first, range(4)))
+            assert {h["id"] for h in H.load_events()} == {"h0", "h1", "h2", "h3"}
+
+
 def test_records_stay_within_the_atomic_append_bound(store) -> None:
     written = place("big", "2026-09-04T14:00:00-04:00",
                     "2026-09-04T16:00:00-04:00", purpose="y" * 9000)

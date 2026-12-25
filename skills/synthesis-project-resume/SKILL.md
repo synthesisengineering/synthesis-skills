@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.3"
+  version: "2.0.4"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -44,7 +44,7 @@ around it, and works by hand where the CLI is absent.
 
 ```
 Use the skill synthesis-project-resume to resume the synthesis
-project with id <id> in the synthesis project management
+project with id <id> in the Synthesis Project Management
 workspace <name>.
 ```
 

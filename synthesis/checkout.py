@@ -94,11 +94,22 @@ def repo_of(path: str) -> str:
     return out.strip() if code == 0 else ""
 
 
-def _journal() -> str:
-    """Where this process keeps snapshot stores: in the state, which no agent's shell writes, when the hook takes the
-    snapshot (a session start); else in the board, which a sandboxed agent's own claim, release and commit write."""
-    from synthesis import approvals
-    return os.path.join(str(paths.state() if approvals.IN_HOOK else paths.board()), "journal")
+def _journals() -> list:
+    """Where snapshot stores lie: in the state, which no agent's shell writes, and in the board, for the claim, release or
+    commit of an agent whose sandbox keeps the state from it."""
+    return [paths.state() / "journal", paths.board() / "journal"]
+
+
+def _look() -> str:
+    """A new folder for one look, in the state wherever this process may write there, so that git reads nothing in it that an
+    agent's shell could have put there; else in the board, by a process that has no more rights than that shell."""
+    for base in _journals():
+        try:
+            os.makedirs(base, exist_ok=True)
+            return tempfile.mkdtemp(prefix=".look-", dir=base)
+        except OSError:
+            if base == _journals()[-1]:
+                raise
 
 
 def _age(day: str) -> float:
@@ -109,13 +120,12 @@ def _age(day: str) -> float:
         return float("inf")
 
 
-def _store(common: str, objects: str = "") -> str:
-    """The bare repository of synthesis's own that keeps a checkout's snapshots now, by the checkout's git directory
-    `common`, borrowing its objects. One is begun anew once the newest is KEEP_DAYS old, so each holds KEEP_DAYS of
-    snapshots at most; one more than twice that old goes, in every checkout's stores, so every snapshot is kept KEEP_DAYS
-    at least, and so does what a stopped look left. `objects` is the checkout's object format where it is not git's
-    first (sha256), which a reader of the store needs."""
-    base = _journal()
+def _store(base: str, common: str, objects: str = "") -> str:
+    """The bare repository of synthesis's own in `base`, where the look is, that keeps a checkout's snapshots now, by the
+    checkout's git directory `common`, borrowing its objects. One is begun anew once the newest is KEEP_DAYS old, so each
+    holds KEEP_DAYS of snapshots at most; one more than twice that old goes, in every checkout's stores, so every snapshot
+    is kept KEEP_DAYS at least, and so does what a stopped look left. `objects` is the checkout's object format where it is
+    not git's first (sha256), which a reader of the store needs."""
     root = os.path.join(base, hashlib.sha256(os.fsencode(common)).hexdigest()[:16])
     made = sorted(n for n in (os.listdir(root) if os.path.isdir(root) else ()) if DAY.fullmatch(n))
     if made and _age(made[-1]) <= KEEP_DAYS * 86400:
@@ -127,23 +137,23 @@ def _store(common: str, objects: str = "") -> str:
     for name, text in (("HEAD", "ref: refs/heads/journal\n"), ("config", config), ("objects/info/alternates", os.path.join(common, "objects") + "\n")):
         with open(os.path.join(store, name), "w", encoding="utf-8", errors="surrogateescape") as handle:
             handle.write(text)
-    for name in os.listdir(base):  # a new store begun: what has run out goes, in every checkout's
-        here = os.path.join(base, name)
-        with contextlib.suppress(OSError):  # another process's look or store, gone or begun meanwhile, is its own
-            if name.startswith(".look-") and time.time() - os.path.getmtime(here) > 86400:
-                shutil.rmtree(here)
-            elif not name.startswith(".") and os.path.isdir(here):
+    from synthesis import approvals
+    for here in [p for j in _journals()[:1 if approvals.IN_HOOK else 2] if j.is_dir() for p in list(j.iterdir())]:  # a new
+        with contextlib.suppress(OSError, RecursionError):  # store begun: what has run out goes, in every checkout's (the board's, which
+            if here.name.startswith(".look-") and time.time() - here.stat().st_mtime > 86400:  # can take seconds, by a command)
+                paths.remove_tree(here)
+            elif not here.name.startswith(".") and here.is_dir():  # another process's, gone or begun meanwhile, is its own
                 for day in [d for d in os.listdir(here) if DAY.fullmatch(d) and _age(d) > 2 * KEEP_DAYS * 86400]:
-                    shutil.rmtree(os.path.join(here, day))
-                if not os.listdir(here):
-                    os.rmdir(here)
+                    paths.remove_tree(here / day)
+                with paths.within(here, make=False) as above:
+                    os.rmdir(here.name, dir_fd=above)  # refused where one is left
     return store
 
 
 def _stores() -> list:
-    """The objects of every snapshot store, the hook's and the commands' alike."""
+    """The objects of every snapshot store."""
     import glob
-    return [p for base in (paths.state(), paths.board()) for p in sorted(glob.glob(os.path.join(str(base), "journal", "*", "[0-9]" * 8, "objects")))]
+    return [p for base in _journals() for p in sorted(glob.glob(os.path.join(str(base), "*", "[0-9]" * 8, "objects")))]
 
 
 def _quoted(value: str) -> str:
@@ -156,8 +166,8 @@ def _own(repo: str, every: bool = False):
     holding only the checkout's settings for how its files are named and read (SETTINGS), an empty hooks folder, the
     checkout's HEAD, and copies of its index and its excludes. Its objects are the checkout's, and with `every` every
     snapshot store's too. Through it, git reads no configuration, attributes file, hook or promisor of the checkout's or
-    the user's; a snapshot sends what git writes to the checkout's store (`_store`). Made where this process keeps its
-    stores, and gone after. Yields None where git cannot tell what the checkout is."""
+    the user's; a snapshot sends what git writes to the checkout's store (`_store`). Gone after. Yields None where git
+    cannot tell what the checkout is."""
     code, out = _ask(repo, "rev-parse", "--absolute-git-dir", "--git-common-dir", "--git-path", "index", "--verify", "-q", "HEAD")
     found = out.split("\n")
     if len(found) < 3 or not found[0]:
@@ -168,8 +178,7 @@ def _own(repo: str, every: bool = False):
     said = _ask(repo, "config", "--type=path", "--get-regexp", SETTINGS)[1]
     settings = {key.lower(): value for key, _, value in (line.partition(" ") for line in said.splitlines()) if key}
     objects = settings.pop("extensions.objectformat", "")
-    os.makedirs(_journal(), exist_ok=True)
-    folder = tempfile.mkdtemp(prefix=".look-", dir=_journal())
+    folder = _look()
     try:
         for part in ("refs", "hooks", "info", os.path.join("objects", "info")):
             os.makedirs(os.path.join(folder, part))
@@ -366,7 +375,7 @@ def _kept(own: dict | None, repo: str, reason: str, session: str, untracked: boo
         files.remove(rel)
         left.append(rel)
     if files or kept:  # what git writes now goes to the checkout's store, never into the checkout
-        own["store"] = _store(own["common"], own["objects"])
+        own["store"] = _store(os.path.dirname(own["dir"]), own["common"], own["objects"])
         own["env"]["GIT_OBJECT_DIRECTORY"] = os.path.join(own["store"], "objects")
     sha = _tree_commit(own, files + kept, reason, any(r[0] not in " ?" for r in rows), left) if files or kept else ""
     if not sha:  # git wrote nothing: every file it would have kept is named
@@ -392,16 +401,10 @@ def snapshot_paths(targets: list[str], reason: str, session: str = "") -> list[s
     return [s for s in (snapshot(r, reason, session, first=first) for r in sorted({repo_of(t) for t in targets} - {""})) if s]
 
 
-def _open_log(name: str):
-    log = paths.board() / name
-    log.parent.mkdir(parents=True, exist_ok=True)
-    return log.open("a+", encoding="utf-8")
-
-
 def commit_log_error() -> str:
     """Try the same open as the receipt writer before Git changes the branch or index."""
     try:
-        with _open_log("commits.jsonl"):
+        with paths.append(paths.board() / "commits.jsonl"):
             return ""
     except OSError as exc:
         return f"Cannot open the commit ownership log. No Git commit was attempted ({exc})."
@@ -419,7 +422,7 @@ def record_commit(repo, session: str, sha: str) -> str:
 def _append(name: str, entry: dict) -> None:
     """One line, under a lock; the journal drops the lines of snapshots older than KEEP_DAYS, whose refs are gone, and
     the commits log (integrate.py) the lines of commits as old."""
-    with _open_log(name) as handle:
+    with paths.append(paths.board() / name) as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
         if name in ("journal.jsonl", "commits.jsonl") and json.loads(handle.readline() or "{}").get("at", time.time()) < time.time() - KEEP_DAYS * 86400:

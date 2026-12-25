@@ -370,7 +370,7 @@ If any question cannot be answered from CONTEXT.md alone (with a pointer to REFE
 
 ## Context as Infrastructure
 
-In traditional engineering, code is managed as infrastructure — version control, CI/CD, testing, deployment. In synthesis engineering (human-AI collaborative development), there is a third infrastructure layer: **context infrastructure** — the structured information that enables an AI collaborator to be effective across sessions.
+In traditional engineering, code is managed as infrastructure — version control, CI/CD, testing, deployment. In Synthesis Engineering (human-AI collaborative development), there is a third infrastructure layer: **context infrastructure** — the structured information that enables an AI collaborator to be effective across sessions.
 
 The three infrastructure layers:
 

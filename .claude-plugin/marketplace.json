@@ -1,14 +1,14 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "synthesis-engineering",
-  "description": "Synthesis engineering skills and lifecycle controls",
+  "description": "Synthesis Engineering skills and lifecycle controls",
   "owner": {
     "name": "Synthesis Engineering"
   },
   "plugins": [
     {
       "name": "synthesis-skills",
-      "description": "Portable synthesis engineering, coding, writing, research, and project-management workflows.",
+      "description": "Portable workflows for Synthesis Engineering, Synthesis Coding, Synthesis Writing, Synthesis Project Management and research.",
       "author": {
         "name": "Rajiv Pant"
       },

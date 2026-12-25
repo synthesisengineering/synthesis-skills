@@ -159,12 +159,36 @@ def load(workspace: str, home: Path | None = None, reference: datetime | None = 
             "deferrals": data.get("deferrals") or {}}
 
 
+@contextlib.contextmanager
+def _folder(path: Path):
+    """The store's folder, open. A harness's sandbox lets an agent's shell write there, so what is done in it goes by name
+    in the folder itself: no link the shell puts there, or in its place, leads this script to another file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def _opened(name: str, folder: int):
+    """A file in that folder, open to write over what it holds. It is not emptied: a lock is held on it."""
+    for left in (2, 1, 0):
+        try:
+            return open(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o666, dir_fd=folder), "w", encoding="utf-8")
+        except FileNotFoundError:  # macOS says so to one of two that make a file at once by its name in an open folder
+            if not left:
+                raise
+
+
 def save(workspace: str, data: dict, home: Path | None = None) -> None:
     path = store_path(workspace, home)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = f".{path.name}.{os.getpid()}.tmp"
+    with _folder(path) as folder:
+        with _opened(tmp, folder) as made:
+            made.truncate(0)
+            made.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        os.replace(tmp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
 
 
 @contextlib.contextmanager
@@ -173,8 +197,7 @@ def held(workspace: str, home: Path | None = None):
     each rewrote the whole file from their own reading, and 27 of 632 advances vanished though each had printed
     `moved: true` (2026-11-11). A change that raises writes nothing."""
     path = store_path(workspace, home)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.with_name(f".{path.name}.lock"), "w", encoding="utf-8") as lock:
+    with _folder(path) as folder, _opened(f".{path.name}.lock", folder) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         data = load(workspace, home)
         yield data

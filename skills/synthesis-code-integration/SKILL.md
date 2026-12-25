@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.0"
+  version: "2.0.1"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -14,7 +14,7 @@ metadata:
 
 # Code Integration
 
-When multiple people contribute to a project built through synthesis coding, integration is fundamentally different from a standard open source merge workflow. This skill defines how it works.
+When multiple people contribute to a project built through Synthesis Coding, integration is fundamentally different from a standard open source merge workflow. This skill defines how it works.
 
 ## Binding rules
 

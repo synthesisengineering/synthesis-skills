@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-content-quality"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.1.0"
+  version: "3.1.1"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"

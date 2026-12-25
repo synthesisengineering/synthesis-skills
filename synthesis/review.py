@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from synthesis import __version__, board, doctor, install, paths
+from synthesis import __version__, board, doctor, install, paths, sandbox
 
 SEVERITY = ("fail", "unknown", "warn")  # worst first: broken now or work that can be lost, cannot be told, drifting
 AREAS = ("installed", "schedules", "workspaces", "claims", "repositories", "projects")  # the order findings print in
@@ -152,6 +152,8 @@ def _fix(check) -> tuple:
         return "agent", "synthesis sessions export --all"
     if name == "sessions export" or name == "scheduled fetch" and "not fetched:" not in detail:
         return "agent-with-code", f"{setup} plugin --sessions-export"
+    if name == "schedule logs":  # the line names which of the two to write again
+        return "agent-with-code", setup + detail.split("setup.py", 1)[1]
     if name in ("codex hooks feature", "codex instruction bytes", "codex board access", "claude transcripts"):
         return "agent-with-code", f"{setup} plugin --clients {name.split()[0]}"
     if name.startswith("sessions repo ") and "not cloned" not in detail and " GB" not in detail:
@@ -299,9 +301,10 @@ def installed(report, config, home: Path, fetch: bool) -> None:
         except (OSError, ValueError):
             toml = {}
         return [doctor.check_codex_features(toml), doctor.check_codex_doc_bytes(toml), doctor.check_codex_board(toml, home / "board",
-                home / "approvals", home / "outbox"), doctor.check_codex_nested_hooks(paths.codex_home())]
+                home / "approvals", home / "outbox", sandbox.places()), doctor.check_codex_nested_hooks(paths.codex_home())]
     checks = [("runtime", lambda: doctor.check_runtime(home)), ("config", lambda: doctor.check_config(home)),
-              ("board", lambda: doctor.check_board(home)), ("approvals", lambda: doctor.check_approvals_layout(home))]
+              ("board", lambda: doctor.check_board(home)), ("links", lambda: doctor.check_links(paths.links())),
+              ("approvals", lambda: doctor.check_approvals_layout(home))]
     if (home / "bin" / "synthesis-hook").is_file():  # when it is missing, the runtime's line says so
         checks += [("hook script", lambda: doctor.check_hook_script(home)), ("hook interpreter", lambda: doctor.check_interpreter(home))]
     checks += [("home paths", lambda: doctor.check_home_paths([home / "config.json", *rituals.workspace_files()])), ("outbox", lambda: doctor.check_outbox(
@@ -366,6 +369,8 @@ def schedules(report, home: Path, config, run, platform: str) -> None:
     report.read["schedules"] = len(plists)
     report.doctor(doctor.check_sessions_export(folder / f"{EXPORT}.plist", state / "export.json", run=run, command=home / "bin" / "synthesis"),
                   "schedules", EXPORT)
+    for check in doctor.check_job_logs(folder, home):
+        report.doctor(check, "schedules")
     report.doctor(doctor.check_fetch(state / "fetch.json", config or {}), "schedules")
     for plist in (p for p in plists if p.stem != EXPORT):
         programs = install.scheduled(plist)

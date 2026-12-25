@@ -770,11 +770,9 @@ def _carry_out(session) -> tuple:
 
 def _mark_carried_out(carried: dict) -> list[str]:
     """Record just the messages verified on this repository's upstream branch."""
-    folder = paths.board() / "carried-out"
-    folder.mkdir(parents=True, exist_ok=True)
     counts = {}
     for path in map(Path, carried):
-        (folder / path.stem).touch()
+        paths.touch(paths.board() / "carried-out" / path.stem)
         name = path.parent.parent.name
         counts[name] = counts.get(name, 0) + 1
     return [f"project {name}: carried {count} durable message(s) to the upstream inbox" for name, count in counts.items()]

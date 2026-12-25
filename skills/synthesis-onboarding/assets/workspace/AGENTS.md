@@ -1,7 +1,7 @@
 # ai-knowledge-{workspace}
 
-Personal knowledge base for the `{workspace}` workspace, managed with synthesis
-project management (three-tier context: CONTEXT.md / REFERENCE.md /
+Personal knowledge base for the `{workspace}` workspace, managed with Synthesis
+Project Management (three-tier context: CONTEXT.md / REFERENCE.md /
 sessions/ per project).
 
 ## Structure
