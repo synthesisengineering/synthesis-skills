@@ -126,6 +126,16 @@ def prepare(filename, session):
     return shlex.join([str(paths.home() / "bin/synthesis"), "approvals", "review", reference])
 
 
+def _handed(tool, given, session):
+    """The input this hook gets when the call is made. Codex hands a shell call's command and folder alone (its exec_command.rs,
+    0.180), so what the call says of the sandbox, its reason and its shell reach no check: a preview judged with them asked
+    for a code the action itself never waits for (December 23 and 24, 2026: 64 of the principal's 207 codes)."""
+    from synthesis import guards
+    if paths.harness(session) != "codex" or not guards.shell_tool(tool):
+        return given
+    return {key: value for key, value in given.items() if key in ("command", "cmd", "workdir")}
+
+
 def _proposal(reference, cwd, session):
     """The action a chat prepared, read as the hook reads it for a review or a withdrawal: that chat's own, in its folder."""
     from synthesis import guards
@@ -163,7 +173,7 @@ def withdraw(reference, config, cwd, session):
         with approvals.one_code(preview=True) as call:
             call["lookup"] = True
             if data["tool"] not in guards.HARNESS_SENDS:
-                guards._check(data["tool"], data["input"], config, cwd, session)
+                guards._check(data["tool"], _handed(data["tool"], data["input"], session), config, cwd, session)
         keys = {entry.get("key") or entry["digest"] for entry in call["entries"]}  # the call, whatever its files hold now
     said = approvals.withdraw_asks(sid, keys)
     if not said:
@@ -181,8 +191,9 @@ def review(reference, config, cwd, session):
         reason = guards.review_chat_text(given) if tool == "SendMessage" else None
         return ("No action taken. " + reason if reason else
                 f"No Synthesis code required: this hook is not called for {tool}. Nothing ran. The harness may ask its own permission.")
-    with approvals.judging(tool, given, cwd, guards._types(tool), proposed=True), approvals.one_code(preview=True) as call:
-        reason = guards._check(tool, given, config, cwd, session)
+    handed = _handed(tool, given, session)
+    with approvals.judging(tool, handed, cwd, guards._types(tool), proposed=True), approvals.one_code(preview=True) as call:
+        reason = guards._check(tool, handed, config, cwd, session)
         if not reason:
             return ("No Synthesis code required by this hook. Nothing ran. Check any separate installer or provider "
                     "requirements. Ask once with both outcomes and a recommendation if permission is required.")

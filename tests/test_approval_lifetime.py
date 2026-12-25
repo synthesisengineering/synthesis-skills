@@ -57,7 +57,7 @@ def preview(desk, tmp_path, action):
 
 
 SEND = ("mcp__stubslack__slack_send_message", {"channel_id": "fixture", "message": "Receipt one"})
-COMMAND = ("exec_command", {"cmd": "git status", "sandbox_permissions": "require_escalated"})
+COMMAND = ("exec_command", {"cmd": "npx wrangler deploy"})  # a deploy waits by a rule of its own
 
 
 def test_one_late_reply_to_two_previews_allows_new_decisions_without_dispatch(desk, tmp_path, compiled_runtime):

@@ -305,6 +305,30 @@ def test_an_unused_grant_can_be_rejected_before_execution(sender_session, princi
     assert not (paths.approvals() / "sends").exists()
 
 
+def test_a_preview_in_codex_asks_for_nothing_the_call_itself_never_waits_for(tmp_path, compiled_runtime, monkeypatch):
+    """Codex hands this hook a shell call's command and folder alone, never what the call says of its sandbox, so the call
+    itself never waits for leaving it: a preview that asked for that code cost the principal 64 of them in two days."""
+    record = tmp_path / "rollout-chat.jsonl"
+    record.write_text("")
+    session = {"session_id": "S-codex", "transcript_path": str(record)}
+    asked = {"cmd": "gh run rerun 7 --failed", "workdir": str(tmp_path), "sandbox_permissions": "require_escalated",
+             "justification": "May I start the failed jobs again?", "prefix_rule": ["gh", "run"], "shell": "/bin/zsh"}
+    assert "No Synthesis code required" in shown(prepare(tmp_path, session, dict(NOTE, tool="exec_command", input=asked)), session)
+    assert not approvals.pending()
+    assert guards.check("Bash", {"command": asked["cmd"]}, {}, str(tmp_path), session) is None  # what Codex hands over
+    deploy = dict(asked, cmd="npx wrangler deploy")  # one that waits by a rule of its own still does
+    line = prepare(tmp_path, session, dict(NOTE, tool="exec_command", input=deploy))
+    said = shown(line, session)
+    assert said.startswith("Preview only") and "outside the harness's sandbox" not in said, said
+    assert json.loads(said.splitlines()[5]) == deploy  # the whole call is shown
+    assert code(guards.check("Bash", {"command": deploy["cmd"]}, {}, str(tmp_path), session)) == code(said)
+    assert "Withdrawn" in shown(line.replace("approvals review", "approvals withdraw"), session) and not approvals.pending()
+    claude = {"session_id": "S-claude", "transcript_path": str(tmp_path / "chat.jsonl")}  # Claude Code hands the whole call over
+    given = {"command": asked["cmd"], "dangerouslyDisableSandbox": True}
+    said = shown(prepare(tmp_path, claude, dict(NOTE, tool="Bash", input=given)), claude)
+    assert "outside the harness's sandbox" in said and code(guards.check("Bash", given, {}, session=claude)) == code(said)
+
+
 def test_settings_review_covers_the_actual_change_and_invalidates_if_either_file_changes(
         tmp_path, compiled_runtime, principal, sender_session):
     file = tmp_path / "settings.json"
