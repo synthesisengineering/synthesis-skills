@@ -347,7 +347,7 @@ places a session keeps its own records in (`paths.WRITABLE`).
   doctor's `approvals` line fails while one is there.
 - **Residual.** A shell-filed request can misdescribe what its code approves (it deceives
   the principal; it forges nothing). What a Codex session types into a program it has running
-  (`write_stdin`) reaches no hook at all (Approvals, item 5). The plugin caches
+  (`write_stdin`) reaches no hook at all (The layers, item 2). The plugin caches
   are sealed by the sandbox alone: the skills' scripts run from there, so the guard does
   not hold a program that reads them. A server's folder set where the guard never sees it, in
   the server's launch command or by a switch the principal approved, is not one the guard reads
@@ -1308,15 +1308,17 @@ stay open, and no hook running as that same user can close them:
   script that copies a settings file it names only in its own text (`bash install.sh`
   running `cp v5-config.json …`) still runs on its code after that file changes. It closes
   once the reading of the scripts a command runs takes in the files they name.
-- What Codex types into a session is judged from the record's last 32 MB: a session started
+- What is typed into a session is judged only where a harness calls the hook for it, which Codex
+  does not (The layers, item 2), and then from the record's last 32 MB: a session started
   further back is judged as one the record does not show, and an interpreter keeps a name
   typed further back that the guard no longer sees. A code-mode script that types into a
   session it names by a variable is not tied to that session. A shell's own state that no
   typed line shows (its startup files, `PROMPT_COMMAND`, a trap set before) is not read.
 - An interpreter or a shell that Codex starts on a terminal with no command is not held at its
-  start: what is typed into it later is judged line by line, an interpreter's lines with all it
-  was typed as its program, so holding every bare start would add a code for little gain (60
-  days of records held 17 such starts, all interpreters, all on one day).
+  start, and what is typed into it reaches no hook, so the guard judges none of it: Codex's own
+  sandbox and reviewer are what stands there. No chat here has used it so far (69,781 commands
+  recorded on one machine from October 20 to December 24, 2026 held 70 starts on a terminal, none
+  of them a bare shell).
 - A program of the agent's that loads synthesis by a name no piece of which says synthesis
   as code does (`'synth' + 'esis'`, character codes, a decoded or capitalized string, a
   name read from a file, its environment or its input), through a way of loading the guard

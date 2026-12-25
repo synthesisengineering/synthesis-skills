@@ -1,11 +1,11 @@
 """The scheduled recipient cleanup, exercised with manufactured messages and an offline mailbox."""
+import base64
 import importlib.util
 import plistlib
 import shutil
 import subprocess
 import sys
 import time
-from email.header import decode_header, make_header
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,13 +29,6 @@ def load(name):
 
 def message(to, subject="Catalog", cc=""):
     return f"From: Shop <offers@shop.example>\r\nTo: {to}\r\nCc: {cc}\r\nSubject: {subject}\r\n\r\n".encode()
-
-
-def dec(value):  # as the engine's own does
-    try:
-        return str(make_header(decode_header(value)))
-    except ValueError:
-        return value
 
 
 class Mailbox:
@@ -87,7 +80,7 @@ def mock_mail(monkeypatch):
     def connect(*, select_inbox):
         assert select_inbox is False
         return box, "reader@example.com"
-    engine = SimpleNamespace(CONFIG={"catchall": policy}, dec=lambda s: s, connect=connect)
+    engine = SimpleNamespace(CONFIG={"catchall": policy}, connect=connect)
     monkeypatch.setitem(sys.modules, "_lib", engine)
     return module, box, engine
 
@@ -132,18 +125,42 @@ def test_apply_moves_only_the_matching_inbox_uid_and_keeps_review_read_only(mock
     assert box.calls[-1] == ("LOGOUT",)
 
 
-@pytest.mark.parametrize("sent", ["Passeport à renouveler".encode(), "Passeport à renouveler".encode("latin-1"),
-                                  "Zoë: passeport à renouveler avant le 3 févr".encode()[:-3],
-                                  "Zoë: =?utf-8?q?Passe?= =?UTF-8?Q?port_=C3=A0_renouveler?=".encode("latin-1")],
-                         ids=["utf-8", "latin-1", "cut inside a letter", "beside encoded words"])
-def test_a_kept_word_with_an_accent_is_found_in_a_subject_sent_unencoded(mock_mail, sent):
+def in_base64(text, charset="utf-8", said=None):
+    return f"=?{said or charset}?B?{base64.b64encode(text if isinstance(text, bytes) else text.encode(charset)).decode()}?="
+
+
+SENT = {
+    "utf-8": "Passeport à renouveler".encode(), "latin-1": "Passeport à renouveler".encode("latin-1"),
+    "cut inside a letter": "Zoë: passeport à renouveler avant le 3 févr".encode()[:-3],
+    "beside encoded words": "Zoë: =?utf-8?q?Passe?= =?UTF-8?Q?port_=C3=A0_renouveler?=".encode("latin-1"),
+    "encoded, a byte that is no letter": b"=?utf-8?Q?Passeport_=C3=A0_renouveler=2C_caf=E9?=",
+    "encoded, cut inside a letter": in_base64("Passeport à renouveler, café".encode()[:-1]).encode(),
+    "encoded, a question mark and a space left as they were": b"=?utf-8?Q?Vous? Passeport_=C3=A0 renouveler??=",
+    "encoded, a language beside the character set": b"=?utf-8*fr?Q?Passeport_=C3=A0_renouveler?=",
+    "encoded, one word of it broken": b"=?utf-8?B?abcde?= =?utf-8?Q?Passeport_=C3=A0_renouveler?=",
+    "split inside a letter": f"{in_base64('Passeport à'.encode()[:-1])}\r\n {in_base64('à renouveler'.encode()[1:])}".encode(),
+}
+
+
+@pytest.mark.parametrize("sent", list(SENT))
+def test_a_kept_word_with_an_accent_is_found_however_the_subject_was_sent(mock_mail, sent):
     module, box, engine = mock_mail
     engine.CONFIG["catchall"]["spare_subject_keywords"] = ["passeport à renouveler"]
-    engine.dec = dec
+    sent = SENT[sent]
     box.mail["INBOX"] = {"8": message("unused@example.com", "@").replace(b"@\r\n\r\n", sent + b"\r\n\r\n"),
                          "9": message("unused@example.com", "Zoë")}
     assert module.main(["--apply"]) == 0
     assert modifications(box) == [("MOVE", "INBOX", "9", "Trash")]
+
+
+@pytest.mark.parametrize("subject", [
+    in_base64(b"Ordering the sample", said="x-unknown"), in_base64("the sample \u05d7\u05d9", "iso-8859-8", "iso-8859-8-i"),
+    in_base64("the sample \u7eed\u8d39\u9555", "gbk", "gb2312")], ids=["no such character set", "Hebrew mail's", "gbk sent as gb2312"])
+def test_a_kept_word_shows_in_a_subject_whose_other_letters_do_not_decode(mock_mail, subject):
+    module, box, _ = mock_mail
+    box.mail["INBOX"] = {"8": message("unused@example.com", subject)}
+    assert module.main(["--apply"]) == 0
+    assert not modifications(box)
 
 
 @pytest.mark.parametrize("line, moved", [
@@ -153,11 +170,13 @@ def test_a_kept_word_with_an_accent_is_found_in_a_subject_sent_unencoded(mock_ma
     ('"unused@example.com" <external@elsewhere.example>', False), ("unused@example.com <external@elsewhere.example>", False),
     ("external@elsewhere.example (unused@example.com)", False), ("undisclosed-recipients:;", False), ("unused@sub.example.com", False),
     ("unused@example.com\r\nTo: member@example.com", False), ("unused@example.com, Dana (home <member@example.com>", False),
-    ('unused@example.com, "Dana <member@example.com>, "x" <y@example.com>', False)])
+    ('unused@example.com, "Dana <member@example.com>, "x" <y@example.com>', False),
+    ("unused@example.com, Dana <dana@elsewhere.example>", False)])
 def test_an_address_line_is_read_as_it_was_written(mock_mail, line, moved):
-    """A line one comma too long still tells whom it was sent to, and an address that is kept keeps the message wherever it stands."""
+    """A line one comma too long still tells whom it was sent to, and an address that is kept keeps the message wherever it stands,
+    one of another domain too."""
     module, box, engine = mock_mail
-    engine.dec = dec
+    engine.CONFIG["catchall"]["spare_recipients"].append("Dana@elsewhere.example")
     box.mail["INBOX"] = {"8": message(line)}
     assert module.main(["--apply"]) == 0
     assert modifications(box) == ([("MOVE", "INBOX", "8", "Trash")] if moved else [])
@@ -165,8 +184,8 @@ def test_an_address_line_is_read_as_it_was_written(mock_mail, line, moved):
 
 def test_no_header_a_stranger_can_write_holds_up_the_schedule():
     module, begun = load(PURGE), time.monotonic()
-    for part in ('"\\"', '"', "(", "(\\(", "<", "< ", "a", "a@", " ", "=?", ","):
-        module.addresses(part * (200_000 // len(part)))
+    for part in ('"\\"', '"', "(", "(\\(", "<", "< ", "a", "a@", " ", "=?", ",", "=?a?q?", "=?a?q??=", "=?a?b?abcde?= "):
+        module.addresses(module.decoded(part * (200_000 // len(part))))
     assert time.monotonic() - begun < 20  # well under a second; a pattern that starts again at each character needs minutes
 
 
@@ -221,6 +240,41 @@ def test_empty_domains_and_invalid_recipient_rules_stop_before_connect(mock_mail
     assert not box.calls
 
 
+def test_a_run_that_keeps_no_address_moves_nothing_and_a_preview_of_it_still_lists_the_mail(mock_mail, capsys):
+    """How an allowlist is begun: a run without --apply lists the addresses written to, and --apply waits until some are kept."""
+    module, box, engine = mock_mail
+    engine.CONFIG["catchall"] = {"domains": ["example.com"]}
+    assert module.main(["--apply"]) == 1 and not box.calls
+    assert "alias_allowlist" in capsys.readouterr().err
+    assert module.main([]) == 0
+    assert "member@example.com" in capsys.readouterr().out and not modifications(box)
+
+
+def test_the_check_reads_the_rules_and_signs_in_nowhere(mock_mail):
+    module, box, engine = mock_mail
+    engine.connect = lambda **kw: pytest.fail("a check reads no mail")
+    assert module.main(["--apply", "--check"]) == 0
+    engine.CONFIG["catchall"]["domains"] = []
+    assert module.main(["--apply", "--check"]) == 1
+
+
+@pytest.mark.parametrize("name, sent", [("Überprüfen", '"&ANw-berpr&APw-fen"'), ("Kind & Kegel", '"Kind &- Kegel"'), ("受信", '"&U9dP4Q-"'),
+                                        ('A "b" \\', '"A \\"b\\" \\\\"'), ("Newsletters", "Newsletters")])
+def test_a_review_folder_is_named_as_the_server_names_it(mock_mail, name, sent):
+    module, _, _ = mock_mail
+    assert module.folder_argument(name) == sent
+
+
+def test_an_error_is_one_line_of_plain_characters(mock_mail, capsys):
+    module, _, engine = mock_mail
+    def refused(**kwargs):
+        raise SystemExit("ERROR: refused\x1b[2J\r\nsecond line \u202e")
+    engine.connect = refused
+    assert module.main(["--apply"]) == 1
+    error = capsys.readouterr().err
+    assert len(error.splitlines()) == 1 and all(c.isprintable() for c in error.rstrip("\n"))
+
+
 def test_a_connection_timeout_has_one_error_and_a_flushed_start(mock_mail, capsys):
     module, box, engine = mock_mail
     def timeout(**kwargs):
@@ -258,9 +312,16 @@ def test_isolated_cli_help_and_flat_runtime_layout(tmp_path):
                                  env=env, capture_output=True, text=True, timeout=5)
             assert run.returncode == 0 and "usage:" in run.stdout and not run.stderr
     config.write_text("imap:\n  user_candidates: [reader@example.com]\ncatchall:\n  domains: []\n")
-    run = subprocess.run([sys.executable, "-I", "-S", "-B", str(folder / PURGE)], env=env,
-                         capture_output=True, text=True, timeout=5)
-    assert run.returncode != 0 and "domains" in run.stderr and "Traceback" not in run.stderr
+    def purge(*words):
+        run = subprocess.run([sys.executable, "-I", "-S", "-B", str(folder / PURGE), *words], env=env,
+                             capture_output=True, text=True, timeout=5)
+        assert "Traceback" not in run.stderr
+        return run.returncode, run.stderr
+    assert purge()[0] == 1 and "domains" in purge()[1]
+    config.write_text(config.read_text().replace("[]", "[example.com]"))
+    assert purge("--apply", "--check")[0] == 1 and "alias_allowlist" in purge("--apply", "--check")[1]
+    config.write_text(config.read_text() + "  alias_allowlist: [member@example.com]\n")
+    assert purge("--apply", "--check") == (0, "")
     assert not list(runtime.rglob("*.pyc"))
 
 
@@ -284,6 +345,7 @@ def local_agent(tmp_path, monkeypatch):
     logdir = home / "Library" / "Logs" / "synthesis-inbox-cleanup"
     plist = home / "Library" / "LaunchAgents" / (LABEL + ".plist")
     fake = SimpleNamespace(loaded=False, job=None, job_path=plist, calls=[], bad=None, unsure=None, pin=pin, failed="", config=config, plist=plist,
+                           started=[], refused="",
                            home=home, runtime=runtime, logdir=logdir, program=runtime / "current" / "skills" / SKILL.name /
                            "scripts" / PURGE, module=module)
     def writable(file, *args, **kwargs):
@@ -314,6 +376,11 @@ def local_agent(tmp_path, monkeypatch):
         elif cmd == "bootout":
             fake.loaded = False
         return subprocess.CompletedProcess(words, rc, output, "Could not find service" if rc == 113 else "")
+    def program(words, environment):
+        fake.started.append((words, environment))
+        return subprocess.CompletedProcess(words, 1 if fake.refused else 0, "", fake.refused)
+    monkeypatch.setattr(module, "_program", program)
+    monkeypatch.setattr(module, "SETTLE", 1)
     monkeypatch.setattr(module, "__file__", str(scripts / AGENT))
     monkeypatch.setattr(module, "system", lambda: "Darwin")
     monkeypatch.setattr(module, "_launchctl", launch)
@@ -412,33 +479,104 @@ def test_bootout_failure_preserves_the_previous_registration_and_plist(local_age
     assert [row[0] for row in a.calls[-2:]] == ["bootout", "print"]
 
 
-@pytest.mark.parametrize("outcome", ["restored", "restore failed", "unreadable registration"])
-def test_bootout_timeout_after_unloading_recovers_or_retains_the_previous_definition(local_agent, monkeypatch, capsys, outcome):
+def slow_removal(a, monkeypatch, answer, prints):
+    """launchd ends a running job before it takes it out: `bootout` answers 36, or nothing in time, and the job stays listed a moment."""
+    launch, left = a.module._launchctl, [None]
+    def slow(words):
+        if words[0] == "bootout":
+            left[0] = prints
+            if answer is None:
+                raise subprocess.TimeoutExpired("bootout", 20)
+            return subprocess.CompletedProcess(words, answer, "", "Boot-out failed: 36: Operation now in progress" if answer else "")
+        if words[0] == "print" and left[0] is not None:
+            left[0] -= 1
+            if left[0] < 0:
+                a.loaded, left[0] = False, None
+        return launch(words)
+    monkeypatch.setattr(a.module, "_launchctl", slow)
+
+
+@pytest.mark.parametrize("answer", [0, 36, None])
+@pytest.mark.parametrize("prints", [0, 2])
+def test_a_removal_that_ends_a_moment_later_is_waited_for(local_agent, monkeypatch, answer, prints):
+    a = local_agent
+    prior_job(a)
+    slow_removal(a, monkeypatch, answer, prints)
+    assert call(a, "install", "--yes") == 0
+    assert a.loaded and a.job == plistlib.loads(a.plist.read_bytes()) and a.job["StartInterval"] == 600
+    assert [p.name for p in a.plist.parent.iterdir()] == [a.plist.name]
+    slow_removal(a, monkeypatch, answer, prints)
+    assert call(a, "uninstall", "--yes") == 0
+    assert not a.loaded and not a.plist.exists()
+
+
+def test_a_removal_that_does_not_end_keeps_the_previous_definition_and_says_so(local_agent, monkeypatch, capsys):
+    a = local_agent
+    previous = prior_job(a)
+    slow_removal(a, monkeypatch, 36, 10_000)
+    assert call(a, "install", "--yes") == 1
+    assert a.plist.read_bytes() == previous and [p.name for p in a.plist.parent.iterdir()] == [a.plist.name]
+    error = capsys.readouterr().err
+    assert "may yet remove it" in error and "install again" in error
+
+
+def test_an_unreadable_answer_after_the_removal_keeps_the_previous_definition(local_agent, monkeypatch, capsys):
     a = local_agent
     previous = prior_job(a)
     launch = a.module._launchctl
-    interrupted = False
-    def late_bootout(words):
-        nonlocal interrupted
-        if words[0] == "bootout":
-            launch(words)
-            interrupted = True
-            raise subprocess.TimeoutExpired("bootout", 20)
-        if interrupted and ((outcome == "restore failed" and words[0] == "bootstrap") or
-                            (outcome == "unreadable registration" and words[0] == "print")):
-            a.calls.append(list(words))
+    def late(words):
+        if words[0] == "print" and not a.loaded:
             return subprocess.CompletedProcess(words, 1, "", "fixture unavailable")
         return launch(words)
-    monkeypatch.setattr(a.module, "_launchctl", late_bootout)
+    monkeypatch.setattr(a.module, "_launchctl", late)
     assert call(a, "install", "--yes") == 1
-    assert a.plist.read_bytes() == previous
     recovery = list(a.plist.parent.glob(a.plist.name + ".previous.*"))
-    if outcome == "restored":
-        assert [row[0] for row in a.calls] == ["print", "bootout", "print", "bootstrap", "print"]
-        assert a.loaded and a.job == plistlib.loads(previous) and not recovery
-    else:
-        assert not a.loaded and len(recovery) == 1 and recovery[0].read_bytes() == previous
-        assert str(recovery[0]) in capsys.readouterr().err
+    assert not a.loaded and a.plist.read_bytes() == previous and [p.read_bytes() for p in recovery] == [previous]
+    assert str(recovery[0]) in capsys.readouterr().err
+
+
+def test_a_first_install_whose_readback_cannot_be_read_leaves_no_job(local_agent, monkeypatch, capsys):
+    """What `launchctl print` writes may change with any release of macOS (its manual says so)."""
+    a = local_agent
+    launch = a.module._launchctl
+    def reworded(words):
+        done = launch(words)
+        return subprocess.CompletedProcess(words, done.returncode, done.stdout.replace("run interval = ", "interval = "), done.stderr)
+    monkeypatch.setattr(a.module, "_launchctl", reworded)
+    assert call(a, "install", "--yes") == 1
+    assert not a.loaded and not a.plist.exists() and "StartInterval" in capsys.readouterr().err
+
+
+def test_a_config_the_purge_cannot_use_is_never_scheduled(local_agent, capsys):
+    a = local_agent
+    a.refused = "catchall.domains is empty\n"
+    for words in (("install", "--dry-run"), ("install", "--yes")):
+        assert call(a, *words) == 1
+        assert "catchall.domains is empty" in capsys.readouterr().err
+    assert not a.plist.exists() and not a.logdir.exists() and not a.calls
+    a.refused = ""
+    assert call(a, "install", "--yes") == 0
+    job = plistlib.loads(a.plist.read_bytes())
+    assert a.started[-1] == ([*job["ProgramArguments"], "--check"], job["EnvironmentVariables"])
+    a.refused = "catchall.domains is empty"
+    assert call(a, "check") == 1
+
+
+@pytest.mark.parametrize("through_a_script", [True, False])
+def test_an_older_schedule_of_the_same_purge_is_named(local_agent, capsys, through_a_script):
+    a = local_agent
+    older, other = (a.plist.with_name(name) for name in ("com.example.mail.plist", "com.example.clock.plist"))
+    older.parent.mkdir(parents=True)
+    script = a.home / "nightly.sh"
+    script.write_text(f"#!/bin/sh\nexec python3 /old/{PURGE} --apply\n")
+    older.write_bytes(plistlib.dumps({"Label": "com.example.mail", "ProgramArguments": ["/bin/sh", str(script)] if through_a_script else [
+        "/usr/bin/python3", f"/old/{PURGE}", "--apply"]}))
+    other.write_bytes(plistlib.dumps({"Label": "com.example.clock", "Program": "/bin/date"}))
+    a.plist.with_name("com.example.broken.plist").write_bytes(b"no plist")
+    for words in (("install", "--yes"), ("check",)):
+        assert call(a, *words) == 0
+        said = capsys.readouterr().out
+        assert f"note: {older} starts this purge too" in said and said.count("note:") == 1
 
 
 @pytest.mark.parametrize("drift", ["program", "arguments"])

@@ -19,6 +19,7 @@ LABEL = "com.synthesis.inbox-cleanup.catchall-purge"
 SCRIPTS = Path("skills/synthesis-inbox-cleanup/scripts")
 PROGRAM = "icloud_catchall_alias_purge.py"
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+SETTLE = 30  # seconds launchd has to finish taking a job out; it ends one that runs on, by default within a few
 
 
 class AgentError(ValueError):
@@ -128,6 +129,33 @@ def _launchctl(words):
     return subprocess.run(["/bin/launchctl", *words], capture_output=True, text=True, timeout=20)
 
 
+def _program(words, environment):
+    return subprocess.run(words, env=environment, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+
+
+def usable(wanted):
+    """The job's own program, started as launchd will start it, reads its config and stops before any sign-in."""
+    done = _program([*wanted["ProgramArguments"], "--check"], wanted["EnvironmentVariables"])
+    if done.returncode:
+        raise AgentError("the purge cannot run with this config: " + " ".join(done.stderr.split())[:300])
+
+
+def name_others(own):
+    """Say which other launch agent runs this purge, by its own words or through a script it starts: two of them do the work twice."""
+    def start(file):
+        with open(file, "rb") as stream:
+            return stream.read(1 << 20)
+    for path in sorted(own.parent.glob("*.plist")):
+        try:
+            spec = plistlib.loads(path.read_bytes()) if path != own else None
+            words = [str(word) for word in [spec.get("Program", ""), *spec.get("ProgramArguments", [])]] if isinstance(spec, dict) else []
+            texts = [" ".join(words).encode(), *(start(word) for word in words if os.path.isabs(word) and os.path.isfile(word))]
+        except (OSError, ValueError, TypeError, ExpatError):
+            continue
+        if any(PROGRAM.encode() in text for text in texts):
+            print(f"note: {path} starts this purge too; take that one out once this one has run")
+
+
 def registered(target):
     result = _launchctl(["print", target])
     if result.returncode == 0:
@@ -193,6 +221,23 @@ def action(words):
         raise AgentError(f"launchctl {words[0]} failed (exit {result.returncode})")
 
 
+def unload(target):
+    """Take the loaded job out and wait until launchd lists it no more. While a run of the job is ending, launchd answers 36 (still in
+    progress) or nothing in time, and removes the job a moment later: taken for a failure, that left no schedule at all."""
+    try:
+        code = _launchctl(["bootout", target]).returncode
+    except subprocess.TimeoutExpired:
+        code = 36
+    if code not in (0, 36):
+        raise AgentError(f"launchctl bootout failed (exit {code})")
+    until = time.monotonic() + SETTLE
+    while registered(target) is not None:
+        if time.monotonic() > until:
+            raise AgentError("launchd still lists the job it was asked to take out and may yet remove it: run check in a minute, and "
+                             "install again if it says that launchd has not loaded the agent")
+        time.sleep(0.2)
+
+
 def stage_plist(path, content, purpose):
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + "." + purpose + ".", delete=False) as stream:
         staged = Path(stream.name)
@@ -230,11 +275,10 @@ def restore_registration(path, domain, wanted, previous, recovery):
         try:
             verify_registration(current, wanted, path)
         except AgentError:
-            if previous is None:
-                raise
-            verify_registration(current, previous, path)
-            return  # launchd already reports the restored job
-        action(["bootout", target])  # the attempted replacement actually loaded
+            if previous is not None:  # with none before it, what is loaded is this attempt, whatever launchd says of it
+                verify_registration(current, previous, path)
+                return  # launchd already reports the restored job
+        unload(target)  # the attempted replacement actually loaded
     if previous is not None:
         verify_or_reload_previous(path, domain, previous, None)
     elif registered(target) is not None:
@@ -247,6 +291,7 @@ def install(path, domain, wanted, preview, yes):
     content = plistlib.dumps(wanted)
     if not preview and not yes:
         raise AgentError("install requires --yes; use --dry-run to view the proposed plist")
+    usable(wanted)
     print(content.decode(), end="")
     if preview:
         return
@@ -281,7 +326,7 @@ def install(path, domain, wanted, preview, yes):
     try:
         if loaded is not None:
             try:
-                action(["bootout", target])
+                unload(target)
             except LAUNCH_ERRORS as failed:
                 try:
                     verify_or_reload_previous(path, domain, previous, registered(target))
@@ -304,6 +349,7 @@ def install(path, domain, wanted, preview, yes):
             recovery.unlink()
     finally:
         staged.unlink(missing_ok=True)
+    name_others(path)
 
 
 def check(path, domain, wanted):
@@ -317,7 +363,9 @@ def check(path, domain, wanted):
     if different:
         raise AgentError("the installed plist differs from the current sealed schedule")
     verify_registration(registered(f"{domain}/{LABEL}"), wanted, path)
+    usable(wanted)
     print(f"ok {LABEL} runs the pinned interpreter on the runtime's copy and reads the sealed config")
+    name_others(path)
 
 
 def uninstall(path, domain, home, yes):
@@ -328,7 +376,7 @@ def uninstall(path, domain, home, yes):
     if trash.is_symlink():
         raise AgentError("the account Trash must be its own directory")
     if registered(target) is not None:
-        action(["bootout", target])
+        unload(target)
     if path.exists():
         trash.mkdir(mode=0o700, exist_ok=True)
         destination = trash / path.name

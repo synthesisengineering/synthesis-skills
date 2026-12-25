@@ -329,6 +329,16 @@ def test_a_preview_in_codex_asks_for_nothing_the_call_itself_never_waits_for(tmp
     assert "outside the harness's sandbox" in said and code(guards.check("Bash", given, {}, session=claude)) == code(said)
 
 
+@pytest.mark.parametrize("key", ["input", "code"])
+def test_a_preview_of_codexs_code_mode_is_judged_by_its_text_too(tmp_path, compiled_runtime, key):
+    """A preview that says no code is required, where the guard holds the same call, would send a chat to run it."""
+    record = tmp_path / "rollout-chat.jsonl"
+    record.write_text("")
+    session, given = {"session_id": "S-codex", "transcript_path": str(record)}, {key: "npx wrangler deploy"}
+    said = shown(prepare(tmp_path, session, dict(NOTE, tool="exec", input=given)), session)
+    assert "No Synthesis code required" not in said and code(guards.check("exec", given, {}, str(tmp_path), session)) == code(said)
+
+
 def test_settings_review_covers_the_actual_change_and_invalidates_if_either_file_changes(
         tmp_path, compiled_runtime, principal, sender_session):
     file = tmp_path / "settings.json"

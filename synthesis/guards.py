@@ -7662,7 +7662,7 @@ def _shipped(path: str) -> bool:
 PLAIN_OPTIONS = _Pattern(r"-[BEIPSsqu]+")  # Python's options that only take away what it loads, or change no code it runs
 SETTERS = frozenset({"export", "declare", "typeset", "local", "alias", "hash", "enable", "builtin", "source", ".", "function", "read",
                      "mapfile", "readarray", "autoload", "getopts", "unset", "let", "vared", "zparseopts", "select"})  # each sets one
-READ_WORD = _Pattern(r"-[rse]*[adiknNptuA]?[\d\W]*|\d+|[^\w$`]?|[A-Za-z_]\w*")  # `read`'s: an option, its number or delimiter, a plain name
+READ_WORD = _Pattern(r"-[rse]*[adiknNptuA]?(?:\d+|[^\w$`]*)|\d+|[^\w$`]?|[A-Za-z_]\w*")  # `read`'s: an option, its number or delimiter, a name
 STARTUP = _Pattern(r"PYTHON\w*|DYLD_\w*|LD_\w*|PATH|HOME|BASH_ENV|ENV|TMPDIR|path|fpath|manpath|cdpath|module_path")  # zsh ties the last five
 DEFINES = _Pattern(r"(?:^|[\s;&|({])(?:function[ \t]+[^\s;&|()]|(?:functions|aliases|commands|builtins|path|fpath|manpath|cdpath|module_path)\["
                      r"|[^\s;&|()<>'\"=$]+[ \t]*\([ \t]*\)[ \t\n]*[{(])|\$\{\w+:{0,2}=")  # and a parameter expansion that assigns
@@ -7937,8 +7937,13 @@ def _plainly(words: list, where: str, text: str, found: list, given: list, asks:
 
     def moves(name: str) -> bool:  # a variable a program it starts is given, or one that moves what a program loads
         return name.upper() in upper or bool(STARTUP.fullmatch(name.upper()) or STARTUP.fullmatch(name.lower()))
-    if DEFINES.search(text) or any(moves(m[1]) for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)]) or any(
-            (os.path.basename(w[0]) in SETTERS and not (w[0] == "read" and all(READ_WORD.fullmatch(x) and not moves(x) for x in w[1:]))) or (
+    values = [m[1] for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)]]
+
+    def fills(w: list) -> bool:  # a `read` into variables of the line's own, none of which this guard reads with another value
+        names = [x for x in w[1:] if re.fullmatch(r"[A-Za-z_]\w*", x)] or ["REPLY"]
+        return w[0] == "read" and all(READ_WORD.fullmatch(x) for x in w[1:]) and not any(
+            moves(x) or x in values or re.search(rf"\$\{{{x}:?[-=?+]", text) for x in names)
+    if DEFINES.search(text) or any(map(moves, values)) or any((os.path.basename(w[0]) in SETTERS and not fills(w)) or (
                 w[0] == "set" and any(re.fullmatch(r"-\w*a\w*|allexport", x) for x in w[1:])) or (
                 w[0] in ("printf", "print") and any(x[:2] == "-v" for x in w[1:])) for w, _ in found):
         return "gives it an environment of its own (a value for a variable it may read, a function, an alias or a file read into the shell)"
@@ -16610,14 +16615,31 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
 HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eux]+)?[ \t]*\n")
 
 
+def _untold(words: list, where: str) -> bool:
+    """Whether a command starts what only the shell can work out: its program, or the script or the text it gives a shell or
+    an interpreter, once every value the line gives is put in."""
+    head = os.path.basename(words[0])
+    kind, _, given = ("file", 1, "".join(words[1:2])) if head in (".", "source") else _program(words) if (
+        SCRIPT.match(head) or UNREAD.match(head) or head in SHELLS) else ("", 0, "")
+    starts = [words[0]] * ("/" in words[0]) + [given] * (kind == "file")
+    return any(re.search(r"[$`]", os.path.join(where, w)) for w in starts) or any(w[:1] in ("$", "`") for w in (words[0], given))
+
+
 def _hook_lines(text: str, folder: str, config: dict, line: str, cwd: str) -> str:
     """The lines of a hook git runs, a sh or bash script this guard reads whole, for one that names a protected place: they
-    are judged as they would be typed in that folder. '' for any other program and for a hook that names a file the git
-    line itself writes, each judged by its path (December 24, 2026: a plain commit waited wherever the repository's own
-    hook runs an installed synthesis reader, which needs no code on a line of its own)."""
+    are judged as they would be typed in that folder, the hook's own path put where they say it. '' for any other program,
+    for a hook that names a file the git line itself writes, and for one that starts what only the shell can work out, each
+    judged by its path (December 24, 2026: a plain commit waited wherever the repository's own hook runs an installed
+    synthesis reader, which needs no code on a line of its own)."""
+    own = os.path.join(folder, shlex.split(text)[0])
     body, writes = _script_file(shlex.split(text), folder) or "", []
-    if body == TOO_LARGE or not HOOK_SHELL.match(body) or not _parse(body, folder)[1] or not _spells(
-            [body], [], folder, dict(os.environ), _protected_roots(config), []):
+    if body == TOO_LARGE or not HOOK_SHELL.match(body):
+        return ""
+    for said, value in ((r"\$(?:0(?!\w)|\{0\})", own), (rf'\$\{{0%/\*\}}|\$\(dirname (?:-- )?("?){re.escape(own)}\1\)', os.path.dirname(own)),
+                        (r"\$\(git rev-parse --show-toplevel(?: 2> ?/dev/null)?\)", folder)):  # git starts a hook at the top
+        body = re.sub(said, value.replace("\\", r"\\"), body)
+    if not _parse(body, folder)[1] or not _spells([body], [], folder, dict(os.environ), _protected_roots(config), []) or any(
+            words and _untold(words, where) for put in _variable_readings(body, False) for words, where in _parse(put, folder)[0]):
         return ""
     lands = [t for words, _ in _parse(line, cwd, writes=writes)[0] if words for t in _landing(words)] + [t for t, _ in writes]
     names = {os.path.basename(re.sub(r"/[*/]*$", "", t)) for t in lands if not t.startswith("/dev/")} - {""}

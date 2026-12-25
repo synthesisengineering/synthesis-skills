@@ -38,9 +38,9 @@ A run opens only what it needs in that folder. Every script that reaches a mailb
 
 ## Scheduled catch-all alias cleanup
 
-The schedule uses the installed runtime copy of `icloud_catchall_alias_purge.py` and the sealed inbox config. Configure your domains, spare recipients, exact alias allowlist, optional alias pattern and spare subject keywords in the config. Add any folders to report under `catchall.review_folders`. Run the program directly in its default dry-run mode and read what it lists before enabling a schedule: each address with its count, then the sender and subject of the first 60 messages per folder.
+The schedule uses the installed runtime copy of `icloud_catchall_alias_purge.py` and the sealed inbox config (the seal holds once the guard's sandbox is installed, as above). Configure your domains, spare recipients, exact alias allowlist, optional alias pattern and spare subject keywords in the config. Add any folders to report under `catchall.review_folders`. Run the program directly in its default dry-run mode and read what it lists before enabling a schedule: each address with its count, then the sender and subject of the first 60 messages per folder.
 
-On macOS, the first command prints the proposed plist and the second compares the installed one with the current runtime. Neither changes anything:
+On macOS, the first command prints the proposed plist and the second compares the installed one with the current runtime. Both start the job's own program with `--check`, which reads the config as a scheduled run would and stops before any sign-in, so a config it cannot use is refused here and not every ten minutes. Neither changes anything:
 
 ```bash
 python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-inbox-cleanup/scripts/catchall_purge_agent.py" install --dry-run
@@ -49,7 +49,9 @@ python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-inbox-cleanup/scripts/c
 
 The same script with `install --yes` writes the plist and loads the schedule. A job that runs with no one asking waits for the principal’s code, as `uninstall --yes` does. The schedule itself runs the interpreter pinned by the runtime with `-I -S -B`. The first run starts on load, and subsequent runs start every ten minutes. The schedule passes `--apply` to move matching INBOX messages to Trash.
 
-`check` also reads back the program, arguments and interval launchd loaded from the plist. Before replacing a loaded schedule, the installer checks the previous definition and saves a recovery copy. If unloading the previous job times out, the installer checks whether it is still registered and reloads it if needed. If loading the replacement fails, the installer restores the previous plist and checks its registration. A failed recovery reports where to find the saved definition. Each run logs its start, end and number of headers received per folder in `~/Library/Logs/synthesis-inbox-cleanup/catchall-purge.log`. `uninstall --yes` stops the schedule and moves its plist to the account Trash.
+`check` also reads back the program, arguments and interval launchd loaded from the plist. Before replacing a loaded schedule, the installer checks the previous definition and saves a recovery copy. launchd may still be ending a run of the job when it is asked to take it out, so the installer waits up to 30 seconds until launchd lists the job no more; after that it stops and says to run `check` again in a minute. If loading the replacement fails, or launchd's account of a first install cannot be read, the installer puts back what was there before, the previous schedule or none. A failed recovery reports where to find the saved definition. `install` and `check` also name any other launch agent that starts this purge, such as an older one of your own: take that one out once the new one has run.
+
+Each run logs its start and end, the messages moved or matched and the headers read per folder, and any error, in `~/Library/Logs/synthesis-inbox-cleanup/catchall-purge.log`; no address, sender or subject. `uninstall --yes` stops the schedule and moves its plist to the account Trash.
 
 ## Workspace scoping — inbox cleanup as a chief-of-staff duty (v1.5.0)
 

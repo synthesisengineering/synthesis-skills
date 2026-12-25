@@ -1372,10 +1372,13 @@ sends waits as a send.
   a code wherever the hook runs an installed script, such as the meeting check that `synthesis-meeting-transcripts` tells
   people to add: 34 of the 315 commit lines recorded in three such repositories in December 2026, for a script that needs no
   code on a line of its own. A sh, bash or dash hook the guard reads whole is now judged by the lines it holds, each as if
-  typed at the top of the working tree: one that would wait there makes the commit wait. It is still judged by its path when
-  the git command does not stand on the line itself (an alias, `bash -c '…'`), when the line gives a program it starts an
-  environment (`PYTHONPATH=lib git commit`, `env`, `export`, a function, a file read into the shell), when it writes a file
-  the hook's text names, and when the hook's first line names any other program.
+  typed at the top of the working tree: one that would wait there makes the commit wait. Its own path is put where its lines
+  say it (`$0`, `$(dirname "$0")`), so a script it starts from beside itself is read as well. It is still judged by its path,
+  and waits, when git runs through an alias or another program (`timeout`, `nohup`, `command`; one a shell runs for the line,
+  as in `bash -c '…'`, counts as on the line itself), when the line gives a program it starts an environment
+  (`PYTHONPATH=lib git commit`, `env`, `export`, a function, a file read into the shell), when it writes a file the hook's
+  text names, when the hook starts what only the shell can work out (`"$1"`, `. "$file"`, a text a file holds), and when the
+  hook's first line names any other program.
 - **A planted hook:** a write into a repository's `.git/hooks` or `.githooks`, into any git dir's own `hooks` folder (a
   bare repository's), or into a folder `core.hooksPath` names other than synthesis's own, by the file tools or the shell,
   and a `git config` that sets any key naming a program git runs (`core.hooksPath` other than synthesis's folder or

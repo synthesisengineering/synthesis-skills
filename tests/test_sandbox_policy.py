@@ -845,6 +845,45 @@ def test_job_environment_names_ordinary_relative_catalog_files(mac, monkeypatch)
                           (prefix + "REPORT_DIR", (str(work / "reports"),), "uses")}
 
 
+HANDED = {  # a job's keys, WORK the folder a session may write, and what the check names of them
+    "a second folder of a module path": ({"EnvironmentVariables": {"PYTHONPATH": "/Library/lib:WORK/lib"}}, "EnvironmentVariables.PYTHONPATH", "WORK/lib", "uses"),
+    "a library loaded into it": ({"EnvironmentVariables": {"DYLD_INSERT_LIBRARIES": "/usr/lib/a.dylib:WORK/b.dylib"}},
+                                 "EnvironmentVariables.DYLD_INSERT_LIBRARIES", "WORK/b.dylib", "uses"),
+    "an option that loads a file": ({"EnvironmentVariables": {"NODE_OPTIONS": "--no-warnings --require=WORK/x.js"}},
+                                    "EnvironmentVariables.NODE_OPTIONS", "WORK/x.js", "uses"),
+    "a file that starts it": ({"KeepAlive": {"PathState": {"WORK/go": True}}}, "KeepAlive.PathState", "WORK/go", "watches"),
+    "a socket": ({"Sockets": {"Listeners": {"SockPathName": "WORK/s.sock"}}}, "Sockets.Listeners", "WORK/s.sock", "opens"),
+    "one of several sockets": ({"Sockets": {"Listeners": [{"SockServiceName": "80"}, {"SockPathName": "WORK/s.sock"}]}},
+                               "Sockets.Listeners", "WORK/s.sock", "opens"),
+    "a watched path given as one string": ({"WatchPaths": "WORK/in"}, "WatchPaths", "WORK/in", "watches"),
+}
+
+
+@pytest.mark.parametrize("name", list(HANDED))
+def test_whatever_launchd_opens_or_hands_a_job_is_named_with_its_field(mac, monkeypatch, name):
+    work = mac / "work"
+    work.mkdir()
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    keys, field, path, use = json.loads(json.dumps(HANDED[name]).replace("WORK", str(work)))
+    _agent(mac, "com.example.job", ["/usr/bin/true"], **keys)
+    assert sandbox.loose_commands() == ([("~/Library/LaunchAgents/com.example.job.plist " + field, (path,), use)], [])
+
+
+@pytest.mark.parametrize("linked", ["the file", "the folder"])
+def test_a_schedule_behind_a_link_is_named_where_a_session_may_write_the_file_it_leads_to(mac, monkeypatch, linked):
+    """A dotfiles folder, or a kit that links its job in, leaves one like this: launchd opens the schedule itself first of all."""
+    work, folder = mac / "work", mac / "Library" / "LaunchAgents"
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    _agent(mac, "com.example.job", ["/usr/bin/true"])
+    assert sandbox.loose_commands() == ([], [])
+    work.mkdir()
+    link, real = (folder / "com.example.job.plist", work / "job.plist") if linked == "the file" else (folder, work / "agents")
+    link.rename(real)
+    link.symlink_to(real)
+    named = [("~/Library/LaunchAgents/com.example.job.plist", (os.path.realpath(real),), "lies at")]
+    assert sandbox.loose_commands() == (named if linked == "the file" else [], [])  # the folder is sealed where it leads too
+
+
 def test_relative_launchd_watch_reports_its_field_when_the_location_is_unknown(mac, monkeypatch):
     monkeypatch.setattr(sandbox, "_write_area", lambda: [])
     _agent(mac, "com.example.catalog", ["/usr/bin/true"], WatchPaths=["incoming"])

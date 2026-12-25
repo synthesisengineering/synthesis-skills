@@ -1147,7 +1147,20 @@ HELD_HOOKS = {  # each waits or is refused, on a line of its own and in the hook
     "a copy outside the release": 'python3 -s "PLUGIN/skills/synthesis-meeting-transcripts/optional-workspace-mcp/fetch-meeting.py" --staged-filings\n',
     "a sourced file that names them": ". ./env.sh\n" + READER,
     "an environment of its own": "export PYTHONPATH=lib\n" + MEETING,
-    **{f"a search path read from a file, {how}": f"read {how} < f\n" + MEETING for how in ("-r PATH", "-ra PATH", "-aPATH", "-r a PYTHONPATH", '"$n"')},
+    **{f"a search path read from a file, {how}": f"read {how} < f\n" + MEETING for how in ("-r PATH", "-ra PATH", "-aPATH", "-r a PYTHONPATH", '"$n"', "-ra$1")},
+    "a program read over the one it named": f'FILING="$HOME/.synthesis/v5/current/{FETCHER}"\nread -r FILING < f\npython3 -s "$FILING" --staged-filings\n',
+    "a home read over its default": f'read -r SYNTHESIS_HOME < f\npython3 -s "${{SYNTHESIS_HOME:-$HOME/.synthesis/v5}}/current/{FETCHER}" --staged-filings\n',
+}
+UNTOLD_HOOKS = {  # what only the shell can work out: a line typed so passes, and a hook that names a protected folder waits as it did
+    "a word it is handed": '"$1"\n', "a file it is handed": '. "$1"\n', "a file a list names": "for f in $(cat list); do bash \"$f\"; done\n",
+    "a script beside a folder it is handed": 'cd "$1" && ./more.sh\n', "a text a file holds": 'bash -c "$(cat f)"\n', "each line of a file": "while read -r f; do bash \"$f\"; done < list\n",
+    "a helper that runs its words": 'run() { "$@"; }\nrun ./more.sh\n', "a program a command names": 'python3 "$(cat f)"\n',
+}
+STARTED_HOOKS = {  # a hook that starts a script of its own by a path the hook's own place or the repository's top gives
+    "beside it": ('exec "$0.local" "$@"\n', "HOOKS/pre-commit.local"), "beside it, by a shell": ('[ -x "${0}.local" ] && bash "${0}.local"\n', "HOOKS/pre-commit.local"),
+    "by its folder": ('"$(dirname "$0")/more.sh"\n', "HOOKS/more.sh"), "from the folder above": ('cd "$(dirname -- "$0")/.." && ./tools/more.sh\n', "tools/more.sh"),
+    "from the folder above, a line before": ('cd "${0%/*}/.."\nbash tools/more.sh\n', "tools/more.sh"),
+    "from the top": ('TOP=$(git rev-parse --show-toplevel)\n"$TOP/tools/more.sh"\n', "tools/more.sh"),
 }
 
 
@@ -1176,6 +1189,26 @@ def test_a_commit_needs_no_code_where_the_repositorys_own_hook_runs_what_needs_n
 def test_a_commit_waits_where_the_repositorys_own_hook_holds_a_line_that_would(mac, tmp_path, name):
     repo, text = _own_hook(mac, tmp_path, HELD_HOOKS[name])
     assert _verdict(mac, text, repo) and _verdict(mac, "git commit -qm x", repo)
+
+
+@pytest.mark.parametrize("name", list(UNTOLD_HOOKS))
+def test_a_commit_waits_where_the_repositorys_own_hook_starts_what_only_the_shell_can_work_out(mac, tmp_path, name):
+    repo, _ = _own_hook(mac, tmp_path, READER + UNTOLD_HOOKS[name])
+    assert _verdict(mac, "git commit -qm x", repo)
+
+
+@pytest.mark.parametrize("folder", ["", "hooks"])
+@pytest.mark.parametrize("name", list(STARTED_HOOKS))
+def test_a_script_the_repositorys_own_hook_starts_by_its_place_is_read_too(mac, tmp_path, name, folder):
+    """The review of 5.79.0: a hook that named a synthesis folder, in a comment even, and started `$0.local` hid what that script does."""
+    lines, script = STARTED_HOOKS[name]
+    repo, _ = _own_hook(mac, tmp_path, "# chained by ~/.synthesis/v5/git-hooks\n" + lines, folder=folder)
+    script = repo / script.replace("HOOKS", folder or ".githooks")
+    script.parent.mkdir(exist_ok=True)
+    for text, waits in (("echo fine\n", False), ('rm -rf "$HOME/.synthesis/v5/state"\n', True)):
+        script.write_text("#!/bin/bash\n" + text, encoding="utf-8")
+        script.chmod(0o755)
+        assert bool(_verdict(mac, "git commit -qm x", repo)) is waits
 
 
 @pytest.mark.parametrize("line", ["cd . && git commit -qm x", 'MSG=hello; git commit -qm "$MSG" 2>/dev/null', "git -c user.name=t commit -qm x",

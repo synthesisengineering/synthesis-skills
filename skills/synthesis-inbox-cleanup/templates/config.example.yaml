@@ -47,7 +47,9 @@ catchall:
   spare_subject_keywords:
     # - other-person-domain
 
-  # Alias cleanup keeps a message when any catch-all recipient is allowed.
+  # Alias cleanup keeps a message when any address on its To and Cc lines is
+  # listed here or under spare_recipients, whatever that address's domain. It
+  # goes by the address alone: rules.yaml, never_touch included, is not read.
   alias_allowlist: []
   # Example: alias_allowlist: [editor@example.com]
   # Optional regular expression matched from the start of each address.

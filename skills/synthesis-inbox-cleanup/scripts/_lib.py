@@ -289,4 +289,4 @@ def connect(readonly=True, *, select_inbox=True):
                     pass
                 sys.exit(f"ERROR: cannot select INBOX after login: {exc}")
         return M, u
-    sys.exit(f"ERROR: IMAP login failed for {USER_CANDIDATES}: {last}")
+    sys.exit(f"ERROR: IMAP login failed for each of the {len(USER_CANDIDATES)} account names in config.yaml: {last}")

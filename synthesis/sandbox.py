@@ -624,33 +624,31 @@ def _claude_settings() -> list:
 
 
 def _launch_paths(spec: dict, start: str):
-    """Yield the field, path and use for launchd's declared files and literal paths passed to the job."""
-    for key, use in (("StandardInPath", "reads"), ("StandardOutPath", "writes"), ("StandardErrorPath", "writes"),
-                     ("WatchPaths", "watches"), ("QueueDirectories", "watches")):
-        value = spec.get(key)
-        if key in ("WatchPaths", "QueueDirectories"):
-            entries = value if isinstance(value, list) else ()
-        else:
-            entries = (value,)
-        for path in entries:
-            if isinstance(path, str) and path:
-                yield key, path, use
-    environment = spec.get("EnvironmentVariables")
-    if not isinstance(environment, dict):
-        return
-    for key, value in environment.items():
+    """Yield the field, path and use for each file launchd itself opens or watches and each literal path it hands the job."""
+    def under(key):
+        return spec[key] if isinstance(spec.get(key), dict) else {}
+    alive = under("KeepAlive").get("PathState")
+    sockets = [(f"Sockets.{name}", socket.get("SockPathName"), "opens") for name, given in under("Sockets").items()
+               for socket in (given if isinstance(given, list) else [given]) if isinstance(socket, dict)]
+    for key, value, use in [("StandardInPath", spec.get("StandardInPath"), "reads"), ("StandardOutPath", spec.get("StandardOutPath"), "writes"),
+                            ("StandardErrorPath", spec.get("StandardErrorPath"), "writes"), ("WatchPaths", spec.get("WatchPaths"), "watches"),
+                            ("QueueDirectories", spec.get("QueueDirectories"), "watches"),
+                            ("KeepAlive.PathState", list(alive) if isinstance(alive, dict) else None, "watches"), *sockets]:
+        yield from ((key, path, use) for path in (value if isinstance(value, list) else [value]) if isinstance(path, str) and path)
+    for key, value in under("EnvironmentVariables").items():
         if not isinstance(value, str):
             continue
         field = "EnvironmentVariables." + key
-        if key == "PATH":
-            for directory in value.split(os.pathsep):
-                yield field, str(Path(start) / directory), "searches"
-        elif value:
-            candidate = Path(start) / value
-            explicit = os.path.isabs(value) or value in (".", "..") or value.startswith(("./", "../"))
+        for part in [value] if "://" in value else value.split(os.pathsep):  # a list of folders, as PATH and PYTHONPATH hold
+            candidate = str(Path(start) / part)
+            explicit = os.path.isabs(part) or part in (".", "..") or part.startswith(("./", "../"))
             path_field = key.rsplit("_", 1)[-1] in ("FILE", "DIR", "DIRECTORY", "PATH")
-            if explicit or ("://" not in value and (path_field or os.path.lexists(candidate))):
-                yield field, str(candidate), "uses"
+            if key == "PATH":
+                yield field, candidate, "searches"
+            elif part and (explicit or ("://" not in value and (path_field or os.path.lexists(candidate)))):
+                yield field, candidate, "uses"
+            elif "://" not in value:  # an option that holds one, as NODE_OPTIONS does
+                yield from ((field, path, "uses") for path in re.findall(r"(?:^|[\s=,;'\"])(/[^\s,;'\"]+)", part))
 
 
 def _commands() -> tuple:
@@ -689,6 +687,7 @@ def _commands() -> tuple:
     found += [(f"{tilde(codex / 'config.toml')} mcp_servers.{name}", [spec["command"], *doctor.toml_strings(spec.get("args"))], {}, None)
               for name, spec in (servers.items() if isinstance(servers, dict) else ()) if isinstance(spec, dict) and isinstance(spec.get("command"), str)]
     for plist in sorted((Path.home() / "Library" / "LaunchAgents").glob("*.plist")):
+        declared.append((tilde(plist), (os.path.realpath(plist),), "lies at"))  # where a link stands in its place; its folder is sealed
         try:
             spec = plistlib.loads(plist.read_bytes())
         except OSError as exc:

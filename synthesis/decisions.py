@@ -128,12 +128,13 @@ def prepare(filename, session):
 
 def _handed(tool, given, session):
     """The input this hook gets when the call is made. Codex hands a shell call's command and folder alone (its exec_command.rs,
-    0.180), so what the call says of the sandbox, its reason and its shell reach no check: a preview judged with them asked
-    for a code the action itself never waits for (December 23 and 24, 2026: 64 of the principal's 209 codes)."""
+    0.180), and a code-mode call's text, so what the call says of the sandbox, its reason and its shell reach no check: a
+    preview judged with them asked for a code the action itself never waits for (December 23 and 24, 2026: 64 of the
+    principal's 209 codes)."""
     from synthesis import guards
     if paths.harness(session) != "codex" or not guards.shell_tool(tool):
         return given
-    return {key: value for key, value in given.items() if key in ("command", "cmd", "workdir")}
+    return {key: value for key, value in given.items() if key in ("command", "cmd", "workdir", "input", "code")}
 
 
 def _proposal(reference, cwd, session):

@@ -99,7 +99,9 @@ Spare-rules live in `~/.synthesis/inbox-cleanup/config.yaml` — exact recipient
 
 ### Review catch-all aliases across senders
 
-Run `icloud_catchall_alias_purge.py` to count and list messages in INBOX and any `catchall.review_folders`. The command reads every To and Cc line, one that is written wrongly too. It keeps a message if a catch-all address anywhere on those lines matches the exact allowlist, a spare recipient or the alias pattern, or if the subject contains a spare keyword. Read the addresses, senders and subjects it lists before adding `--apply`, which moves the matching INBOX messages to Trash and prints counts alone. Review folders open read-only in both modes.
+Run `icloud_catchall_alias_purge.py` to count and list messages in INBOX and any `catchall.review_folders`. The command reads every To and Cc line, one that is written wrongly too. It keeps a message if an address on those lines, of any domain, is on the exact allowlist or among the spare recipients, if a catch-all address there matches the alias pattern, or if the subject contains a spare keyword, however it is encoded. Read the addresses, senders and subjects it lists before adding `--apply`, which moves the matching INBOX messages to Trash and prints counts alone. `--apply` refuses to run while the config names no address in use, since it would then take every message to the domain. Review folders open read-only in both modes.
+
+The purge goes by the address alone, whoever the sender. It opens no `rules.yaml`, so `never_touch` does not hold a message here: a sender you trust that writes to an address you never gave out is what this cleanup is for. To keep such mail, allow the address it writes to.
 
 The optional macOS schedule runs the same command every ten minutes. See [setup and scoping](setup-and-scoping.md#scheduled-catch-all-alias-cleanup).
 
