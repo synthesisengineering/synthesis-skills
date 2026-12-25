@@ -73,8 +73,10 @@ inbox. So since then:
 - **A wake asked for inside a sandbox is started by a hook.** A sandboxed shell cannot write in the recipient's harness
   folder, and that folder stays closed to it, since it holds the records the guard reads approvals in. So `--wake`
   leaves the wake on the board there, and `msg` says `a hook wakes it from outside this sandbox, at the latest when this
-  turn ends`. The next hook of any session on the machine starts it, once, with the same fixed text and the harness's
-  command from where it installs itself. If that fails, the sender gets a board message that says why.
+  turn ends`. The next hook of any session on the machine that no sandbox holds starts it, with the same fixed text, the
+  harness's command from where it installs itself, and none of the programs a session's PATH names; eight wakes at a time.
+  If the wake fails, the session that left it gets a board message that says why; of two that left one for the same
+  session at once, the one whose wake was tried.
 
 `synthesis wake <session>` wakes a session for mail that was sent without `--wake`. It says so when the session has no
 unread message, and then runs nothing.

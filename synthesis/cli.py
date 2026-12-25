@@ -170,6 +170,8 @@ def cmd_wake(args) -> int:
         how = wait.wake(target, me, outside=bool(args.asked_by)) if wait.unread(target.session) else "it has no unread message"
     except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
+        if args.asked_by:  # started by a hook, where no one reads what it prints
+            wait.unwoken(me, args.to, str(exc))
         return 1
     print(f"{args.to}: {how}")
     return 0
@@ -191,11 +193,17 @@ def cmd_msg(args) -> int:
         print(f"Delivery unverified ({sent.name}). Check the destination inbox before retrying. {exc}", file=sys.stderr)
         return 1
     reached, name = posted.get("session"), args.to.strip()[len("project:"):]
-    how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target, me)}" if args.wake else "") if target
+
+    def nudged(seat) -> str:
+        try:
+            return wait.wake(seat, me)
+        except OSError as exc:  # the message is delivered all the same
+            return f"it could not be woken ({exc})"
+    how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {nudged(target)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
            else f"no session is bound to {name} now: it is kept for the next one that runs `synthesis resume {name}`")
     if args.wake and not reached:  # a kept message names no one session: each live session on the project is nudged, once
-        how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or wait.wake(s, me)}" for s in board.sessions()
+        how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or nudged(s)}" for s in board.sessions()
                        if s.project == name and s.reachable and s.session != me)
     print(f"sent to {args.to}: {how}")
     if posted.get("assignment"):

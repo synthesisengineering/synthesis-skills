@@ -5610,14 +5610,18 @@ CORE_BUDGET += 40 + 2 + 2
 PLUGIN_BUDGET += 40 + 2 + 2 + 225 + 427 + 14
 
 # 5.80.0 In the sandbox's pilot a chat could wake no Codex chat (2026-12-25): Codex lies inside its app, on no PATH, and a sandboxed
-# shell cannot write in Codex's folder. CORE, 54 more: hook.py 16, each wake left on the board started from outside the sandbox
-# (_asked_wakes 13 with its 2 blank lines, its call 1); cli.py 18, `synthesis wake` for mail sent without one (cmd_wake 12 with its 2
-# blank lines, its options 4), which the hook runs too; wait.py 14 (wake: left for a hook from inside a sandbox 4, or where no call
-# tells of one 3; the command found as the doctor finds it 1; the sender told of a wake a hook could not start 2; its docstring 3 and
-# imports 1); board.py 5, the mark a wake is left as (ask_wake 3 with its 2 blank lines); and sandbox.py 1, why the Console's
-# settings are sealed too.
-CORE_BUDGET += 16 + 18 + 14 + 5 + 1
-PLUGIN_BUDGET += 16 + 18 + 14 + 5 + 1
+# shell cannot write in Codex's folder. CORE, 81 more: hook.py 25, each wake left on the board started from outside the sandbox
+# (_asked_wakes: its signature and docstring 4, the folder read through no link and up to a limit 6, a hook that runs in a sandbox
+# leaves them 3, each started and its sender told where it cannot be 8, 2 blank lines), its call 1, and the event's own answer out
+# before it 1; cli.py 26, `synthesis wake` for mail sent without one (cmd_wake 14 with the sender told of a refusal 2, 2 blank lines,
+# its options 4), which the hook runs too, and a message said to be delivered though its wake was not left (cmd_msg 6); wait.py 19,
+# the sender told (unwoken 3 with its 2 blank lines) and wake 14 (left for a hook from inside a sandbox 4, or where no call tells of
+# one 3; the command found as the doctor finds it 1; the sender told of one a hook could not start 2; its docstring 3 and imports 1);
+# board.py 5, the mark a wake is left as (ask_wake 3 with its 2 blank lines); update.py 4, what a hook starts takes no program from
+# the session's own PATH (the PATH 1, its use 1, why 2); paths.py 1, a folder no one has made yet costs a hook call no module; and
+# sandbox.py 1, why the Console's settings are sealed too.
+CORE_BUDGET += 25 + 26 + 19 + 5 + 4 + 1 + 1
+PLUGIN_BUDGET += 25 + 26 + 19 + 5 + 4 + 1 + 1
 
 
 def test_core_stays_within_its_budget():

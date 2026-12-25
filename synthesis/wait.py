@@ -126,6 +126,11 @@ def watching(session_id: str, sender: str, held: list | None = None) -> str:
     return "it is watching and " + ("wakes within seconds" if every < 10 else f"checks every {said(every)}") if every else ""
 
 
+def unwoken(sender: str, session_id: str, why: str) -> None:
+    """Tell a sandboxed session, which left its wake to a hook and went on, that it failed, and why."""
+    board.notify(sender, session_id, f"Your wake did not reach this session ({why}). It reads your message at its next prompt.")
+
+
 def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) -> str:
     """Nudge an idle session through its own harness, where a command can: the text is fixed and points at the inbox. A
     harness runs what it queued only when the turn running ends and cannot take it back, so a seat holds one wake
@@ -155,7 +160,7 @@ def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) ->
         failed = type(exc).__name__
     paths.remove(board._wake(target.session))  # nothing was queued, so the next message tries again
     if outside:
-        board.notify(sender, target.session, f"Your wake did not reach this session ({failed}). It reads your message at its next prompt.")
+        unwoken(sender, target.session, failed)
     elif inside is None:  # not macOS, where no system call tells: a sandbox may be why it failed
         board.ask_wake(target.session, sender)
         return f"it could not be woken from here ({failed}); {left}"
