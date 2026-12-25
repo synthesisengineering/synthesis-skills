@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.81.0] - 2026-12-25
+
+### Changed
+
+- Everyday programs work in the sandbox that setup stages for Claude Code. In a pilot on one Mac, GitHub's command-line tool `gh` failed on every call and no program could list processes, so each such command would have waited for your code to run outside. The staged settings now name the hosts of GitHub and Bitbucket and open two services of macOS: the one that checks certificates, which `gh` asks, and the one that lists processes, which `pgrep` asks. Neither writes a file for a chat's shell, and every folder the guard rests on stays sealed. Data can leave through a named host and, as Claude Code's documentation warns, through the certificate service; this sandbox protects the guard's own files and does not keep data in. Local ports, Apple events, sockets and Docker stay closed, since each can act for a shell with full access. If you have installed the administrator file already, `synthesis doctor` names the step that brings it up to date.
+- `synthesis-onboarding` lists what Claude Code's sandbox stops and what a chat can use in its place, from `ps` and `mktemp` to a Git remote over SSH. When a Claude chat asks to run a command outside the sandbox, the guard points it to that list, so it asks you only where nothing inside will do.
+
 ## [5.80.0] - 2026-12-25
 
 ### Added

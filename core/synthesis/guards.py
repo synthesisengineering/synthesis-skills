@@ -17155,7 +17155,10 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
     return (f"This command runs {how}: `{command[:300]}`. There nothing keeps it out of the sealed approvals, the runtime the "
             "guard runs or the harnesses' settings, so it waits for the principal's code of exactly this command. Show them the "
             f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. A command "
-            "the sandbox allows needs no code: run it inside the sandbox where it can.")
+            "the sandbox allows needs no code: run it inside the sandbox where it can." + (
+                " What fails there, and what to use in its place, stands in the synthesis-onboarding skill's references/harness-install.md, "
+                "\"Everyday programs in the sandbox\": read that first, and withdraw this ask if something there will do."
+                if asked[:1] in ([], [UNSANDBOXED[0][0]]) else ""))  # Claude Code's own calls: another harness's sandbox has other rules
 
 
 def _file_step(command: str, cwd: str) -> str | None:
