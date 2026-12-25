@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import shlex
 import subprocess
 import sys
@@ -91,6 +92,8 @@ def test_claude_codes_managed_settings_are_the_design_notes_file(mac):
                                                  "~/Library/Application Support/Claude/claude-code"]}},
         "permissions": {"deny": DESIGN_DENY, "ask": ["Bash(dangerouslyDisableSandbox:true)"]}}
     assert json.loads(sandbox.expected("claude")) == sandbox.claude_managed()
+    for host in sandbox.claude_managed()["sandbox"]["network"]["allowedDomains"]:  # a `*` anywhere but first matches nothing
+        assert re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+", host), host
 
 
 def test_every_sealed_folder_of_the_synthesis_home_comes_from_one_list(mac, monkeypatch):
@@ -699,8 +702,8 @@ def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_h
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS's Seatbelt")
 def test_a_process_is_found_inside_the_sandbox_only_through_the_service_the_settings_name(mac, need_sandbox):
-    """No sandbox starts `ps`, a setuid program, so `pgrep` is how a sandboxed chat sees whether its own job still runs, and
-    it asks a service for the list. Claude Code's sandbox keeps that service shut unless the settings name it: in the pilot
+    """macOS starts no setuid program in a sandbox, `ps` among them, so `pgrep` is how a sandboxed chat sees whether its own job
+    still runs, and it asks a service for the list. Claude Code's sandbox keeps that service shut unless the settings name it: in the pilot
     of 2026-12-25 neither program worked."""
     shut = "(version 1)(deny default)(allow file-read*)(allow process*)(allow sysctl-read)"
     named = "".join(f'(allow mach-lookup (global-name "{s}"))' for s in sandbox.claude_managed()["sandbox"]["network"]["allowMachLookup"])

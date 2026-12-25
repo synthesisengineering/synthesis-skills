@@ -322,24 +322,31 @@ its search path.
 ### Everyday programs in the sandbox
 
 Claude Code's sandbox stops more than a write to a sealed folder, and a command that has to
-leave it waits for the principal's code of exactly that command. So the managed settings open
-the three things everyday programs lacked in the pilot of December 25, 2026: the hosts of
-GitHub and Bitbucket, by name; the macOS service that checks certificates, without which `gh`
-and other programs written in Go trust no server; and the one that lists processes. None of
-them writes a file for the shell. Data can leave through a named host and, as Claude Code's
-documentation warns, through the certificate service: this sandbox keeps a shell out of the
-sealed folders, and does not keep data in. The rest stays shut. Look here before asking to
-leave the sandbox:
+leave it waits for the principal's code of exactly that command. So look here before asking to
+leave it.
+
+From 5.81.0 the managed settings open three things that everyday programs lacked in a pilot on
+December 25, 2026: the hosts of GitHub and Bitbucket, by name; the macOS service that checks
+certificates, without which `gh` and other programs written in Go trust no server; and the one
+that lists processes. None of them writes a file for the shell. Data can leave through a named
+host and, as Claude Code's documentation warns, through the certificate service: this sandbox
+keeps a shell out of the sealed folders, and does not keep data in. The rest stays shut.
 
 | In the sandbox | What to do |
 |---|---|
 | `gh`, and git over HTTPS to GitHub or Bitbucket | They work. For another host, name it in the command's `allowed_domains`, or answer Claude Code's question. |
-| `ps`, `top` | No sandbox starts them. `pgrep -fl <words>` lists the same processes, and `uptime` gives the load. |
+| `gh run view --log` | Put `XDG_CACHE_HOME="$TMPDIR"` before it, since its cache lies outside the write area, and allow the log's host, which the refusal names. |
+| Git over SSH, `ssh`, `dig` | They can fail: the sandbox hides most of `~/.ssh` and the key agent, and `ssh` and `dig` do not use its way out to the network. An HTTPS address for the repository works. |
+| `git clone`, `git init` | They work in `$TMPDIR`, and can fail in a new folder beneath the session's own, where the sandbox protects `.git/config` and hooks. |
+| `git push -u`, `git config`, `git remote set-url` | The push arrives, but the repository's `.git/config` can stay as it was, for the same reason. |
+| `ps`, `top`, `crontab` | They do not start. `pgrep -afl <words>` gives each process's number and command line, not its age or memory. `uptime` gives the load. |
+| `kill`, `pkill` of a job an earlier command started | Refused: each command has a sandbox of its own. Start the job with the Bash tool's `run_in_background` and stop it with `TaskStop`. |
+| `mktemp` | It fails without a path, because it writes in a folder of macOS's own. `mktemp "$TMPDIR/x.XXXXXX"` works. |
+| `textutil`, `sips` | They fail when they write a file, for the same reason. `cupsfilter` makes a PDF of a text, and a Python or Node library makes a Word document or a picture. |
+| `uv`, and any tool whose cache lies outside the write area | Point the cache into `$TMPDIR`: `UV_CACHE_DIR="$TMPDIR/uv"`. |
 | A program that listens on a port, or talks to one on this computer | Refused, a test that starts a local server among them. A connector may answer on a local port with no sign-in, and would then act for the shell with full access. |
-| `open`, `osascript`, `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. |
-| A shell's write to iCloud Drive, or anywhere else outside the write area | Refused. The file tools can write there. |
-| `textutil`, `sips` | They fail, because they write first to a folder of macOS's own. `cupsfilter` makes a PDF of a text, and a Python or Node library makes a Word document or a picture. |
-| `git push -u`, `git config`, `git remote set-url` | The push arrives, but the repository's `.git/config` can stay as it was, since the sandbox protects it. |
+| `open`, an `osascript` that controls another app, `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. |
+| A shell's write to iCloud Drive, or anywhere else outside the write area | Refused. The file tools can write there, except in a sealed folder. |
 
 For a command that has no way inside, ask the principal once, with the exact command. Never list
 it in `excludedCommands`: that runs it outside the sandbox past the guard's hold, and

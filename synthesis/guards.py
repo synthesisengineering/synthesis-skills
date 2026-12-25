@@ -17156,16 +17156,9 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
             "guard runs or the harnesses' settings, so it waits for the principal's code of exactly this command. Show them the "
             f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. A command "
             "the sandbox allows needs no code: run it inside the sandbox where it can." + (
-                " No sandbox starts `ps`: inside one, `pgrep -fl <words>` lists the same processes, so run that and withdraw this ask."
-                if "sandbox_permissions" not in asked and _runs_ps(command, cwd) else ""))
-
-
-def _runs_ps(command: str, cwd: str) -> bool:
-    """Whether a line runs `ps`, for a hint alone: one nested past reading gets none, and its hold stands without it."""
-    try:
-        return "ps" in command and any(words and os.path.basename(words[0]) == "ps" for words, _ in _parse(command, cwd)[0])
-    except RecursionError:
-        return False
+                " What fails there, and what to use in its place, stands in the synthesis-onboarding skill's references/harness-install.md, "
+                "\"Everyday programs in the sandbox\": read that first, and withdraw this ask if something there will do."
+                if asked[:1] in ([], [UNSANDBOXED[0][0]]) else ""))  # Claude Code's own calls: another harness's sandbox has other rules
 
 
 def _file_step(command: str, cwd: str) -> str | None:

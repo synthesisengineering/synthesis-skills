@@ -5623,13 +5623,12 @@ PLUGIN_BUDGET += 40 + 2 + 2 + 225 + 427 + 14
 CORE_BUDGET += 25 + 26 + 19 + 5 + 4 + 1 + 1
 PLUGIN_BUDGET += 25 + 26 + 19 + 5 + 4 + 1 + 1
 
-# 5.81.0 In the sandbox's pilot `gh` failed on every call and no program could list a process (2026-12-25), so each would have
-# waited for a code outside the sandbox. CORE, 19 more: sandbox.py 9, what Claude Code's managed settings open (OPEN 2), why each
-# is open, what that costs and what stays shut 6, and the docstring that names it 1; and guards.py 10, a chat that asks to leave the sandbox for
-# `ps` is told of the program that answers inside 2, and _runs_ps 8, which reads the line for it and lets the hold stand where
-# the line nests past reading (the first form raised there, and the hold lost its reason).
-CORE_BUDGET += 9 + 2 + 8
-PLUGIN_BUDGET += 9 + 2 + 8
+# 5.81.0 In the sandbox's pilot `gh` failed on every call and no program could list processes (2026-12-25), so each would have
+# waited for a code outside the sandbox. CORE, 12 more: sandbox.py 9, what Claude Code's managed settings open (OPEN 2), why each
+# is open, what that costs and what stays shut 6, and the docstring that names it 1; and guards.py 3, the hold of a command
+# outside that sandbox names the list of what works inside it.
+CORE_BUDGET += 9 + 3
+PLUGIN_BUDGET += 9 + 3
 
 
 def test_core_stays_within_its_budget():

@@ -13,8 +13,6 @@ readers follow at all (here, 1,500 levels of `"$(`) waits for the principal's co
 
 import json
 
-import pytest
-
 from synthesis import guards, paths
 
 PROGRAM = ("python3 -c 'import sys,json,pathlib; p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text()); "
@@ -62,15 +60,12 @@ def test_a_line_nested_past_what_the_readers_follow_waits_with_a_plain_reason(tm
     assert guards.check("Bash", {"command": NESTED}, {}, cwd=str(tmp_path), session=session) is None  # one code, once
 
 
-@pytest.mark.parametrize("tool, call", [
-    ("exec_command", {"cmd": NESTED, "sandbox_permissions": "require_escalated"}),
-    ("Bash", {"command": NESTED, "dangerouslyDisableSandbox": True}),
-    ("Bash", {"command": "ps -ax; " + NESTED, "dangerouslyDisableSandbox": True})], ids=["codex", "claude", "claude-ps"])
-def test_a_deep_line_run_outside_the_sandbox_asks_one_code_for_both(tmp_path, principal, tool, call):
+def test_a_deep_line_run_outside_the_sandbox_asks_one_code_for_both(tmp_path, principal):
     """Each check that would recurse says the same plain reason once, and the one code the call asks for carries every
     request it filed, so the approval of a deep line never stands for a check it did not answer."""
     session = {"transcript_path": str(principal.transcript), "session_id": "S-principal"}
-    said = guards.check(tool, call, {}, cwd=str(tmp_path), session=session)
+    call = {"cmd": NESTED, "sandbox_permissions": "require_escalated"}
+    said = guards.check("exec_command", call, {}, cwd=str(tmp_path), session=session)
     assert said and said.count("deeper than this guard can read") == 1 and "outside the harness's sandbox" in said, said
     principal(said)
-    assert guards.check(tool, call, {}, cwd=str(tmp_path), session=session) is None
+    assert guards.check("exec_command", call, {}, cwd=str(tmp_path), session=session) is None
