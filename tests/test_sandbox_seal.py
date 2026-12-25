@@ -445,6 +445,18 @@ def test_a_command_outside_the_sandbox_waits_for_the_code_of_exactly_it(tool, fl
     assert "type approve followed by the code" in guards.check(tool, call, {}, cwd=str(tmp_path))  # one run per code
 
 
+def test_a_hold_outside_claude_codes_sandbox_names_the_list_of_what_works_inside_it(tmp_path):
+    """Most programs that fail in Claude Code's sandbox have a way inside it, and a chat that does not know it asks for a
+    code. The list is Claude Code's alone: Codex's sandbox and DeepSeek Harness's shut other things."""
+    listed = (Path(guards.__file__).resolve().parents[1] / "skills/synthesis-onboarding/references/harness-install.md").read_text(encoding="utf-8")
+    assert "\n### Everyday programs in the sandbox\n" in listed  # the pointer names a section that is there
+    for tool, call, told in (("Bash", {"command": "ps aux", "dangerouslyDisableSandbox": True}, True),
+                             ("mcp__terminal__run_in_terminal", {"command": "ps aux"}, True),
+                             ("exec_command", {"cmd": "ps aux", "sandbox_permissions": "require_escalated"}, False)):
+        reason = guards.check(tool, call, {}, cwd=str(tmp_path))
+        assert "type approve followed by the code" in reason and ("Everyday programs in the sandbox" in reason) is told, (tool, reason)
+
+
 def test_a_command_in_the_sandbox_waits_for_nothing_new(tmp_path):
     for tool, call in (("Bash", {"command": "ls -la", "dangerouslyDisableSandbox": False}), ("exec_command", {"cmd": "ls -la"}),
                        ("exec_command", {"cmd": "ls -la", "sandbox_permissions": "use_default"})):
