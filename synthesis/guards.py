@@ -3135,7 +3135,8 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
         words, stdin, scripts, piped, targets, link, ended = item
         if not prose and (mode["filenames"] or any(isinstance(w, shell_patterns.BasicWord)
                 for w in (*words, *targets, *(value for value, lit in stdin)))):
-            words = _filename_args(words, cwd, mode["filenames"] == "literal")
+            words = [str(w) for w in words] if next((w for w in words if w not in KEYWORDS), "") == "[[" else (  # no shell matches
+                _filename_args(words, cwd, mode["filenames"] == "literal"))  # a `[[ ]]` condition's patterns against files
             targets = _filename_args(targets, cwd, mode["filenames"] == "literal")
             stdin = [(name, lit) for value, lit in stdin for name in (
                 ["\0<" + f for f in _filename_args([value], cwd, mode["filenames"] == "literal")]
@@ -7661,6 +7662,7 @@ def _shipped(path: str) -> bool:
 PLAIN_OPTIONS = _Pattern(r"-[BEIPSsqu]+")  # Python's options that only take away what it loads, or change no code it runs
 SETTERS = frozenset({"export", "declare", "typeset", "local", "alias", "hash", "enable", "builtin", "source", ".", "function", "read",
                      "mapfile", "readarray", "autoload", "getopts", "unset", "let", "vared", "zparseopts", "select"})  # each sets one
+READ_WORD = _Pattern(r"-[rse]*[adiknNptuA]?[\d\W]*|\d+|[^\w$`]?|[A-Za-z_]\w*")  # `read`'s: an option, its number or delimiter, a plain name
 STARTUP = _Pattern(r"PYTHON\w*|DYLD_\w*|LD_\w*|PATH|HOME|BASH_ENV|ENV|TMPDIR|path|fpath|manpath|cdpath|module_path")  # zsh ties the last five
 DEFINES = _Pattern(r"(?:^|[\s;&|({])(?:function[ \t]+[^\s;&|()]|(?:functions|aliases|commands|builtins|path|fpath|manpath|cdpath|module_path)\["
                      r"|[^\s;&|()<>'\"=$]+[ \t]*\([ \t]*\)[ \t\n]*[{(])|\$\{\w+:{0,2}=")  # and a parameter expansion that assigns
@@ -7930,9 +7932,12 @@ def _plainly(words: list, where: str, text: str, found: list, given: list, asks:
     if python and not asks and not re.search(r"[sSI]", "".join(w[1:] for w in words[1:at])):
         return "runs Python without -s, -S or -I, so a usercustomize.py or a .pth file in the user's own site folder loads into it"
     upper = {name.upper() for name in os.environ}
-    if DEFINES.search(text) or any(n.upper() in upper or STARTUP.fullmatch(n.upper()) or STARTUP.fullmatch(n.lower()) for n in (
-            m[1] for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)])) or any(
-            os.path.basename(w[0]) in SETTERS or (w[0] == "set" and any(re.fullmatch(r"-\w*a\w*|allexport", x) for x in w[1:])) or (
+
+    def moves(name: str) -> bool:  # a variable a program it starts is given, or one that moves what a program loads
+        return name.upper() in upper or bool(STARTUP.fullmatch(name.upper()) or STARTUP.fullmatch(name.lower()))
+    if DEFINES.search(text) or any(moves(m[1]) for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)]) or any(
+            (os.path.basename(w[0]) in SETTERS and not (w[0] == "read" and all(READ_WORD.fullmatch(x) and not moves(x) for x in w[1:]))) or (
+                w[0] == "set" and any(re.fullmatch(r"-\w*a\w*|allexport", x) for x in w[1:])) or (
                 w[0] in ("printf", "print") and any(x[:2] == "-v" for x in w[1:])) for w, _ in found):
         return "gives it an environment of its own (a value for a variable it may read, a function, an alias or a file read into the shell)"
     return ""
@@ -16600,6 +16605,18 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
     return folders[:64], runs
 
 
+def _hook_lines(what: str, text: str, folder: str, config: dict) -> str:
+    """The lines of a hook git runs, a sh or bash script this guard reads whole, for one that names a protected place: they
+    are judged as they would be typed in that folder, since nothing else on the git line reaches them. '' for any other
+    program, judged by its path (December 24, 2026: a plain commit waited wherever the repository's own hook runs an
+    installed synthesis reader, which needs no code on a line of its own)."""
+    if not what.startswith(("the repository's own ", "core.hooksPath (")):
+        return ""
+    body = _script_file(shlex.split(text), folder) or ""
+    return body if body != TOO_LARGE and re.match(r"#![^\n]*\b(?:ba|da)?sh\b", body) and _parse(body, folder)[1] and _spells(
+        [body], [], folder, dict(os.environ), _protected_roots(config), []) else ""
+
+
 def check_git_programs(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
     """A git command waits as each program its configuration names would, judged where git runs it (see above); a
     plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1), from
@@ -16635,7 +16652,7 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                     f"type {approvals.how(code)}; then run the identical command again.")
         GIT_DEPTH[0] += 1
         try:
-            reason = check("Bash", {"command": text}, config, cwd=folder, session=session)
+            reason = check("Bash", {"command": _hook_lines(what, text, folder, config) or text}, config, cwd=folder, session=session)
         finally:
             GIT_DEPTH[0] -= 1
         if reason:

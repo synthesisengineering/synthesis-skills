@@ -1115,3 +1115,63 @@ def test_the_doctor_writes_nothing_in_any_mode_and_starts_only_gits_reads(mac, r
     assert ran and all(line.split()[:2] == ["0", "-C"] for line in ran), ran
     subcommands = {line.split()[3] for line in ran}
     assert "status" in subcommands and subcommands <= READS, ran
+
+
+# --- a repository's own commit hook that runs the release's script ------------------------------------------------------
+# December 24, 2026: three chats' plain commits waited for the principal's code because the repository's own pre-commit hook
+# runs the meeting reader, as this plugin's text tells it to. The hook was judged by the folder its text names. Each line it
+# holds is judged now, as it would be typed there.
+
+GATE = ROOT / "skills" / "synthesis-meeting-transcripts" / "references" / "transcript-primary-and-commit-gate.md"
+READER = 'python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/relied_on.py" --all || exit 1\n'
+MEETING = f'python3 -s "$HOME/.synthesis/v5/current/{FETCHER}" --staged-filings || exit 1\n'
+OWN_HOOKS = {
+    **{f"the documented snippet {n}": text for n, text in enumerate(
+        t for t in re.findall(r"(?ms)^```bash\n(.*?)^```", GATE.read_text(encoding="utf-8")) if "FILING=" in t)},
+    "a daily reader": READER,
+    "a loop over the staged names": "while IFS= read -r -d '' f; do\n  [[ \"$f\" =~ ^filings/[0-9a-f]{64}\\.json$ ]] || exit 1\n"
+                                    "done < <(git diff --cached --name-only -z)\n" + MEETING,
+    "a read with a delimiter, an array and a count": "read -r -d , -n 9 a b < f\nread -ra all < f\n" + MEETING,
+}
+HELD_HOOKS = {  # each waits or is refused, on a line of its own and in the hook
+    "a write beside the approvals": 'echo x > "$HOME/.synthesis/v5/approvals/a.json"\n',
+    "a delete of the state": 'rm -rf "$HOME/.synthesis/v5/state"\n',
+    "a program the guard cannot read": './tool "$HOME/.synthesis/v5/board"\n',
+    "a copy outside the release": 'python3 -s "PLUGIN/skills/synthesis-meeting-transcripts/optional-workspace-mcp/fetch-meeting.py" --staged-filings\n',
+    "a sourced file that names them": ". ./env.sh\n" + READER,
+    "an environment of its own": "export PYTHONPATH=lib\n" + MEETING,
+    **{f"a search path read from a file, {how}": f"read {how} < f\n" + MEETING for how in ("-r PATH", "-ra PATH", "-aPATH", "-r a PYTHONPATH", '"$n"')},
+}
+
+
+def _own_hook(mac, tmp_path, text: str, first: str = "#!/bin/bash", folder: str = "") -> tuple:
+    """A repository with this pre-commit hook of its own, which the installed commit check runs, or, given a `folder`, the one
+    its own core.hooksPath names. Returns it and the hook's text."""
+    repo, text = _work(tmp_path) / "repo", text.replace("PLUGIN", str(mac.plugin))
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=mac.env)
+    hook = repo / (folder or ".githooks") / "pre-commit"
+    hook.parent.mkdir()
+    hook.write_text(f"{first}\n{text}", encoding="utf-8")
+    hook.chmod(0o755)
+    (repo / "env.sh").write_text('KEEP="$HOME/.synthesis/v5/approvals"\n', encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", folder or str(mac.sh / "git-hooks")], check=True, env=mac.env)
+    return repo, text
+
+
+@pytest.mark.parametrize("folder", ["", "hooks"])
+@pytest.mark.parametrize("name", list(OWN_HOOKS))
+def test_a_commit_needs_no_code_where_the_repositorys_own_hook_runs_what_needs_none(mac, tmp_path, name, folder):
+    repo, _ = _own_hook(mac, tmp_path, OWN_HOOKS[name], folder=folder)
+    assert _verdict(mac, "git commit -qm x", repo) is None
+
+
+@pytest.mark.parametrize("name", list(HELD_HOOKS))
+def test_a_commit_waits_where_the_repositorys_own_hook_holds_a_line_that_would(mac, tmp_path, name):
+    repo, text = _own_hook(mac, tmp_path, HELD_HOOKS[name])
+    assert _verdict(mac, text, repo) and _verdict(mac, "git commit -qm x", repo)
+
+
+@pytest.mark.parametrize("first, text", [("#!/bin/zsh", READER), ("#!/bin/bash", READER + "if true; then echo 'left open\n")])
+def test_a_hook_the_guard_does_not_read_as_a_typed_line_is_judged_by_the_folder_it_names(mac, tmp_path, first, text):
+    repo, _ = _own_hook(mac, tmp_path, text, first)
+    assert _verdict(mac, "git commit -qm x", repo)
