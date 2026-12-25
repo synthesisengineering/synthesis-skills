@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.0"
+  version: "2.2.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -40,6 +40,7 @@ Rules 1 to 8 are the prompt-injection rules, numbered as before so a citation of
 15. **The account owner's own name is an impersonation target.** `scan_impersonation.py` flags a display name equal to the principal's from any address not listed exactly, and refuses to scan (exit 2) until `impersonation.yaml` declares those names and addresses; a scan without the rule would look clean.
 16. **A bulk request never overrides `never_touch`:** hold those messages and count them by sender.
 17. **Sweep by recipient as well as sender, through the account's own connector,** and count before and after. Catch-all abuse is invisible on the sender axis, and a Mail.app loop reported success after moving 6 of 494.
+18. **Preview catch-all alias cleanup before scheduling it.** The alias purge uses the sealed inbox config. Its default mode lists the matches. The optional macOS schedule moves matching INBOX messages to Trash every ten minutes and reports counts for each review folder.
 
 ## Contents
 

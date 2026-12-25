@@ -342,7 +342,11 @@ there with no item here fails:
   interpreter, read up to 1 MiB, its full-line comments passed over; a Python one, `.py` or a
   `#!` line naming Python, read as Python reads it too, H17), named with its chain:
   `<where> runs <script>, which runs <file>` where the read sees the file run or it is a program
-  by its kind, `which reads or writes <file>` where it is only named. A launch agent file this
+  by its kind, `which reads or writes <file>` where it is only named. For a launch agent it names
+  too what launchd itself opens or hands the job: each input and output file, watched path and
+  queue folder, each path in its environment and each folder of its search path. A relative value
+  is read from the job's working folder; a relative path launchd opens itself is reported as
+  unknown. A launch agent file this
   user cannot read, a script that cannot be read whole, and a Python one Python would not decode
   are named with why, and with nothing
   else found that line is unknown, never ok. A session's shell outside every sandbox is itself

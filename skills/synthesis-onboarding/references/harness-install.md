@@ -311,7 +311,9 @@ tries each write the seal must refuse and fails loudly on any that goes through,
 what it made; run outside a sandbox, it reads this configuration and every command that
 runs outside the sandbox from where a session writes, one level into each script such a
 command runs, naming each file a sandboxed shell may write with the chain that reaches it and
-whether that file runs or is read or written.
+whether that file runs or is read or written. For a launch agent that includes the files, watched
+paths and queue folders launchd opens for the job, the paths in its environment and each folder of
+its search path.
 
 ### Working with Git in the sandbox
 

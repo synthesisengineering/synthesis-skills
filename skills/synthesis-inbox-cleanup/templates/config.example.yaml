@@ -46,3 +46,12 @@ catchall:
   # domain and notices about their domain arrive in your inbox.
   spare_subject_keywords:
     # - other-person-domain
+
+  # Alias cleanup keeps a message when any catch-all recipient is allowed.
+  alias_allowlist: []
+  # Example: alias_allowlist: [editor@example.com]
+  # Optional regular expression matched from the start of each address.
+  # alias_allow_pattern: '^edition-[0-9]+@example\.com$'
+
+  # Additional IMAP folders to count. They are opened read-only in every mode.
+  review_folders: []
