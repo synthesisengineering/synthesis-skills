@@ -4,6 +4,20 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.79.0] - 2026-12-25
+
+### Added
+
+- The scheduled purge of mail to made-up addresses runs from a copy no chat can change. If you own a domain whose mail all reaches one mailbox, `synthesis-inbox-cleanup` can move what comes in for addresses you never gave out to the Trash, every ten minutes. The program and its installer are part of the skill now. The installer writes the macOS schedule so that it starts only the installed release's own copy, with a fixed interpreter and the sealed configuration. Its log holds counts alone; a run by hand without `--apply` moves nothing and lists what it would. Installing or removing the schedule waits for your code; `check` and `install --dry-run` need none.
+- `synthesis doctor --seal`, run outside a sandbox, reads more of each schedule: the files macOS itself opens for it (its logs, its input, the paths it watches), the paths among its environment values, and every folder of its search path. It names each one that a sandboxed shell could write.
+
+### Fixed
+
+- A preview in Codex no longer asks for a code that the command itself never needs. An agent previews a command to learn whether it waits for your approval. Codex tells synthesis's hook only the command and its folder, never that the command asks to run outside the sandbox. The preview was judged with that request in it, so it asked for a code each time, and no command ever used one: 64 of the 209 codes one person typed in two days. A preview is now judged by what the hook will be given. Nothing that waited at the real command stops waiting. What leaves Codex's sandbox is decided by Codex's own reviewer, or by you at its prompt, as it was before.
+- A plain `git commit` needs no code where your repository's own commit hook runs one of synthesis's scripts, such as the check of meeting records that `synthesis-meeting-transcripts` tells you to add. The guard judged the hook by the folder its text names, so every commit there waited: 34 of 315 in one month in three repositories. It now judges each line the hook holds, as if it were typed. A commit still waits when a line of the hook would, when the command gives the hook an environment of its own (`PYTHONPATH=lib git commit`), when it writes a file the hook uses, or when git runs through an alias or another shell.
+- The documents say what Codex does not tell the guard. It calls no hook for what a chat types into a program that is already running, though the runtime document said the guard judges that text. It also hands over neither a request to leave the sandbox nor the shell a command names, so the rule of 5.77.0 on that shell has had nothing to judge in Codex. In about 70,000 recorded commands on one Mac, no chat had started a shell on a terminal to type into.
+- Five collections, the starter package and three skills are listed under names written as names, as the others are since 5.78.0: Synthesis: Project Management, Synthesis Voice Learning.
+
 ## [5.78.0] - 2026-12-24
 
 ### Added

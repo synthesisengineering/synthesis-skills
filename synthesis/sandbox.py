@@ -655,7 +655,7 @@ def _launch_paths(spec: dict, start: str):
 
 def _commands() -> tuple:
     """Return commands with their source and working directory, declared launchd paths with their use, and unread
-    sources. Each hook, MCP server and launch agent can run with full access. Include the user’s configuration,
+    sources. Each hook, MCP server and launch agent can run with full access. Include the user's configuration,
     each repository and each Claude home (C2).
     A hook's command is shell text; an MCP server's and a launch agent's is the argv its source lists, each element one
     word (H1-F1). A repository's own start in it, a project's MCP server in ~/.claude.json in that project, a launch
