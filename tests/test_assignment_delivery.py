@@ -44,7 +44,7 @@ def seats(tmp_path):
 def test_wake_is_addressed_to_the_verified_destination(seats, monkeypatch, capsys, address):
     from synthesis import cli, wait
     woken = []
-    monkeypatch.setattr(wait, "wake", lambda seat: woken.append(seat.session) or "test wake")
+    monkeypatch.setattr(wait, "wake", lambda seat, sender: woken.append(seat.session) or "test wake")
     target = {"short": board.short_name("accept"), "full": "accept"}.get(address, TARGET)
     flags = ["--durable"] if address == "durable" else []
     assert cli.main(["--session", "issue", "msg", target, NOTICE, "--wake", *flags]) == 0
@@ -59,7 +59,7 @@ def test_an_unverified_message_neither_claims_delivery_nor_wakes_another_chat(se
     from synthesis import cli, wait
     original = board.message
     writes, wakes = [], []
-    monkeypatch.setattr(wait, "wake", lambda seat: wakes.append(seat.session) or "test wake")
+    monkeypatch.setattr(wait, "wake", lambda seat, sender: wakes.append(seat.session) or "test wake")
 
     def altered(*args, **kwargs):
         file = original(*args, **kwargs)
@@ -88,7 +88,7 @@ def test_an_unverified_message_neither_claims_delivery_nor_wakes_another_chat(se
 def test_a_project_reassignment_between_write_and_wake_is_reported(seats, monkeypatch, capsys):
     from synthesis import cli, wait
     original = board.message
-    monkeypatch.setattr(wait, "wake", lambda seat: pytest.fail("woke a different project"))
+    monkeypatch.setattr(wait, "wake", lambda seat, sender: pytest.fail("woke a different project"))
 
     def moved(*args, **kwargs):
         file = original(*args, **kwargs)

@@ -78,7 +78,7 @@ def event(monkeypatch, capsys):
 
 
 @pytest.fixture
-def day(mac, monkeypatch, event):  # noqa: F811
+def day(mac, monkeypatch, event, clients):  # noqa: F811
     """All that synthesis does outside a sandbox with what lies in the places a sandboxed shell writes: the hook's events,
     a person's own commands, a commit and a handoff's marks, the skills' scripts. Returns a function that runs it once,
     and names what refused: a command may refuse, in words, and an event may not fail."""
@@ -112,7 +112,7 @@ def day(mac, monkeypatch, event):  # noqa: F811
     for name in ("S3", "S4"):  # the harness whose command can wake a session; here it answers for S3 alone
         board.touch(name, harness="codex", cwd=str(work))
     nudge = wait.wake
-    monkeypatch.setattr(wait, "wake", lambda target: nudge(target, lambda argv, **_: subprocess.CompletedProcess(argv, "S3" not in argv, "", "")))
+    monkeypatch.setattr(wait, "wake", lambda target, sender: nudge(target, sender, lambda argv, **_: subprocess.CompletedProcess(argv, "S3" not in argv, "", "")))
     now = datetime.now().astimezone()
     begins = (now + timedelta(days=3)).replace(microsecond=0)
     busy = mac / "busy.json"
@@ -162,7 +162,7 @@ def day(mac, monkeypatch, event):  # noqa: F811
             ("use", said("use", "alpha")), ("inbox carried", said("inbox")), ("claim", said("claim", f"{alpha}/**")),
             ("claim refused", as_other("claim", f"{alpha}/CONTEXT.md")), ("release", said("release")), ("journal", said("journal")),
             ("msg", said("msg", "S2", f"hello {time.time()}")), ("msg --wake", said("msg", "--wake", "S3", f"wake up {time.time()}")),
-            ("msg --wake", said("msg", "--wake", "S4", f"and you {time.time()}")),
+            ("msg --wake", said("msg", "--wake", "S4", f"and you {time.time()}")), ("a wake left", inner(lambda: board.ask_wake("S4", "S1"))),
             ("wait note", said("wait", "note", "CI", "--for", "1h", "--by", "me")), ("wait none", said("wait", "none", "a card only")),
             ("wait list", said("wait", "list")), ("wait clear", said("wait", "clear")),
             ("wait note", said("wait", "note", "CI", "--for", "1h", "--by", "me")), ("wait run", said("wait", "run", "--for", "1m", "--", "true")),

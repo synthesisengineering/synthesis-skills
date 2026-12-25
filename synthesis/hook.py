@@ -656,6 +656,29 @@ def _batch(grant: dict) -> str:
 EFFECT = {"disclosure-line": _line, "send-window": _window, "send-batch": _batch}
 
 
+def _asked_wakes() -> None:
+    """Start each wake a sandboxed session left (`board.ask_wake`), since no sandbox holds a hook: eight at a time, each mark
+    read by its name alone, as two session ids, and with no wait for what it starts. The folder is opened through no link
+    and 64 of its entries are looked at, so nothing that a sandboxed shell leaves there keeps a hook waiting."""
+    from synthesis import paths
+    folder, asked = paths.board() / "asked-wakes", []
+    with contextlib.suppress(OSError), paths.within(folder / "-", make=False) as held, os.scandir(held) as found:
+        asked = [entry.name for _, entry in zip(range(64), found) if entry.is_file(follow_symlinks=False)][:8]
+    if not asked:
+        return
+    from synthesis import sandbox, update, wait
+    if sandbox.in_sandbox():
+        return  # `synthesis doctor` runs this hook from the shell it is in: the wake is left for one that no sandbox holds
+    for mark in asked:
+        target, _, sender = mark.partition("@")
+        with contextlib.suppress(OSError):
+            if paths.remove(folder / mark) and sender[:1].isalnum() and target[:1].isalnum():  # two hooks may take one: one wake is held
+                try:
+                    update._start("wake", target, f"--asked-by={sender}")
+                except OSError as exc:  # this home has no launcher
+                    wait.unwoken(sender, target, str(exc))
+
+
 def main(argv):
     event = argv[1] if len(argv) > 1 else ""
     if os.environ.get("SYNTHESIS_JUDGE_RUN") and event in ("session-start", "user-prompt-submit", "stop"):
@@ -692,7 +715,9 @@ def main(argv):
     if not handler:
         return 0
     code = handler(payload, argv[2] if len(argv) > 2 else "") if event == "session-start" else handler(payload)
+    sys.stdout.flush()  # the answer is out before anything else is looked at: a harness may stop a hook that runs late
     _ran(payload, event.replace("-", "_"))  # once it has answered: a handler that fails has not shown that it runs
+    _asked_wakes()
     from synthesis import banner
     banner.look(BEGAN)  # the count of asks waiting, where one is due
     return code

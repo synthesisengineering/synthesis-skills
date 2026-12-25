@@ -250,10 +250,11 @@ def _into(name: str, above: int, make: bool) -> int:
 
 def _no_link(exc: OSError, where: Path) -> OSError:
     """The refusal by the whole path, which a call in an open folder does not say; for a link, with what to do."""
-    import errno  # here alone: every hook call loads this module
-    if exc.errno in (errno.ELOOP, errno.ENOTDIR):  # what the system answers for a link that is not followed
-        return OSError(exc.errno, "a link or a file is where synthesis keeps a folder or a file of its own, so nothing was "
-                       "written: take it away", str(where))
+    if not isinstance(exc, FileNotFoundError):  # every hook call meets a folder that no one has made yet
+        import errno  # here alone: every hook call loads this module
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):  # what the system answers for a link that is not followed
+            return OSError(exc.errno, "a link or a file is where synthesis keeps a folder or a file of its own, so nothing was "
+                           "written: take it away", str(where))
     return OSError(exc.errno, exc.strerror, str(where)) if exc.errno else exc
 
 

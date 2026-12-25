@@ -17,14 +17,14 @@ from pathlib import Path
 
 import pytest
 
-from synthesis import board, cli, hook, paths, wait
+from synthesis import board, cli, doctor, hook, paths, sandbox, update, wait
 
 ROOT = Path(__file__).resolve().parents[1]
 SENDER = "SENDER"
 
 
 @pytest.fixture
-def queued(monkeypatch):
+def queued(monkeypatch, clients):
     """Each harness's queue of prompts, faked: a wake's command is recorded, with the text it would queue, and never
     run. Set `queued.fails` to a number of wakes whose command is to fail, as a harness that is not there fails."""
     class Queue(list):
@@ -36,12 +36,13 @@ def queued(monkeypatch):
         if found.fails:
             found.fails -= 1
             return subprocess.CompletedProcess(command, 1, "", "no such session")
-        named = "--thread" if command[0] == "codex" else "--target"
-        found.append({"harness": command[0], "to": command[command.index(named) + 1],
-                      "text": command[command.index("--message") + 1] if command[0] == "codex" else input})
+        harness = Path(command[0]).name
+        named = "--thread" if harness == "codex" else "--target"
+        found.append({"harness": harness, "to": command[command.index(named) + 1],
+                      "text": command[command.index("--message") + 1] if harness == "codex" else input})
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr(wait, "wake", lambda target: real(target, run=run))
+    monkeypatch.setattr(wait, "wake", lambda target, sender: real(target, sender, run=run))
     return found
 
 
@@ -71,9 +72,13 @@ def payload(session, harness, tmp_path, **more):
     return found
 
 
+# The hook as a harness starts it: outside any sandbox, which a self-hosted CI job is not.
+HOOK = "import sys\nfrom synthesis import hook, sandbox\nsandbox.in_sandbox = lambda: False\nsys.exit(hook.main(sys.argv))\n"
+
+
 def run_hook(event, data, harness):
     env = {**os.environ, **({"MUSE_SESSION_ID": data["session_id"]} if harness == "muse" else {})}
-    done = subprocess.run([sys.executable, "-B", "-m", "synthesis.hook", event], input=json.dumps(data), capture_output=True,
+    done = subprocess.run([sys.executable, "-B", "-c", HOOK, event], input=json.dumps(data), capture_output=True,
                           text=True, cwd=ROOT, env=env, timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout) if done.stdout.strip() else {}
@@ -370,3 +375,222 @@ def test_the_question_asked_before_a_read_covers_the_record_of_carried_messages_
     finally:
         shown.chmod(0o755)
     assert isinstance(refusal, PermissionError) and alone is None and not list(shown.glob(".probe-*"))
+
+
+# --- a wake asked for inside a sandbox (2026-12-25, the sandbox's pilot) -------------------------------------------
+# A Claude Code session in the sandbox could wake no Codex one: Codex's command lies inside its app, on no PATH there, and
+# with it on PATH Codex stopped, since the sandbox keeps a shell out of Codex's folder. That folder stays shut: it holds the
+# records in which the guard reads the person's approvals. So the shell leaves the wake, and the next hook, which no sandbox
+# holds, starts it with the one fixed text.
+
+LEFT = "a hook wakes it from outside this sandbox, at the latest when this turn ends"
+CAUSE = "Error: failed to open the queue: Operation not permitted (os error 1)"
+
+
+@pytest.fixture
+def launcher():
+    """This home's own launcher, as an install writes it: what a hook starts."""
+    command = paths.home() / "bin" / "synthesis"
+    command.parent.mkdir(parents=True)
+    command.write_text(f'#!/bin/sh\ncd "{ROOT}" && exec "{sys.executable}" -B -m synthesis.cli "$@"\n')
+    command.chmod(0o755)
+    return command
+
+
+def inside(monkeypatch, answer=True):
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: answer)
+
+
+def asked():
+    folder = paths.board() / "asked-wakes"
+    return sorted(os.listdir(folder)) if folder.is_dir() else []
+
+
+def ran(clients, name="codex", wait_for=0):
+    """What a stand-in was run with, a line a run; with `wait_for`, once that many runs are there (a hook waits for none)."""
+    log, until = clients / f"{name}.log", time.time() + 60
+    while wait_for and time.time() < until and (not log.is_file() or log.read_text().count("\n") < wait_for):
+        time.sleep(0.05)
+    return log.read_text().splitlines() if log.is_file() else []
+
+
+def notices(session, wait_for=0):
+    """The notices a session has been sent; with `wait_for`, once that many are there."""
+    until = time.time() + 60
+    while len(board.inbox(session, "")) < wait_for and time.time() < until:
+        time.sleep(0.05)
+    return [m["text"] for m in board.inbox(session, "")]
+
+
+@pytest.mark.parametrize("event", ["pre-tool-use", "stop", "user-prompt-submit", "session-start"])
+def test_a_wake_asked_for_in_a_sandbox_is_started_once_by_the_next_hook(seats, clients, launcher, tmp_path, capsys, monkeypatch, event):
+    """The whole way: the sandboxed shell says who will wake it and runs nothing; the next hook, here one of another
+    session, starts it once with the fixed text; and the hook after that starts none."""
+    inside(monkeypatch)
+    assert send("R-codex", "synthetic: the files are yours", capsys).rstrip().endswith("it reads it at its next prompt; " + LEFT)
+    assert ran(clients) == [] and asked() == ["R-codex@SENDER"]
+    more = {"pre-tool-use": {"tool_name": "Bash", "tool_input": {"command": "ls"}}, "stop": {"last_assistant_message": "Done."},
+            "user-prompt-submit": {"prompt": "go on"}, "session-start": {"source": "startup"}}[event]
+    run_hook(event, payload("R-muse", "claude-code", tmp_path, **more), "claude-code")
+    assert asked() == [] and ran(clients, wait_for=1) == [f"queue --thread R-codex --message {board.NUDGE}"]
+    run_hook(event, payload("R-muse", "claude-code", tmp_path, **more), "claude-code")
+    assert "is still pending" in send("R-codex", "synthetic: and these", capsys) or asked()   # one wake at a time, as ever
+    assert notices("SENDER") == [] and len(ran(clients)) == 1
+
+
+def test_the_wake_a_hook_starts_ends_with_one_wake_held_and_tells_its_sender_of_a_failure(seats, clients, capsys, monkeypatch):
+    inside(monkeypatch)
+    send("R-codex", "synthetic one", capsys)
+    start = ["wake", "R-codex", "--asked-by=SENDER"]
+    (clients / "codex.fails").write_text("WARNING: proceeding, even though we could not create PATH aliases: Operation not permitted "
+                                         f"(os error 1)\n{CAUSE}\n")
+    assert cli.main(start) == 0 and CAUSE in capsys.readouterr().out
+    told, = notices("SENDER")
+    assert told.startswith("Your wake did not reach this session (") and CAUSE in told and board.inbox("SENDER", "")[0]["from"] == "R-codex"
+    (clients / "codex.fails").unlink()                                                # nothing was queued, so the next one tries again
+    assert cli.main(start) == 0 and "woken through its own harness" in capsys.readouterr().out
+    assert cli.main(start) == 0 and "is still pending" in capsys.readouterr().out and len(ran(clients)) == 2
+    read_inbox("R-codex")
+    assert board.woken("R-codex", board.NUDGE) and cli.main(start) == 0
+    assert "it has no unread message" in capsys.readouterr().out and len(ran(clients)) == 2 and len(notices("SENDER")) == 1
+
+
+def test_a_wake_a_hook_starts_runs_the_harness_only_from_where_it_installs_itself(seats, clients, capsys, monkeypatch, tmp_path):
+    """PATH may name a folder a sandboxed shell writes in: a `codex` planted there would run outside the sandbox."""
+    planted = tmp_path / "planted"
+    planted.mkdir()
+    (planted / "codex").write_text((clients / "codex").read_text())
+    (planted / "codex").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{planted}:/usr/bin:/bin")
+    monkeypatch.delenv(doctor.CLIENT_ENV["codex"])
+    monkeypatch.setitem(doctor.KNOWN_LOCATIONS, "codex", (str(clients / "codex"),))
+    inside(monkeypatch)
+    send("R-codex", "synthetic one", capsys)
+    assert cli.main(["wake", "R-codex", "--asked-by=SENDER"]) == 0
+    assert ran(planted) == [] and ran(clients)[-1].startswith("queue --thread R-codex")
+    monkeypatch.setitem(doctor.KNOWN_LOCATIONS, "codex", ())
+    assert board.woken("R-codex", board.NUDGE) and cli.main(["wake", "R-codex", "--asked-by=SENDER"]) == 0
+    assert ran(planted) == [] and "(no codex command found)" in notices("SENDER")[0]
+
+
+def test_what_a_hook_starts_takes_no_program_from_the_sessions_own_path(seats, clients, launcher, tmp_path, capsys, monkeypatch):
+    """npm's Codex is a script that takes `node` from PATH, and a session's PATH may begin with a folder of its project,
+    where a sandboxed shell writes: a program planted there ran outside the sandbox (a review of this change)."""
+    planted = tmp_path / "planted"
+    planted.mkdir()
+    (planted / "synthetic-node").write_text('#!/bin/sh\npwd > "$0.log"\n')
+    (planted / "synthetic-node").chmod(0o755)
+    (clients / "codex").write_text("#!/usr/bin/env synthetic-node\n")
+    inside(monkeypatch)
+    send("R-codex", "synthetic one", capsys)
+    monkeypatch.setenv("PATH", f"{planted}:{os.environ['PATH']}")
+    run_hook("stop", payload("R-muse", "claude-code", tmp_path, last_assistant_message="Done."), "claude-code")
+    told, = notices("SENDER", wait_for=1)
+    assert "synthetic-node" in told and not (planted / "synthetic-node.log").exists()
+
+
+def test_a_hook_has_given_its_answer_before_it_looks_for_wakes(seats, tmp_path):
+    """A harness that stops a late hook has only what the hook printed by then: a refusal still held back would be lost."""
+    stopped = HOOK.replace("sys.exit", "import os\nhook._asked_wakes = lambda: os._exit(0)\nsys.exit")
+    call = payload("R-muse", "claude-code", tmp_path, tool_name="mcp__mail__send_email",
+                   tool_input={"to": "jordan@example.test", "subject": "synthetic", "body": "synthetic"})
+    done = subprocess.run([sys.executable, "-B", "-c", stopped, "pre-tool-use"], input=json.dumps(call), capture_output=True,
+                          text=True, cwd=ROOT, timeout=60)
+    assert '"permissionDecision": "deny"' in done.stdout, done.stderr
+
+
+def test_a_hook_that_runs_inside_a_sandbox_leaves_the_wake_for_one_outside(seats, monkeypatch):
+    """`synthesis doctor` runs the hook from the shell it is in. In a sandbox it took the wake and could not start it."""
+    started = []
+    monkeypatch.setattr(update, "_start", lambda *words: started.append(words))
+    board.ask_wake("R-codex", SENDER)
+    inside(monkeypatch)
+    hook._asked_wakes()
+    assert started == [] and asked() == ["R-codex@SENDER"]
+    inside(monkeypatch, False)
+    hook._asked_wakes()
+    assert started == [("wake", "R-codex", "--asked-by=SENDER")] and asked() == []
+
+
+def test_a_wake_that_cannot_be_left_or_started_is_told_to_its_sender(seats, clients, capsys, monkeypatch, tmp_path):
+    board.ask_wake("R-codex", SENDER)
+    inside(monkeypatch, False)
+    hook._asked_wakes()                                                               # this home has no launcher
+    assert "No such file" in notices("SENDER")[0] and asked() == []
+    assert cli.main(["wake", "R-gone", "--asked-by=SENDER"]) == 1                      # the session it was for is there no more
+    assert "names no live session" in notices("SENDER")[1] and ran(clients) == []
+    (paths.board() / "asked-wakes").rmdir()
+    (paths.board() / "asked-wakes").symlink_to(tmp_path)
+    inside(monkeypatch)
+    said = send("R-codex", "synthetic one", capsys)                                   # the message is delivered all the same
+    assert said.startswith("sent to R-codex: it reads it at its next prompt; it could not be woken (") and "take it away" in said
+
+
+def test_of_a_mark_only_two_session_ids_are_read(seats, monkeypatch, tmp_path):
+    """A sandboxed shell can write any name there, and what a hook starts runs outside the sandbox."""
+    started, folder = [], paths.board() / "asked-wakes"
+    monkeypatch.setattr(update, "_start", lambda *words: started.append(words))
+    inside(monkeypatch, False)
+    hook._asked_wakes()                                                               # no session left one: no folder yet
+    assert started == [] and not folder.exists()
+    board.ask_wake("R-codex", SENDER)
+    (folder / "a folder@SENDER").mkdir()
+    for name in ("--help@SENDER", ".hidden@SENDER", "@SENDER", "R-codex@", "R-codex", "R-codex@--durable", "R-codex@..", "R-muse@OTHER"):
+        (folder / name).write_text("approve 1")
+    hook._asked_wakes()
+    assert len(asked()) == 2                                                          # eight at a time, a folder never
+    hook._asked_wakes()
+    assert sorted(started) == [("wake", "R-codex", "--asked-by=SENDER"), ("wake", "R-muse", "--asked-by=OTHER")]
+    assert asked() == ["a folder@SENDER"]
+    for number in range(40):
+        (folder / f"{number} is a folder@SENDER").mkdir()
+    board.ask_wake("R-codex", SENDER)
+    hook._asked_wakes()                                                               # what is no mark keeps no wake waiting
+    assert len(started) == 3 and "R-codex@SENDER" not in asked() and len(asked()) == 41
+    for entry in list(folder.iterdir()):
+        entry.rmdir()
+    folder.rmdir()
+    away = tmp_path / "elsewhere"
+    away.mkdir()
+    (away / "R-codex@SENDER").touch()
+    folder.symlink_to(away)
+    with monkeypatch.context() as patch:
+        for name in ("scandir", "listdir"):  # a link may lead to a volume that never answers
+            patch.setattr(os, name, lambda where: pytest.fail("listed through a link"))
+        hook._asked_wakes()
+    assert len(started) == 3 and [p.name for p in away.iterdir()] == ["R-codex@SENDER"]   # and nothing is taken through one
+
+
+def test_an_id_that_reads_as_an_option_is_given_to_no_command(clients):
+    seat = board.touch("--config=evil", project="alpha", harness="codex")
+    assert "no command wakes a codex session" in wait.wake(seat, SENDER) and ran(clients) == [] and asked() == []
+
+
+def test_codex_is_found_inside_its_app_where_no_path_holds_it(seats, clients, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.delenv(doctor.CLIENT_ENV["codex"])
+    monkeypatch.setitem(doctor.KNOWN_LOCATIONS, "codex", (str(clients / "codex"),))
+    assert "woken through its own harness" in send("R-codex", "synthetic one", capsys)
+    assert ran(clients)[-1] == f"queue --thread R-codex --message {board.NUDGE}"
+
+
+def test_a_wake_that_fails_shows_the_cause_that_comes_last_and_where_no_call_tells_a_sandbox_leaves_it(seats, clients, capsys, monkeypatch):
+    """Codex's first line was a warning, and the cause came after what was shown. On Linux nothing says whether a sandbox
+    holds the shell, so the command is tried, and a hook tries once more what failed."""
+    (clients / "codex.fails").write_text("WARNING: " + "proceeding without the aliases, " * 12 + f"\n{CAUSE}\n")
+    assert send("R-codex", "synthetic one", capsys).rstrip().endswith(f"{CAUSE})") and asked() == []
+    inside(monkeypatch, None)
+    said = send("R-codex", "synthetic two", capsys)
+    assert "it could not be woken from here (" in said and said.rstrip().endswith(f"{CAUSE}); {LEFT}") and asked() == ["R-codex@SENDER"]
+    (clients / "codex.fails").write_text("")
+    inside(monkeypatch, False)
+    assert send("R-codex", "synthetic three", capsys).rstrip().endswith("it could not be woken (exit 1)")
+
+
+def test_wake_nudges_a_session_for_the_mail_it_has(seats, clients, capsys):
+    """The command a person or an agent may run too, after a message that was sent without --wake."""
+    assert cli.main(["--session", SENDER, "wake", "R-codex"]) == 0 and "it has no unread message" in capsys.readouterr().out
+    assert cli.main(["--session", SENDER, "msg", "R-codex", "synthetic one"]) == 0 and ran(clients) == []
+    assert cli.main(["--session", SENDER, "wake", board.short_name("R-codex")]) == 0 and len(ran(clients)) == 1
+    assert "woken through its own harness" in capsys.readouterr().out
+    assert cli.main(["--session", SENDER, "wake", "nobody"]) == 1 and "names no live session" in capsys.readouterr().err

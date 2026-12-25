@@ -6,7 +6,7 @@ depends_on:
   - synthesis-project-management
 metadata:
   author: "Rajiv Pant"
-  version: "1.2.0"
+  version: "1.3.0"
   format: v5
   category: project-management
 ---
@@ -46,6 +46,7 @@ synthesis wait list
 synthesis wait none "<why no answer is awaited>"
 synthesis inbox --peek
 synthesis msg <to> "<text>" [--wake]
+synthesis wake <to>
 ```
 
 - `wait message` ends when unread mail for this session exists (from the named sender, when `--from` is given) and prints `message from <names> (N unread): run `synthesis inbox` to read`. It names the sender and never prints the message: a notification can cut text off, and reading is what marks mail read.

@@ -126,25 +126,44 @@ def watching(session_id: str, sender: str, held: list | None = None) -> str:
     return "it is watching and " + ("wakes within seconds" if every < 10 else f"checks every {said(every)}") if every else ""
 
 
-def wake(target, run=subprocess.run) -> str:
+def unwoken(sender: str, session_id: str, why: str) -> None:
+    """Tell a sandboxed session, which left its wake to a hook and went on, that it failed, and why."""
+    board.notify(sender, session_id, f"Your wake did not reach this session ({why}). It reads your message at its next prompt.")
+
+
+def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) -> str:
     """Nudge an idle session through its own harness, where a command can: the text is fixed and points at the inbox. A
     harness runs what it queued only when the turn running ends and cannot take it back, so a seat holds one wake
-    (`board.claim_wake`), and the prompt hook runs no turn for one whose mail was read by then (A91)."""
-    command, fed = {"codex": (["codex", "queue", "--thread", target.session, "--message", board.NUDGE], None),
-                    "muse": (["muse", "session-message", "send", "--target", target.session], board.NUDGE)}.get(target.harness, (None, None))
-    if not command:
+    (`board.claim_wake`), and the prompt hook runs no turn for one whose mail was read by then (A91). A sandbox keeps a
+    shell out of the harness's own folder, which its command writes in, so from there the wake is left for the next hook
+    (2026-12-25, a Claude Code session in the sandbox could wake no Codex one). The run a hook starts, `outside`, takes the
+    harness's command only from where one installs itself, never from PATH, and tells the sender of a wake that failed."""
+    from synthesis import doctor, sandbox
+    words, fed = {"codex": (["queue", "--thread", target.session, "--message", board.NUDGE], None),
+                  "muse": (["session-message", "send", "--target", target.session], board.NUDGE)}.get(target.harness, (None, None))
+    if not words or target.session.startswith("-"):  # an id the board holds is never read as an option
         return f"no command wakes a {target.harness or 'session of an unknown harness'} session from outside it"
+    inside, left = not outside and sandbox.in_sandbox(), "a hook wakes it from outside this sandbox, at the latest when this turn ends"
+    if inside:
+        board.ask_wake(target.session, sender)
+        return left
     pending = board.claim_wake(target.session)
     if pending:
         return f"a wake queued for it at {time.strftime('%H:%M', time.localtime(pending))} is still pending, and delivers this too"
-    try:
-        done = run(command, input=fed, capture_output=True, text=True, timeout=30)
-        failed = None if done.returncode == 0 else (done.stderr or "").strip()[:120]
+    try:  # found as the doctor finds it: Codex lies inside its app, on no PATH
+        command = doctor.find_client(target.harness, **({"which": lambda name: None} if outside else {}))
+        done = run([command, *words], input=fed, capture_output=True, text=True, timeout=30) if command else None
+        if done and done.returncode == 0:
+            return "woken through its own harness"
+        failed = " ".join((done.stderr or "").split())[-300:] or f"exit {done.returncode}" if done else f"no {target.harness} command found"
     except (OSError, subprocess.SubprocessError) as exc:
         failed = type(exc).__name__
-    if failed is None:
-        return "woken through its own harness"
     paths.remove(board._wake(target.session))  # nothing was queued, so the next message tries again
+    if outside:
+        unwoken(sender, target.session, failed)
+    elif inside is None:  # not macOS, where no system call tells: a sandbox may be why it failed
+        board.ask_wake(target.session, sender)
+        return f"it could not be woken from here ({failed}); {left}"
     return f"it could not be woken ({failed})"
 
 

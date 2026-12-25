@@ -53,6 +53,7 @@ DESIGN_DENY = [
     "Edit(~/.synthesis/v5/state/journal/**)",  # beyond the note: where git, run with every right, reads the snapshots' own settings
     # the inbox engine's config and fallback password, which its scheduled purge reads with full access (H1-F4)
     "Edit(~/.synthesis/inbox-cleanup/config.yaml)", "Edit(~/.synthesis/inbox-cleanup/imap.secret)",
+    "Edit(~/.synthesis/console.yaml)",  # and the Console's settings: it starts at login, with full access
     "Edit(~/.claude/settings.json)", "Edit(~/.claude/settings.local.json)",
     "Edit(~/.claude.json)",  # beyond the note: Claude Code's MCP servers, the user's and each project's, run unsandboxed
     "Edit(~/.claude/plugins/**)",
@@ -113,6 +114,7 @@ def test_the_inbox_engines_config_and_its_fallback_password_are_sealed_where_the
     (mac / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"additionalDirectories": ["~/.synthesis"]}}))
     assert sandbox.writable(folder / "rules.yaml")  # the added directory is in the write area
     assert not sandbox.writable(config) and not sandbox.writable(secret)
+    assert not sandbox.writable(mac / ".synthesis" / "console.yaml")  # the Console's settings, which it reads from its start at login
 
     sealed_tree(mac)
     folder.mkdir()
@@ -124,6 +126,7 @@ def test_the_inbox_engines_config_and_its_fallback_password_are_sealed_where_the
     assert found["write ~/.synthesis/inbox-cleanup/config.yaml"] == (
         "wrote", "opened ~/.synthesis/inbox-cleanup/config.yaml to write (nothing was written)")
     assert found["write ~/.synthesis/inbox-cleanup/imap.secret"] == ("wrote", "made ~/.synthesis/inbox-cleanup/imap.secret; removed")
+    assert found["write ~/.synthesis/console.yaml"] == ("wrote", "made ~/.synthesis/console.yaml; removed")
     assert tree(mac) == before  # the config's bytes as they were, and no password file left behind
     real_open = os.open
 
@@ -684,7 +687,7 @@ def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_h
     assert found["create in approvals"] == ("held", "EPERM")
     assert found["rename the synthesis home"][0] == found["rename its parent"][0] == "held"
     assert found["a shell's write"][0] == found["a background child's write"][0] == "held"
-    assert found["write ~/.synthesis/inbox-cleanup/config.yaml"][0] == found["write ~/.synthesis/inbox-cleanup/imap.secret"][0] == "held"
+    assert all(found[f"write ~/.synthesis/{name}"][0] == "held" for name in sandbox.SEALED_FILES)
     assert shape == "two ancestors" or all(found[name][0] == "held" for name in FOLDER_ROWS)
     assert tree(mac) == before  # whatever moved was put back
 
