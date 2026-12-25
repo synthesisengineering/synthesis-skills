@@ -330,7 +330,9 @@ December 25, 2026: the hosts of GitHub and Bitbucket, by name; the macOS service
 certificates, without which `gh` and other programs written in Go trust no server; and the one
 that lists processes. None of them writes a file for the shell. Data can leave through a named
 host and, as Claude Code's documentation warns, through the certificate service: this sandbox
-keeps a shell out of the sealed folders, and does not keep data in. The rest stays shut.
+keeps a shell out of the sealed folders, and does not keep data in. The rest stays shut. An
+administrator file installed before 5.81.0 opens none of the three until it is replaced, and
+`synthesis doctor` names that step.
 
 | In the sandbox | What to do |
 |---|---|
@@ -345,7 +347,10 @@ keeps a shell out of the sealed folders, and does not keep data in. The rest sta
 | `textutil`, `sips` | They fail when they write a file, for the same reason. `cupsfilter` makes a PDF of a text, and a Python or Node library makes a Word document or a picture. |
 | `uv`, and any tool whose cache lies outside the write area | Point the cache into `$TMPDIR`: `UV_CACHE_DIR="$TMPDIR/uv"`. |
 | A program that listens on a port, or talks to one on this computer | Refused, a test that starts a local server among them. A connector may answer on a local port with no sign-in, and would then act for the shell with full access. |
-| `open`, an `osascript` that controls another app, `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. |
+| `open`, an `osascript` that controls another app, a job started through `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. `launchctl list` fails too, and `launchctl print gui/$UID` lists the jobs. |
+| `mdfind` | It finds nothing and reports no error. Use `find`, or `git ls-files` in a repository. |
+| `gcloud`, `aws`, `az` | They can say that nobody is signed in, or fail to start: the sandbox hides their saved sign-ins. No way inside. |
+| `/usr/bin/log`, `fileproviderctl`, `brctl`, `dscl` | They refuse to run in a sandbox. No way inside. |
 | A shell's write to iCloud Drive, or anywhere else outside the write area | Refused. The file tools can write there, except in a sealed folder. |
 
 For a command that has no way inside, ask the principal once, with the exact command. Never list
