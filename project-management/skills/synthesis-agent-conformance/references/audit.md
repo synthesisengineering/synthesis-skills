@@ -342,7 +342,13 @@ there with no item here fails:
   interpreter, read up to 1 MiB, its full-line comments passed over; a Python one, `.py` or a
   `#!` line naming Python, read as Python reads it too, H17), named with its chain:
   `<where> runs <script>, which runs <file>` where the read sees the file run or it is a program
-  by its kind, `which reads or writes <file>` where it is only named. A launch agent file this
+  by its kind, `which reads or writes <file>` where it is only named. For a launch agent it names
+  too what launchd itself opens or hands the job: each input and output file, watched path, queue
+  folder and socket, each path in its environment (one of a list, and one an option's value is, as in
+  `NODE_OPTIONS=--require=/…`, but no `file://` address and no path joined to a one-letter option) and
+  each folder of its search path; and the file a link in the agent's own place ends at, though no link
+  on the way there. A relative value is read from the job's working folder; a relative path launchd
+  opens itself is reported as unknown. A launch agent file this
   user cannot read, a script that cannot be read whole, and a Python one Python would not decode
   are named with why, and with nothing
   else found that line is unknown, never ok. A session's shell outside every sandbox is itself
@@ -370,6 +376,13 @@ doctor lists as untrusted, modified or approved before an upgrade; in Muse, run 
 approve synthesis-skills`. Both are the person's
 decisions. A restart of the client reloads hooks and skills without a new
 conversation.
+
+Read what a harness hands the hook from the harness, never from what the guard can judge: its source where it is
+public, or a call's own record. Codex hands over a shell call's command and folder and nothing else, so the guard is not
+told that the call asks to leave the sandbox, nor which shell it names, and it calls no hook for text typed into a program
+that is already running (`exec_command.rs` and `write_stdin.rs` at 0.180, read on December 24, 2026). The guard had rules
+for all three; a preview, which handed it the whole call, asked for 64 codes in two days that no call ever used. After a
+release of Codex, read both functions again (`pre_tool_use_payload`): a field it adds starts a rule that never ran there.
 
 ## DeepSeek Harness: the live run
 

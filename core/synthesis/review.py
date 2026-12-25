@@ -35,6 +35,7 @@ READ = {"workspaces": "workspace", "repositories": "repository", "projects": "pr
         "schedules": "schedule", "doctor checks": "doctor check"}  # what was read, counted, each with its one's name
 SKILLS = Path(__file__).resolve().parents[1] / "skills"  # this release's own: the runtime carries both scripts read there
 EXPORT, NUDGE, CONNECTOR = "com.synthesis.sessions-export", "com.synthesis.day-end-nudge", "com.synthesis.workspace-mcp"
+PURGE = "com.synthesis.inbox-cleanup.catchall-purge"
 DORMANT = {"dormant", "archived", "retired"}  # a declared repository the onboarding's workspace step does not clone
 COMMIT = "Commit work left uncommitted"
 NAMED = 100  # the most paths one commit in the plan names; past it, what is work there is the principal's to decide
@@ -379,7 +380,8 @@ def schedules(report, home: Path, config, run, platform: str) -> None:
         said = ("cannot be read as a schedule, or runs no command" if not programs else f"runs {', '.join(gone)}, which is not there"
                 if gone else "" if loaded else "is not loaded, so launchd never runs it")
         step = {NUDGE: ("agent-with-code", f"{setup} plugin --day-end"), CONNECTOR: ("agent-with-code", _runtime(
-            "synthesis-meeting-transcripts", "optional-workspace-mcp", "install-autostart.sh"))}.get(plist.stem, (
+            "synthesis-meeting-transcripts", "optional-workspace-mcp", "install-autostart.sh")), PURGE: ("agent-with-code", _runtime(
+                "synthesis-inbox-cleanup", "scripts", "catchall_purge_agent.py") + " install --yes")}.get(plist.stem, (
                 "principal", "load or mend it with the setup that wrote it: no public setup of synthesis writes one of that name"))
         if said:
             report.add("fail", "schedules", plist.stem, f"{doctor._short(plist)} {said}", step)

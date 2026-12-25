@@ -301,7 +301,9 @@ sudo rm "/Library/Application Support/ClaudeCode/managed-settings.json"
   policy, so no release asks for an approval in Codex's Settings > Hooks again, and no
   session can switch them off; the cost is that no other Codex hook runs (user, project,
   session or plugin), the user-level declaration setup writes included, which is what keeps
-  the guard from running twice.
+  the guard from running twice. What may leave the sandbox is Codex's to decide, by its own
+  reviewer or by the person at its prompt: it does not tell the hook that a command asks to, so
+  the guard judges that command's text as it judges any other.
 
 The doctor reads both back on every run in one `sandbox` line: off, staged, or installed
 and holding the keys (root's, with every folder above it, and the bytes this release stages;
@@ -311,7 +313,9 @@ tries each write the seal must refuse and fails loudly on any that goes through,
 what it made; run outside a sandbox, it reads this configuration and every command that
 runs outside the sandbox from where a session writes, one level into each script such a
 command runs, naming each file a sandboxed shell may write with the chain that reaches it and
-whether that file runs or is read or written.
+whether that file runs or is read or written. For a launch agent that includes the files, watched
+paths and queue folders launchd opens for the job, the paths in its environment and each folder of
+its search path.
 
 ### Working with Git in the sandbox
 

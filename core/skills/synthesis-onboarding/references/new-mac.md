@@ -91,7 +91,7 @@ setup can add a missing tracking branch without switching branches. It verifies
 the local tips and upstream names. A work branch outside the list stays in place.
 If an inactive local branch differs from its counterpart on the server, setup
 names it and stops updating that repository. Review it with the
-[repository scan](https://github.com/synthesisengineering/synthesis-skills/blob/v5.78.0/skills/synthesis-mac-sync/references/repo-sync.md).
+[repository scan](https://github.com/synthesisengineering/synthesis-skills/blob/v5.79.0/skills/synthesis-mac-sync/references/repo-sync.md).
 Setup never moves an existing inactive branch.
 
 If a new clone lacks a requested branch, setup reports the partial directory

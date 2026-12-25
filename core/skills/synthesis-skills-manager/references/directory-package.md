@@ -106,7 +106,7 @@ version 5.8.2; nothing written` (exit 0). It reads the checkout's files as they 
 so an edit can be checked before it is committed. On a defect either command
 prints `refused: 2 problems; nothing written`, then one line for each problem, and exits
 1. CI makes the same checks on every pull request, in
-[tests/test_skills_manager_directory_package.py](https://github.com/synthesisengineering/synthesis-skills/blob/v5.78.0/skills/synthesis-skills-manager/tests/test_skills_manager_directory_package.py).
+[tests/test_skills_manager_directory_package.py](https://github.com/synthesisengineering/synthesis-skills/blob/v5.79.0/skills/synthesis-skills-manager/tests/test_skills_manager_directory_package.py).
 
 ```bash
 python3 skills/synthesis-skills-manager/scripts/build_directory_package.py --changed-since v5.7.0
@@ -252,7 +252,7 @@ The submission page's field reference was read from the page's own text on 2026-
 - **Links.** A website, support, privacy-policy and terms link are required of a plugin
   with an MCP server, and not of a skills-only one.
 
-The package's name (`Synthesis Skills: starter`), its short description and its
+The package's name (`Synthesis Skills: Starter`), its short description and its
 paragraph are the owner's to choose. They are in the list file, and changing them
 changes nothing else.
 

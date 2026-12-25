@@ -1,10 +1,11 @@
-# Release notes for 1.13.0, 1.12.0, 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.13.1, 1.13.0, 1.12.0, 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.13.1 — a commit whose hook runs the check of filing records asks for no code
 - 1.13.0 — read a mark where the recording changes, times to the millisecond, and a split one export holds whole
 - 1.12.0 — check the joins between recordings, and list where two accounts differ
 - 1.11.0 — read a reviewed document, and tell a changed image address from changed words
@@ -32,6 +33,12 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.13.1 — a commit whose hook runs the check of filing records asks for no code
+
+The hook that [the commit gate](transcript-primary-and-commit-gate.md) has a repository run names the installed release, and
+synthesis's guard held every commit there until the principal typed a code. From synthesis 5.79.0 the guard reads the hook's own
+lines. The page says when a commit still waits. The scripts themselves are unchanged.
 
 ## 1.13.0 — read a mark where the recording changes, times to the millisecond, and a split one export holds whole
 
