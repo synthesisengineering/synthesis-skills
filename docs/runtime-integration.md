@@ -279,7 +279,9 @@ places a session keeps its own records in (`paths.WRITABLE`).
 - **A command outside the sandbox** (Claude Code's `dangerouslyDisableSandbox`, DeepSeek
   Harness's `sandbox_permissions`, the desktop app's terminal panel) waits for the principal's
   code of exactly that command, where it runs; the release launcher's own line leaves the
-  sandbox with no code. In Codex the hook is not told: see the next item.
+  sandbox with no code. No sandbox starts `ps`, so for a line that runs it the hold names
+  `pgrep -fl <words>`, which works inside one (5.81.0). In Codex the hook is not told: see the
+  next item.
 - **What Codex hands its hook of a shell call** is the command and the folder it runs in,
   nothing else (`pre_tool_use_payload` and `pre_tool_use_cwd` in its `exec_command.rs`, read at
   0.180 on December 24, 2026). It never says that the call asks to leave the sandbox

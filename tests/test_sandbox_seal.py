@@ -445,6 +445,15 @@ def test_a_command_outside_the_sandbox_waits_for_the_code_of_exactly_it(tool, fl
     assert "type approve followed by the code" in guards.check(tool, call, {}, cwd=str(tmp_path))  # one run per code
 
 
+def test_a_process_list_asked_for_outside_the_sandbox_is_told_of_the_one_inside_it(tmp_path):
+    """No sandbox starts `ps`, so a chat that runs one is refused and asks to leave the sandbox for it, which waits for a
+    code; `pgrep` answers inside. In two days the chats of one Mac ran `ps` 136 times."""
+    for line, told in (("ps -axo pid,etime,command | grep node", True), ("uptime; /bin/ps aux", True), ("ls -la", False),
+                       ("echo ps", False)):
+        reason = guards.check("Bash", {"command": line, "dangerouslyDisableSandbox": True}, {}, cwd=str(tmp_path))
+        assert "type approve followed by the code" in reason and ("`pgrep -fl" in reason) is told, line
+
+
 def test_a_command_in_the_sandbox_waits_for_nothing_new(tmp_path):
     for tool, call in (("Bash", {"command": "ls -la", "dangerouslyDisableSandbox": False}), ("exec_command", {"cmd": "ls -la"}),
                        ("exec_command", {"cmd": "ls -la", "sandbox_permissions": "use_default"})):

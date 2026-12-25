@@ -17155,7 +17155,9 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
     return (f"This command runs {how}: `{command[:300]}`. There nothing keeps it out of the sealed approvals, the runtime the "
             "guard runs or the harnesses' settings, so it waits for the principal's code of exactly this command. Show them the "
             f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. A command "
-            "the sandbox allows needs no code: run it inside the sandbox where it can.")
+            "the sandbox allows needs no code: run it inside the sandbox where it can." + (
+                " No sandbox starts `ps`: inside one, `pgrep -fl <words>` lists the same processes, so run that and withdraw this ask."
+                if any(words and os.path.basename(words[0]) == "ps" for words, _ in _parse(command, cwd)[0]) else ""))
 
 
 def _file_step(command: str, cwd: str) -> str | None:

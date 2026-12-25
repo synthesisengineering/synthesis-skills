@@ -53,6 +53,13 @@ PROJECT = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json") 
 # with unsandboxed commands allowed (D2) it honors a repository's settings that loosen the sandbox, and their hooks and
 # MCP servers run outside it, so no agent writes one anywhere
 ASK = "Bash(dangerouslyDisableSandbox:true)"  # the backstop to the guard's hold of an unsandboxed command (D2)
+# What everyday programs lacked in Claude Code's sandbox in the pilot of 2026-12-25, each of which would then wait for a code
+# outside it: the code hosts by name; the service `gh`, a Go program, has macOS check a certificate with (this key opens it);
+# and the one `pgrep` reads the process list from, since no sandbox starts `ps`. None of them writes a file for the shell.
+# What stays shut would act for it with full access: a local port (a connector may answer there with no sign-in), Apple
+# events, a socket, and `excludedCommands`, which runs a program outside the sandbox past the guard's hold.
+OPEN = {"enableWeakerNetworkIsolation": True, "network": {"allowMachLookup": ["com.apple.sysmond"], "allowedDomains": [
+    "github.com", "*.github.com", "*.githubusercontent.com", "bitbucket.org", "*.bitbucket.org"]}}
 HOOK = '"$HOME/.synthesis/v5/bin/synthesis-hook"'
 MATCHER = ("Bash|bash|exec_command|write_stdin|exec|shell|shell_command|local_shell|run_shell_command|Write|Edit|MultiEdit|"
            "NotebookEdit|write_file|edit_file|apply_patch|mcp__.*")
@@ -128,10 +135,11 @@ def _rule(path) -> str:
 def claude_managed() -> dict:
     """Claude Code's managed settings (the note's 4.2): the sandbox on, never off for want of one, the write area the
     ruling on D8 set with the synthesis folders a session writes, named as Codex's profile names them (review round 1 of
-    5.25.0: they were writable only through a person's own setting), and every sealed path denied to the file tools and
-    the shell alike, apart from Claude Code's own records, which only the shell is denied."""
+    5.25.0: they were writable only through a person's own setting), what everyday programs need open (OPEN), and every
+    sealed path denied to the file tools and the shell alike, apart from Claude Code's own records, which only the shell is
+    denied."""
     writes = [*WRITE_AREA, *map(tilde, places())]
-    return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True,
+    return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True, **OPEN,
                         "filesystem": {"allowWrite": writes, "denyWrite": [tilde(p) for p, _, only in sealed() if only]}},
             "permissions": {"deny": [f"Edit({_rule(p)}{'/**' if folder else ''})" for p, folder, only in sealed() if not only]
                             + [f"Edit(//**/{name})" for name in PROJECT], "ask": [ASK]}}

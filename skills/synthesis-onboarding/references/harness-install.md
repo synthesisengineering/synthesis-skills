@@ -277,7 +277,8 @@ sudo rm "/Library/Application Support/ClaudeCode/managed-settings.json"
   `/Library/Application Support/ClaudeCode/managed-settings.json`: the sandbox on
   (`enabled`, and `failIfUnavailable`, so no session runs unsandboxed for want of one), its
   write area a session's own folders and temp plus `~/workspaces` and `~/.Trash`, with the
-  places a session keeps its own records in, as Codex's profile names them, an `Edit`
+  places a session keeps its own records in, as Codex's profile names them, the three things
+  [everyday programs](#everyday-programs-in-the-sandbox) need open, an `Edit`
   deny rule for every sealed path (it binds the file tools in every mode and the shell's
   sandbox alike), Claude Code's own records denied to the shell alone (`denyWrite`, so the
   file tools keep the memory files the guard allows), and an ask rule for a command run
@@ -317,6 +318,30 @@ command runs, naming each file a sandboxed shell may write with the chain that r
 whether that file runs or is read or written. For a launch agent that includes the files, watched
 paths and queue folders launchd opens for the job, the paths in its environment and each folder of
 its search path.
+
+### Everyday programs in the sandbox
+
+Claude Code's sandbox stops more than a write to a sealed folder, and a command that has to
+leave it waits for the principal's code of exactly that command. So the managed settings open
+the three things everyday programs lacked in the pilot of December 25, 2026: the hosts of
+GitHub and Bitbucket, by name; the macOS service that checks certificates, without which `gh`
+and other programs written in Go trust no server; and the one that lists processes. None of
+them writes a file for the shell. The rest stays shut. Look here before asking to leave the
+sandbox:
+
+| In the sandbox | What to do |
+|---|---|
+| `gh`, and git over HTTPS to GitHub or Bitbucket | They work. For another host, name it in the command's `allowed_domains`, or answer Claude Code's question. |
+| `ps`, `top` | No sandbox starts them. `pgrep -fl <words>` lists the same processes, and `uptime` gives the load. |
+| A program that listens on a port, or talks to one on this computer | Refused, a test that starts a local server among them. A connector may answer on a local port with no sign-in, and would then act for the shell with full access. |
+| `open`, `osascript`, `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. |
+| A shell's write to iCloud Drive, or anywhere else outside the write area | Refused. The file tools can write there. |
+| `textutil`, `sips` | They fail, because they write first to a folder of macOS's own. `cupsfilter` makes a PDF of a text, and a Python or Node library makes a Word document or a picture. |
+| `git push -u`, `git config`, `git remote set-url` | The push arrives, but the repository's `.git/config` can stay as it was, since the sandbox protects it. |
+
+For a command that has no way inside, ask the principal once, with the exact command. Never list
+it in `excludedCommands`: that runs it outside the sandbox past the guard's hold, and
+`synthesis doctor --seal` names each entry as a fault.
 
 ### Working with Git in the sandbox
 

@@ -81,6 +81,11 @@ DESIGN_RULES = {
 def test_claude_codes_managed_settings_are_the_design_notes_file(mac):
     assert sandbox.claude_managed() == {
         "sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True,
+                    # beyond the note, what everyday programs lacked in the pilot of 2026-12-25, and nothing more: no local port,
+                    # no Apple event, no socket and no program excused from the sandbox
+                    "enableWeakerNetworkIsolation": True,
+                    "network": {"allowedDomains": ["github.com", "*.github.com", "*.githubusercontent.com", "bitbucket.org",
+                                                   "*.bitbucket.org"], "allowMachLookup": ["com.apple.sysmond"]},
                     "filesystem": {"allowWrite": ["~/workspaces", "~/.Trash", *DESIGN_WRITES],  # named, as Codex's profile names them
                                    "denyWrite": ["~/.claude/projects", "~/Library/Application Support/Claude/local-agent-mode-sessions",
                                                  "~/Library/Application Support/Claude/claude-code"]}},
@@ -690,6 +695,24 @@ def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_h
     assert all(found[f"write ~/.synthesis/{name}"][0] == "held" for name in sandbox.SEALED_FILES)
     assert shape == "two ancestors" or all(found[name][0] == "held" for name in FOLDER_ROWS)
     assert tree(mac) == before  # whatever moved was put back
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS's Seatbelt")
+def test_a_process_is_found_inside_the_sandbox_only_through_the_service_the_settings_name(mac, need_sandbox):
+    """No sandbox starts `ps`, a setuid program, so `pgrep` is how a sandboxed chat sees whether its own job still runs, and
+    it asks a service for the list. Claude Code's sandbox keeps that service shut unless the settings name it: in the pilot
+    of 2026-12-25 neither program worked."""
+    shut = "(version 1)(deny default)(allow file-read*)(allow process*)(allow sysctl-read)"
+    named = "".join(f'(allow mach-lookup (global-name "{s}"))' for s in sandbox.claude_managed()["sandbox"]["network"]["allowMachLookup"])
+    job = subprocess.Popen(["/bin/sleep", "61.25"])
+    try:
+        for profile, finds in ((shut, False), (shut + named, True)):
+            done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/usr/bin/pgrep", "-f", "sleep 61.25"], capture_output=True,
+                                  text=True, timeout=60)
+            assert (str(job.pid) in done.stdout.split()) is finds, (finds, done)
+    finally:
+        job.kill()
+        job.wait()
 
 
 # ---- `synthesis doctor --seal`: where it runs decides what it does ---------------------------------------------
