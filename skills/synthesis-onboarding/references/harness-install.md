@@ -708,7 +708,8 @@ the launcher says what to type, and the same line run again then finishes.
 An update runs no tests on your Mac and asks GitHub nothing about them, so it needs neither `gh` nor a GitHub account.
 A release passes its tests before it is published, and the line installs what the repository's `main` and `stable`
 branches hold, as a first install does. What it checks is your Mac: that each harness's files are the release's, and
-that `synthesis doctor` finds nothing wrong.
+that `synthesis doctor` finds nothing wrong. A Mac on 5.81.0 or older still updates with its own older launcher, which
+asks about the tests with `gh` one last time; if it refuses, run the second line that `synthesis update` prints.
 
 The launcher installs the whole set. Where collections are installed, or where no launcher is, the line is the
 onboarding update instead, for the person to run in their own terminal:

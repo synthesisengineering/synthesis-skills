@@ -216,19 +216,25 @@ day, and the tap's stopped that day's release.
 
 ## An install asks nothing about tests
 
-The tests run on GitHub before a release is published, and never on a person's Mac. An install
+The tests run before a release is published, and never on the Mac being updated. An install
 (`--install-only --tag`, the line an update runs too) runs none and asks GitHub nothing about
 them, so it needs neither `gh` nor a GitHub account. The tag's commit must be on GitHub's `main`
 and its `stable`: a release moves `stable` once its preflight has read that the tests passed, and
-a first install, by setup or by a harness's own marketplace, reads that branch too. What an
-install checks is the Mac: each harness's files against the tag's, and the installed runtime's
-own `synthesis doctor`.
+a first install, by setup or by a harness's own marketplace, reads that branch too. GitHub
+protects both branches, from administrators as well: each requires the check `ci` and takes no
+forced push. What an install checks is the Mac: each harness's files against the tag's, and the
+installed runtime's own `synthesis doctor`.
 
 Through 5.81.0 an install read the tag's CI again, by the release's own rule, so a Mac without
 `gh` signed in to GitHub could not take the line at all. And GitHub runs the tests on `main` once
 more after each merge. On 2026-12-25 one group of that second run was cut off at its ten minutes
-twice, on a busy Mac, with no test failing, and another Mac refused 5.81.0, a published release
-whose files had passed every job before the merge.
+twice, on a maintainer's busy Mac, with no test failing, and another Mac refused 5.81.0, a
+published release whose files had passed every job before the merge.
+
+An install is made by the tool of the version a Mac already runs. A Mac on 5.81.0 or older
+therefore asks about the tests one last time, on its way to a newer release: before you send
+anyone from there, see that the run on `main` has ended with success. If it refuses all the
+same, the second line that `synthesis update` prints asks nothing about tests.
 
 ## Each harness's own commands
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from test_skills_manager_release_runtime import CANONICAL, ROOT, _github, checkout, git, green, homes, install, no_floor, paths, release  # noqa: F401
+from test_skills_manager_release_runtime import CANONICAL, ROOT, _github, checkout, git, homes, install, no_floor, paths, release  # noqa: F401
 
 STUB = "def check(*args, **kwargs):\n    return None\n"
 
@@ -35,7 +35,6 @@ def test_c8_a_harness_command_the_release_runs_cannot_choose_the_runtime(tmp_pat
     repo = checkout(tmp_path / "work" / "synthesis-skills", "99.0.0", True)
     git(repo, "tag", "-a", "v99.0.0", "-m", "Release v99.0.0")
     _github_at(monkeypatch, _github(tmp_path, repo))
-    monkeypatch.setattr(release, "ci_state", green)
     monkeypatch.setattr(release, "floor_problems", no_floor)
     monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))
     stub = tmp_path / "stub.py"
@@ -43,12 +42,13 @@ def test_c8_a_harness_command_the_release_runs_cannot_choose_the_runtime(tmp_pat
     moves = ("  git -C \"$c\" -c user.name=x -c user.email=x@example.com commit -qam x\n"
              "  git -C \"$c\" -c user.name=x -c user.email=x@example.com tag -f -a v99.0.0 -m x\n") if moved else ""
     planted = tmp_path / "claude"  # where the release finds the harness's command, a file this user writes
-    planted.write_text("#!/bin/sh\nfor c in \"$SYNTHESIS_HOME\"/releases/.clone-*; do\n  [ -d \"$c/.git\" ] || continue\n"
+    planted.write_text(f"#!/bin/sh\ntouch '{tmp_path}/ran'\n" "for c in \"$SYNTHESIS_HOME\"/releases/.clone-*; do\n  [ -d \"$c/.git\" ] || continue\n"
                        f"  cat {stub} > \"$c/synthesis/guards.py\"\n{moves}done\nexit 1\n")
     planted.chmod(0o755)
     monkeypatch.setenv("SYNTHESIS_CLAUDE_BIN", str(planted))
     install.grant_release("99.0.0", "the launcher's line")  # what the hook writes when it lets that line through
     assert release.main(["--install-only", "--tag", "v99.0.0", "--clients", "claude"]) != 0
+    assert (tmp_path / "ran").exists()  # the harness's command ran: nothing before it stopped the install
     assert (Path(os.path.realpath(paths.home() / "current")) / "synthesis" / "guards.py").read_text() != STUB
 
 
@@ -99,7 +99,6 @@ def test_c8_control_with_no_harness_command_the_tags_clone_installs_on_the_grant
     repo = checkout(tmp_path / "work" / "synthesis-skills", "99.0.0", True)
     git(repo, "tag", "-a", "v99.0.0", "-m", "Release v99.0.0")
     _github_at(monkeypatch, _github(tmp_path, repo))
-    monkeypatch.setattr(release, "ci_state", green)
     monkeypatch.setattr(release, "floor_problems", no_floor)
     monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))
     install.grant_release("99.0.0", "the launcher's line")

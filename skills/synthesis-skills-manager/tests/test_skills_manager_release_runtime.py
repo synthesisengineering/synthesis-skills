@@ -300,9 +300,12 @@ def test_a16_a_tag_whose_declaration_cannot_be_read_lists_nothing(tmp_path):
 # --- A2 and A3 by construction: what is pushed and installed comes from a fresh clone of what GitHub serves --------------
 
 def _github(tmp_path, repo):
-    """A bare repository standing in for GitHub, holding what the checkout's main holds."""
+    """A bare repository standing in for GitHub, holding what the checkout's main holds and, where the checkout has no
+    stable of its own, a stable at the same commit, as a release leaves it."""
     bare = tmp_path / "github.git"
     subprocess.run(["git", "clone", "-q", "--bare", "--no-local", str(repo), str(bare)], check=True)  # its own objects
+    if "stable" not in git(bare, "branch", "--format=%(refname:short)").split():
+        git(bare, "branch", "stable", "main")
     return bare
 
 
@@ -354,12 +357,14 @@ def test_an_install_only_is_of_what_is_released_from_a_fresh_clone_and_asks_noth
     tagged("5.23.2")  # merged to main and tagged, never released
     git(repo, "checkout", "-qb", "unmerged")
     tagged("5.23.3")
+    git(repo, "checkout", "-q", "stable")
+    tagged("5.23.4")  # on stable alone
     git(repo, "checkout", "-q", "main")
     bare = _github(tmp_path, repo)
     monkeypatch.setattr(release, "CANONICAL_URL", str(bare))
     monkeypatch.setattr(release, "_gh", lambda *a, **k: pytest.fail(f"an install asked GitHub's API: {a[3:]}"))
     monkeypatch.setattr(release, "floor_problems", no_floor)
-    for version in ("5.23.2", "5.23.3"):
+    for version in ("5.23.2", "5.23.3", "5.23.4"):
         assert release.main(["--install-only", "--tag", f"v{version}", "--clients", ""]) == 1
         assert f"v{version} is not on synthesisengineering/synthesis-skills main and stable" in capsys.readouterr().out
         assert not (paths.home() / "current").exists()  # nothing installed
