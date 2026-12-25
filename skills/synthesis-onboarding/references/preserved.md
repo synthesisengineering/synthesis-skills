@@ -529,3 +529,21 @@ wherever the launcher is installed and no collections are, and `synthesis update
 for the Mac if the launcher refuses. Under the launcher's line it always prints the onboarding one, for a launcher
 that refuses because `gh` is not signed in to GitHub.
 ```
+
+## Replaced on 2026-12-25
+
+An update asks nothing about a release's tests since 5.81.1, so nothing about it needs `gh`. The sentences of
+harness-install.md that said otherwise, verbatim:
+
+```text
+if it refuses (it reads CI with `gh`, signed in to GitHub), run this one in your own terminal: curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
+
+The launcher reads CI with `gh`, and it installs the whole set. Where `gh` is not on PATH, where collections are
+installed, or where no launcher is installed, the line is the onboarding update instead, for the person to run in
+their own terminal:
+
+The offer does not look for `gh`, since the agent's shell has a PATH of its own: for a `synthesis update` that cannot
+reach GitHub, it names the launcher's line wherever the launcher is installed and no collections are. `synthesis
+update`, run in that shell, names the line for the Mac. Under the launcher's line it always prints the onboarding one,
+for a launcher that refuses because `gh` is not signed in to GitHub.
+```

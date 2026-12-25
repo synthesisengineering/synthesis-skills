@@ -117,7 +117,7 @@ def test_n8_a_clone_gone_before_the_runtime_install_stops_the_run(tmp_path, monk
     gone.mkdir(parents=True)
     monkeypatch.setattr(release, "install_preflight", lambda tag, **k: ("5.1.0", "a" * 40, []))
     monkeypatch.setattr(release, "fresh_clone", lambda sha: gone)
-    monkeypatch.setattr(release, "on_main", lambda clone, sha: True)
+    monkeypatch.setattr(release, "released", lambda clone, sha: True)
     monkeypatch.setattr(release, "manifest_version", lambda root: ("5.1.0", ""))
     monkeypatch.setattr(release, "install_and_verify", lambda *a: (["installed"], {}, []))
     assert release.main(["--install-only", "--tag", "v5.1.0", "--clients", ""]) == 1

@@ -66,7 +66,7 @@ removed, by uninstall or by any other route, is never installed again from it
 call is then held until a runtime is installed again. A newer release reaches the
 runtime through the release launcher (`~/.synthesis/v5/bin/synthesis-release
 --install-only --tag v<version>`), from a clone of GitHub it verified, a tag on
-`main` no older than the runtime or GitHub's highest version tag, with no code; or
+`main` and `stable` no older than the runtime or GitHub's highest version tag, with no code; or
 through setup or `synthesis install <folder>`, each of which waits for the
 principal's code in a session (see [The runtime
 itself](#the-layers-and-what-each-stops)). When the folder carries a newer release,
@@ -1490,11 +1490,13 @@ The line is one the project already documents. Where the release launcher is ins
 set, it is `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` ([Releases](../AGENTS.md#releases)):
 the one line the guard lets an agent run alone with no code, granting one install of that tag. Run any other way,
 from `synthesis update` in a terminal included, the launcher's runtime step waits for the person's code, as it does
-for that line however it is started. The launcher reads CI with `gh` and installs the whole set, so where
-`synthesis update` finds no `gh` on PATH, or collections are installed, or no launcher is, the line is the onboarding
-skill's update, which the person runs in their own terminal and `synthesis update` never starts:
+for that line however it is started. The launcher installs the whole set, so where collections are installed, or no
+launcher is, the line is the onboarding skill's update, which the person runs in their own terminal and `synthesis
+update` never starts:
 `curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin`.
-SessionStart does not look for `gh`, since the agent's shell has a PATH of its own.
+Neither runs a test or asks GitHub about one, and neither needs `gh` or a GitHub account: a release passes its tests
+before it is published. Through 5.81.0 the launcher read them again and refused a published release whose second run was
+cut off at its time limit (2026-12-25).
 
 ## Compaction
 

@@ -121,14 +121,6 @@ def test_it_stands_when_main_took_what_the_head_already_held(merged):
     assert release.ci_state(repo, merge, run=github(merge, head))[0] is True
 
 
-def test_an_install_by_tag_is_served_with_no_checkout(merged):
-    _, merge, head, _, clones = merged()
-    version, sha, problems = release.install_preflight(
-        "v9.9.9", ci=lambda repo, sha: release.ci_state(repo, sha, run=github(merge, head)),
-        github=lambda version: {"tag": merge}, floor=lambda version: [])
-    assert (version, sha, problems) == ("9.9.9", merge, []) and clones["made"] == [merge]
-
-
 def test_a_run_of_the_merge_that_was_stopped_or_ran_out_of_time_is_never_stood_for(merged):
     repo, merge, head, _, clones = merged()
     for conclusion in ("cancelled", "timed_out", "startup_failure", "action_required", "stale", None):

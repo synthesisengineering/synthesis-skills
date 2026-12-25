@@ -242,9 +242,9 @@ def test_preflight_and_the_install_preflight_hold_to_the_floor(tmp_path):
     repo = checkout(tmp_path / "s")
     floor = lambda version: [f"v{version} is older than the running runtime (5.23.1); nothing older installs"]  # noqa: E731
     assert any("older than the running runtime" in p for p in check(repo, floor=floor)[1])
-    version, sha, problems = release.install_preflight("v5.0.0", ci=green, github=served("a" * 40, "b" * 40), floor=floor)
+    version, sha, problems = release.install_preflight("v5.0.0", github=served("a" * 40, "b" * 40), floor=floor)
     assert (version, sha) == ("5.0.0", "b" * 40) and any("older than the running runtime" in p for p in problems)
-    _, _, problems = release.install_preflight("v5.0.0", ci=green, github=served("a" * 40, ""), floor=no_floor)
+    _, _, problems = release.install_preflight("v5.0.0", github=served("a" * 40, ""), floor=no_floor)
     assert any("serves no v5.0.0" in p for p in problems), problems
 
 
@@ -339,21 +339,30 @@ def test_a_release_builds_pushes_and_installs_from_a_fresh_clone_never_the_check
     assert not list((paths.home() / "releases").glob(".clone-*"))  # the clone is gone when the run ends
 
 
-def test_an_install_only_is_of_a_tag_on_githubs_main_from_a_fresh_clone(tmp_path, monkeypatch):
+def test_an_install_only_is_of_what_is_released_from_a_fresh_clone_and_asks_nothing_about_its_tests(tmp_path, monkeypatch, capsys):
+    """Through 5.81.0 an install read the tag's CI again, which took `gh` signed in to GitHub: on 2026-12-25 a second run
+    of files that had passed was cut off at its time limit, and a published release was refused on the principal's other
+    Mac. What does not install is a tag no release put on GitHub's main and its stable."""
     repo = checkout(tmp_path / "work" / "synthesis-skills", "5.23.1", True)
-    git(repo, "tag", "-a", "v5.23.1", "-m", "Release v5.23.1")
+
+    def tagged(version):
+        (repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{version}] - 2026-11-15\n\n- x\n")
+        git(repo, "commit", "-q", "--allow-empty", "-am", version)
+        git(repo, "tag", "-a", f"v{version}", "-m", f"Release v{version}")
+    tagged("5.23.1")
+    git(repo, "branch", "stable")
+    tagged("5.23.2")  # merged to main and tagged, never released
     git(repo, "checkout", "-qb", "unmerged")
-    (repo / "CHANGELOG.md").write_text("# Changelog\n\n## [5.23.2] - 2026-11-15\n\n- never merged\n")
-    git(repo, "commit", "-qam", "unmerged")
-    git(repo, "tag", "-a", "v5.23.2", "-m", "Release v5.23.2")  # a tag pushed to GitHub, never merged to main
+    tagged("5.23.3")
     git(repo, "checkout", "-q", "main")
     bare = _github(tmp_path, repo)
-    subprocess.run(["git", "-C", str(repo), "push", "-q", str(bare), "v5.23.2"], check=True)
     monkeypatch.setattr(release, "CANONICAL_URL", str(bare))
-    monkeypatch.setattr(release, "ci_state", green)
+    monkeypatch.setattr(release, "_gh", lambda *a, **k: pytest.fail(f"an install asked GitHub's API: {a[3:]}"))
     monkeypatch.setattr(release, "floor_problems", no_floor)
-    assert release.main(["--install-only", "--tag", "v5.23.2", "--clients", ""]) == 1
-    assert not (paths.home() / "current").exists()  # not on main: nothing installed
+    for version in ("5.23.2", "5.23.3"):
+        assert release.main(["--install-only", "--tag", f"v{version}", "--clients", ""]) == 1
+        assert f"v{version} is not on synthesisengineering/synthesis-skills main and stable" in capsys.readouterr().out
+        assert not (paths.home() / "current").exists()  # nothing installed
     assert release.main(["--install-only", "--tag", "v5.23.1", "--clients", ""]) == 1  # no harness: incomplete
     assert install.version(paths.home() / "current") == (5, 23, 1)
 

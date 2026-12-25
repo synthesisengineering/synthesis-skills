@@ -6,6 +6,7 @@
 - [The procedure](#the-procedure)
 - [Run from the installed runtime, with no code](#run-from-the-installed-runtime-with-no-code)
 - [What the script refuses, and why](#what-the-script-refuses-and-why)
+- [An install asks nothing about tests](#an-install-asks-nothing-about-tests)
 - [Each harness's own commands](#each-harnesss-own-commands)
 - [Why a client's own version report is not sufficient evidence](#why-a-clients-own-version-report-is-not-sufficient-evidence)
 - [The closing check: the installed runtime's own code](#the-closing-check-the-installed-runtimes-own-code)
@@ -134,8 +135,8 @@ Before anything is pushed it refuses when:
 - the tree has uncommitted changes;
 - HEAD is not the tip of that repository's `main` as GitHub serves it (read with git's own
   config left out), or GitHub already has the version's tag at another commit; for
-  `--install-only`, GitHub serves no such tag, or its commit is not on `main` in the fresh
-  clone;
+  `--install-only`, GitHub serves no such tag, or its commit is not on `main` and `stable` in
+  the fresh clone;
 - the version is older than the running runtime or than GitHub's highest version tag, or
   GitHub's tags cannot be read;
 - the fresh clone cannot be made at that commit, or does not hold that version;
@@ -154,7 +155,7 @@ Before anything is pushed it refuses when:
   request from that branch was into `main`; and every run for the head passed, the pull request's own in every
   job, none skipped. The release's output then names the run it went by. What is not shown is not assumed: the
   release waits for HEAD's own run, and a run of HEAD that failed in any other way is never stood for. An install by
-  tag follows the same rule;
+  tag asks nothing about CI ([below](#an-install-asks-nothing-about-tests));
 - another live session holds the release train;
 - the five collections, built from HEAD's commit by the clone's own `build_collections.py
   --tree` in a process of its own, fail a check, the clone holds no such script, or the
@@ -212,6 +213,22 @@ script keeps waiting for the merge; a check whose run is already running again i
 for. A job that failed in its steps stops the release at once. On 2026-11-05 GitHub's
 macOS runners turned away a job on `main`, on a pull request and on the tap within one
 day, and the tap's stopped that day's release.
+
+## An install asks nothing about tests
+
+The tests run on GitHub before a release is published, and never on a person's Mac. An install
+(`--install-only --tag`, the line an update runs too) runs none and asks GitHub nothing about
+them, so it needs neither `gh` nor a GitHub account. The tag's commit must be on GitHub's `main`
+and its `stable`: a release moves `stable` once its preflight has read that the tests passed, and
+a first install, by setup or by a harness's own marketplace, reads that branch too. What an
+install checks is the Mac: each harness's files against the tag's, and the installed runtime's
+own `synthesis doctor`.
+
+Through 5.81.0 an install read the tag's CI again, by the release's own rule, so a Mac without
+`gh` signed in to GitHub could not take the line at all. And GitHub runs the tests on `main` once
+more after each merge. On 2026-12-25 one group of that second run was cut off at its ten minutes
+twice, on a busy Mac, with no test failing, and another Mac refused 5.81.0, a published release
+whose files had passed every job before the merge.
 
 ## Each harness's own commands
 

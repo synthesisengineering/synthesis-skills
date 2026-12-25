@@ -79,6 +79,9 @@ jobs:
         # Mac was busy. Timed side by side there that day, the nine took 231 to 398 seconds and the twelve here take 177
         # to 284 (the core's a-c 269, d-g 236, h-i 257, j-q 266, r before u 284, r from u 230, s 185, t-z 177; the
         # skills' a, e-h and p-z 185, b-d 261, i-m 259, n-o 272, of which onboarding alone is 271).
+        # On 2026-12-25 r from u on Apple's Python was cut off at the limit twice while a maintainer's Mac was busy, with no
+        # test failing; in the two runs before it had taken 389 and 481 seconds, and t-z 196 and 195. A quarter of its
+        # time went to one kind of test, a repository's own commit hook, which t-z runs since, in a file of its own.
         part: ["tests/test_[a-c]*.py", "tests/test_[d-g]*.py", "tests/test_[h-i]*.py", "tests/test_[j-q]*.py", "tests/test_r[a-t]*.py", "tests/test_r[u-z]*.py", "tests/test_s*.py", "tests/test_[t-z]*.py", "skills/synthesis-[ae-hp-z]*", "skills/synthesis-[b-d]*", "skills/synthesis-[i-m]*", "skills/synthesis-[n-o]*"]
         exclude:
           # Apple's own /usr/bin/python3 (3.9). Until 2026-11-11 a Linux job on setup-python's 3.9 stood in for it. That day

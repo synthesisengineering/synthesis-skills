@@ -213,8 +213,9 @@ alone can do after the variable changes: run every job again.
   exits 0; a hook approval only the person can give in a harness (Codex asks again only when a release changes a
   declaration in its own `hooks.json`, or an upgrade changes how it hashes one) is named as waiting, not counted.
 - `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` installs a released tag from a fresh clone of
-  it, after drift: GitHub must serve the tag on its `main` with CI passed (by the same rule), and nothing older than the running runtime or
-  GitHub's highest version tag installs. On a new Mac, where no runtime is installed yet, the checkout's copy runs it
+  it, as an update or after drift: GitHub must serve the tag on its `main` and its `stable`, where a release puts it,
+  and nothing older than the running runtime or GitHub's highest version tag installs. It asks nothing about CI, so it
+  needs no `gh` and no GitHub account: tests run before a release is published, never on a person's Mac. On a new Mac, where no runtime is installed yet, the checkout's copy runs it
   (`python3 skills/synthesis-skills-manager/scripts/release.py --install-only --tag v<version>`).
 - Releasing 5.31.0, the first version whose release tool builds the collections with its fresh clone's own
   `build_collections.py`, starts with `synthesis install <merged checkout>`, which waits for the principal's code:
