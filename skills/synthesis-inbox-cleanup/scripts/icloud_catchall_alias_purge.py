@@ -8,7 +8,6 @@ import re
 import socket
 import sys
 from datetime import datetime, timezone
-from email.utils import getaddresses
 from pathlib import Path
 
 
@@ -24,6 +23,24 @@ def strings(config, key):
                                            any(c.isascii() and not c.isprintable() for c in v) for v in values):
         raise CleanupError(f"catchall.{key} must contain a list of nonempty strings")
     return values
+
+
+def text(raw):
+    """Header bytes as text: UTF-8, and each byte that is none as Latin-1. A subject sent unencoded still shows its kept word."""
+    return re.sub(r"[\udc80-\udcff]", lambda byte: chr(ord(byte[0]) - 0xDC00), raw.decode("utf-8", "surrogateescape"))
+
+
+def decoded(value, decode):
+    """A header's text, each run of encoded words read by itself: raw accented letters beside one make the library give up on both."""
+    return "".join(map(decode, re.split(r"((?:=\?[^?\s]+\?[bq]\?[^?\s]*\?=\s*)+)", value, flags=re.IGNORECASE)))
+
+
+def addresses(line):
+    """The addresses a header line sends to or from, read in one pass. email.utils refuses a whole line for one stray comma, or for an
+    address that stands unquoted as a name."""
+    line = re.sub(r'(?s)"(?:[^"\\]|\\.?)*(?:"|\Z)|\([^()]*(?:\)|\Z)', " ", line.lower())  # a quoted name or a note is no address
+    parts = [part.rpartition("<")[2].partition(">")[0] for part in re.split("[,;:]", line)]
+    return [word for part in parts for word in part.split() if "@" in word]
 
 
 class AliasRules:
@@ -42,16 +59,17 @@ class AliasRules:
         self.review = list(dict.fromkeys(f for f in strings(config, "review_folders") if f.upper() != "INBOX"))
 
     def matches(self, headers, decode):
-        """(the catch-all address, the sender, the subject) of a message no rule keeps, else None."""
-        message = email.message_from_bytes(headers)
-        fields = [decode(h) for key in ("To", "Cc") for h in message.get_all(key, [])]
-        addressed = [addr.lower() for _, addr in getaddresses(fields) if addr and "@" in addr and
-                     addr.rsplit("@", 1)[1].lower() in self.domains]
-        subject = decode(message.get("Subject", ""))
-        if not addressed or any(addr in self.allow or (self.pattern and self.pattern.match(addr)) for addr in addressed) or any(
+        """(the catch-all address, the sender, the subject) of a message no rule keeps, else None. An address in use keeps a message
+        wherever it stands on the To and Cc lines, in a name or a broken part too."""
+        message = email.message_from_string(text(headers))
+        lines = [decoded(h, decode) for key in ("To", "Cc") for h in message.get_all(key, [])]
+        subject = decoded(message.get("Subject", ""), decode)
+        sent, written = ([a for a in found if a.rpartition("@")[2] in self.domains] for found in (
+            [a for line in lines for a in addresses(line)], re.split(r'[\s<>()"\[\],;:]+', " ".join(lines).lower())))
+        if not sent or any(a in self.allow or (self.pattern and self.pattern.match(a)) for a in sent + written) or any(
                 word in subject.casefold() for word in self.spare_words):
             return None
-        return addressed[0], (getaddresses([decode(message.get("From", ""))]) or [("", "")])[0][1], subject
+        return sent[0], [*addresses(decoded(message.get("From", ""), decode)), ""][0], subject
 
 
 def checked(command, answer):

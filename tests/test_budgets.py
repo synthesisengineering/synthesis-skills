@@ -5588,15 +5588,16 @@ PLUGIN_BUDGET += 11 + 28
 # 5.79.0 A scheduled mail purge ran from a copy that any session could change, with the mail password at hand. CORE, 45 more:
 # sandbox.py 41, the seal check reading each file launchd opens for a schedule or hands it (_launch_paths 28 with 2 blank lines,
 # _commands 9, loose_commands 2); guards.py 2, its installer among the scripts that change what runs unattended, and the two of
-# its words that only read; review.py 2, that installer named as what mends the schedule. The scripts 562: the purge 170 (scan 29,
-# every reply of the server checked whole before a message counts; main 39; the rules 26 and the config's lists 8; move_to_trash 12;
-# what a preview prints 9; checked 5, folder_argument 4, its error 2; 36 of docstring, imports and blank lines); its installer 378
+# its words that only read; review.py 2, that installer named as what mends the schedule. The scripts 580: the purge 188 (scan 29,
+# every reply of the server checked whole before a message counts; main 39; the rules 27 and the config's lists 8; what a sender really
+# wrote 12: text 3, decoded 3, addresses 6; move_to_trash 12; what a preview prints 9; checked 5, folder_argument 4, its error 2; 41 of
+# docstring, imports and blank lines); its installer 378
 # (what the schedule may rest on 71: locations 20, readable_policy 23, definition 28; what launchd says it loaded 57:
 # verify_registration 48, registered 7, _launchctl 2; install 61 with stage_plist 11, action 4, and the step back to the schedule
 # before it 33; check 12, uninstall 16, main 34, home_environment 13; its error and valid 4; 62 of docstring, imports, names and
 # blank lines); and _lib.py 14, a server's answer other than OK an error, and a connection that selects no folder itself.
 CORE_BUDGET += 41 + 2 + 2
-PLUGIN_BUDGET += 41 + 2 + 2 + 170 + 378 + 14
+PLUGIN_BUDGET += 41 + 2 + 2 + 188 + 378 + 14
 
 
 def test_core_stays_within_its_budget():

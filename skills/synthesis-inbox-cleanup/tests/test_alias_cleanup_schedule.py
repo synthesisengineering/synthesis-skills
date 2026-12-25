@@ -4,6 +4,8 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
+from email.header import decode_header, make_header
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,6 +29,13 @@ def load(name):
 
 def message(to, subject="Catalog", cc=""):
     return f"From: Shop <offers@shop.example>\r\nTo: {to}\r\nCc: {cc}\r\nSubject: {subject}\r\n\r\n".encode()
+
+
+def dec(value):  # as the engine's own does
+    try:
+        return str(make_header(decode_header(value)))
+    except ValueError:
+        return value
 
 
 class Mailbox:
@@ -121,6 +130,44 @@ def test_apply_moves_only_the_matching_inbox_uid_and_keeps_review_read_only(mock
     assert modifications(box) == [("MOVE", "INBOX", "6", "Trash")]
     assert ("SELECT", "Review Shelf", True) in box.calls
     assert box.calls[-1] == ("LOGOUT",)
+
+
+@pytest.mark.parametrize("sent", ["Passeport à renouveler".encode(), "Passeport à renouveler".encode("latin-1"),
+                                  "Zoë: passeport à renouveler avant le 3 févr".encode()[:-3],
+                                  "Zoë: =?utf-8?q?Passe?= =?UTF-8?Q?port_=C3=A0_renouveler?=".encode("latin-1")],
+                         ids=["utf-8", "latin-1", "cut inside a letter", "beside encoded words"])
+def test_a_kept_word_with_an_accent_is_found_in_a_subject_sent_unencoded(mock_mail, sent):
+    module, box, engine = mock_mail
+    engine.CONFIG["catchall"]["spare_subject_keywords"] = ["passeport à renouveler"]
+    engine.dec = dec
+    box.mail["INBOX"] = {"8": message("unused@example.com", "@").replace(b"@\r\n\r\n", sent + b"\r\n\r\n"),
+                         "9": message("unused@example.com", "Zoë")}
+    assert module.main(["--apply"]) == 0
+    assert modifications(box) == [("MOVE", "INBOX", "9", "Trash")]
+
+
+@pytest.mark.parametrize("line, moved", [
+    ("Shop <unused@example.com>,", True), ("unused@example.com <unused@example.com>", True), ("Shop <unused@example.com> (note", True),
+    ("<unused@example.com", True), ("Team: unused@example.com;", True), ("=?utf-8?q?Pant=2C_Dana?= <UNUSED@Example.com>", True),
+    ("external@elsewhere.example,\r\n unused@example.com", True), ("external@elsewhere.example\r\nTo: unused@example.com", True),
+    ('"unused@example.com" <external@elsewhere.example>', False), ("unused@example.com <external@elsewhere.example>", False),
+    ("external@elsewhere.example (unused@example.com)", False), ("undisclosed-recipients:;", False), ("unused@sub.example.com", False),
+    ("unused@example.com\r\nTo: member@example.com", False), ("unused@example.com, Dana (home <member@example.com>", False),
+    ('unused@example.com, "Dana <member@example.com>, "x" <y@example.com>', False)])
+def test_an_address_line_is_read_as_it_was_written(mock_mail, line, moved):
+    """A line one comma too long still tells whom it was sent to, and an address that is kept keeps the message wherever it stands."""
+    module, box, engine = mock_mail
+    engine.dec = dec
+    box.mail["INBOX"] = {"8": message(line)}
+    assert module.main(["--apply"]) == 0
+    assert modifications(box) == ([("MOVE", "INBOX", "8", "Trash")] if moved else [])
+
+
+def test_no_header_a_stranger_can_write_holds_up_the_schedule():
+    module, begun = load(PURGE), time.monotonic()
+    for part in ('"\\"', '"', "(", "(\\(", "<", "< ", "a", "a@", " ", "=?", ","):
+        module.addresses(part * (200_000 // len(part)))
+    assert time.monotonic() - begun < 20  # well under a second; a pattern that starts again at each character needs minutes
 
 
 def test_scan_counts_only_headers_received_after_search(mock_mail, monkeypatch, capsys):
