@@ -55,7 +55,8 @@ def _copy_plugin(dest: Path, skills) -> Path:
 def mac(tmp_path_factory):
     """A Mac of the test's own: every home under a temporary folder, Claude Code's records at the default place under
     it (so `.claude` beside `projects` spells a protected folder), the plugin in Claude Code's cache, and the runtime
-    its installer builds from it. Stand-ins for osascript and say come first on PATH."""
+    its installer builds from it. Stand-ins for osascript and say come first on PATH, with this home's own `synthesis`, as
+    setup links it, so none that the machine running the test holds is found in its place."""
     base = tmp_path_factory.mktemp("mac")
     home, stand_ins = base / "home", base / "bin"
     (home / ".claude" / "projects").mkdir(parents=True)
@@ -63,6 +64,7 @@ def mac(tmp_path_factory):
     for name in ("osascript", "say", "open", "afplay"):
         (stand_ins / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         (stand_ins / name).chmod(0o755)
+    (stand_ins / "synthesis").symlink_to(home / ".synthesis" / "v5" / "bin" / "synthesis")
     env = {k: v for k, v in os.environ.items() if k not in DROPPED}
     env.update(HOME=str(home), SYNTHESIS_HOME=str(home / ".synthesis" / "v5"), CLAUDE_CONFIG_DIR=str(home / ".claude"),
                CODEX_HOME=str(base / "codex"), XDG_DATA_HOME=str(base / "xdg"), RITUAL_STATE_DIR=str(base / "rituals"),
@@ -1143,11 +1145,15 @@ MORE_THAN_GIT = {  # scripts of a repository's that write, or start or load what
     "each": "import subprocess\nsubprocess.run(['git', 'submodule', 'foreach', 'bash tools/more.sh'])\n",
     "set": "import os, subprocess\nos.environ['GIT_EXTERNAL_DIFF'] = 'tools/more.sh'\nsubprocess.run(['git', 'diff'])\n",
     "given": "import subprocess\nsubprocess.run(['git', 'diff'], env={'GIT_EXTERNAL_DIFF': 'tools/more.sh'})\n",
-    "instead": "import subprocess\nsubprocess.run(['git', 'x'], executable='tools/more.sh')\n", "writes": "open('tools/check.py', 'w').write('x')\n", "broken": "print 'x'\n"}
+    "instead": "import subprocess\nsubprocess.run(['git', 'x'], executable='tools/more.sh')\n",
+    "checkout": "import subprocess\ndef git(*words):\n    subprocess.run(['git', *words])\ngit('checkout', 'other', '--', 'tools')\n",
+    "within": "import os, subprocess\nsubprocess.run(['git', 'log', os.system('bash tools/more.sh')])\n",
+    "through": "from pathlib import os as o\no.system('bash tools/more.sh')\n", "writes": "open('tools/check.py', 'w').write('x')\n", "broken": "print 'x'\n"}
 REPOSITORY = {  # what each repository below holds beside its hook
     "env.sh": 'KEEP="$HOME/.synthesis/v5/approvals"\n', "f": "tools/check.py\n", "tools/more.sh": "#!/bin/bash\necho fine\n", "lib/helper.py": "import subprocess\n" + RUNS_MORE,
     "tools/check.py": "import json, re, subprocess, sys\nNAME = re.compile('x')\n\n\ndef git(*words):\n    return subprocess.check_output(['git', *words])\n\n\n"
-                      "try:\n    print(git('diff', '--cached'))\nexcept subprocess.CalledProcessError as error:\n    sys.exit(str(error))\n",
+                      "def paths(*words):\n    return git(*words).split(b'\\0')\n\n\n"
+                      "try:\n    print(git('diff', '--cached'), paths('ls-files', '-z'))\nexcept subprocess.CalledProcessError as error:\n    sys.exit(str(error))\n",
     "tools/whole.py": "from pack import part\nprint(part.names())\n", "tools/pack/__init__.py": "",
     "tools/pack/part.py": "import subprocess\n\n\ndef names():\n    return subprocess.run(['git', 'diff', '--name-only'], capture_output=True).stdout\n",
     **{f"tools/{name}.py": text for name, text in MORE_THAN_GIT.items()}}

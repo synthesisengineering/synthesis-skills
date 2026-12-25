@@ -16618,12 +16618,18 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
 HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eu]+)?[ \t]*\n")
 OWN_HOOK = ("the repository's own ", "core.hooksPath (")  # how `_git_programs` names a hook
 INERT = {"git": ("add", "commit"), "synthesis": ("brief", "claim", "inbox", "msg", "release", "who")}  # their commands that change no file of a work tree
-HOOK_MODULES = frozenset("__future__ argparse ast base64 collections configparser csv dataclasses datetime difflib enum fnmatch functools glob hashlib io itertools "
-                         "json math os pathlib re shlex stat string subprocess sys textwrap time tomllib typing unicodedata".split())  # none starts a program itself
-GIT_WORDS = _Pattern(r"\[\s*(['\"])git\1\s*,[^\[\]]*\]")
-PLAIN_WORDS = _Pattern(r"(?m)^[ \t]*import (?![^\n]*\bas\b)[\w., \t]+$|\bsys\.(?:argv|exit|std(?:in|out|err)|version_info|platform)\b|\bos\.environ\.get\(")
-STEERS = _Pattern(r"\b(?:sys|environ|putenv|unsetenv|executable|__import__|GIT_\w+)\b|\benv\s*=|['\"]-(?:c['\"]|-exec-path|-config-env|-ext-diff|-textconv"
-                  r"|-(?:upload|receive)-pack)|['\"](?:submodule|bisect|rebase|filter-branch|difftool|mergetool|hook|fetch|pull|push|clone)['\"]")
+# What Python of a repository's may use in its commit hook: of a module with nothing beside it, any public name but one that leads
+# on (LEADS_ON); of the rest, what stands beside it. Of subprocess it may start only git, named in the call itself.
+HOOK_MODULES = {**dict.fromkeys(("__future__ argparse ast base64 collections collections.abc configparser csv dataclasses datetime difflib enum fnmatch functools "
+                                 "glob hashlib itertools json math os.path re shlex stat string textwrap time tomllib typing unicodedata").split(), ""),
+                "io": "BytesIO StringIO", "pathlib": "Path PosixPath PurePath PurePosixPath", "sys": "argv exit platform stderr stdin stdout version_info",
+                "os": "F_OK R_OK W_OK X_OK access devnull environ fspath getcwd getenv linesep listdir lstat name path pathsep readlink scandir sep stat walk",
+                "subprocess": "CalledProcessError CompletedProcess DEVNULL PIPE STDOUT TimeoutExpired call check_call check_output run"}
+GIT_KEYS = frozenset("capture_output check cwd encoding errors input stderr stdin stdout text timeout universal_newlines".split())
+LEADS_ON = _Pattern(r"_(?!_(?:doc|file|init|name|version)__$).*|(?:ag|co|cr|f|gi|tb)_\w+|annotationlib|bltns|builtins|codecs|contextlib|copyreg|importlib|inspect|io"
+                    r"|operator|os|posix|selectors|shutil|signal|subprocess|sys|threading|types|FileType|ForwardRef|Formatter|evaluate\w*|get_type_hints"
+                    r"|global_enum|singledispatch\w*|tool|update_wrapper|wraps|copy_into|move|move_into|rename|" + "|".join(PATH_WRITES + LINKS))  # a module by another, a frame, a text run, a write
+BUILDS = frozenset("breakpoint compile delattr eval exec getattr globals help locals setattr vars".split())  # reach what no name here says
 
 
 def _inert(words: list, where: str, text: str) -> bool:
@@ -16642,14 +16648,87 @@ def _inert(words: list, where: str, text: str) -> bool:
         *SHELLS, ".", "source", "eval", "trap", "synthesis") and not _landing(words) and not _unread(words, where, set(), text)[0])
 
 
-def _only_git(text: str, own: set) -> bool:
-    """Whether a Python script of a repository's writes no file and starts no program but git, as this guard's reader finds,
-    hands git none, and takes no module but the standard library's that start none and the `own` ones, read as it is."""
+def _only_git(texts: list, own: set) -> bool:
+    """Whether Python of a repository's, the texts of a script and of its modules, uses only what is named here, each thing
+    where its use can be read: the modules of HOOK_MODULES and its `own`; files, opened to read; and git, started to read, as
+    this guard's reader finds, each word it is given written there or, where it is worked out, no option whatever it comes to.
+    The words a helper hands git (`def git(*words)` with `["git", *words]` in it) are read where each call of it writes them."""
+    import ast
+    import warnings
     was, _CALL["started"] = _CALL["started"], False
+
+    def told(name: str, inside) -> int:  # how often a name stands in a program's syntax, whatever it is there
+        return sum(x == name for n in ast.walk(inside) if not isinstance(n, ast.Constant) for x in vars(n).values())
+
+    def gits(n) -> bool:
+        return isinstance(n, ast.List) and bool(n.elts) and getattr(n.elts[0], "value", "") == "git"
+
+    def opens(w) -> str:  # what a word of git's begins with, as far as it is written out
+        if isinstance(w, ast.BinOp) and isinstance(w.op, ast.Add):
+            return opens(w.left)
+        if isinstance(w, ast.JoinedStr) and w.values:
+            return opens(w.values[0])
+        return w.value if isinstance(w, ast.Constant) and isinstance(w.value, str) else ""
+
+    def may(n, module: str, name: str) -> bool:  # whether a node that takes this of a module may, where it stands
+        names, call, over = HOOK_MODULES.get(module), called.get(id(n)), above.get(id(n))
+        if names is None:
+            return module.split(".")[0] in own and name not in known and not LEADS_ON.fullmatch(name)
+        if (name not in names.split() if names else LEADS_ON.fullmatch(name)) or not isinstance(n.ctx, ast.Load):
+            return False
+        if module == "subprocess" and name.islower():
+            return call is not None and len(call.args) == 1 and gits(call.args[0]) and {k.arg for k in call.keywords} <= GIT_KEYS
+        return name != "environ" or getattr(over, "attr", "") == "get" or isinstance(over, ast.Subscript) and isinstance(over.ctx, ast.Load)
     try:
-        return not STEERS.search(PLAIN_WORDS.sub("", text)) and all(dots or name.split(".")[0] in HOOK_MODULES | own for dots, name, _ in _imports(text)) and (
-            _python_writes(GIT_WORDS.sub("['git', 'status']", text), [], until=_CALL["until"]) == (False, False) and not _CALL["started"])
-    except (RecursionError, TimeoutError):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.Module([n for text in texts for n in ast.parse(text).body], [])
+        nodes, held, helps = list(ast.walk(tree)), {}, set()
+        called = {id(n.func): n for n in nodes if isinstance(n, ast.Call)}
+        above = {id(n.value): n for n in nodes if isinstance(n, (ast.Attribute, ast.Subscript))}
+        for n, a in [(n, a) for n in nodes if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names]:  # each name: what it stands for
+            of = ("" if getattr(n, "level", 0) else n.module, a.name) if isinstance(n, ast.ImportFrom) else (a.name if a.asname else a.name.split(".")[0], "")
+            held.setdefault(a.asname or a.name.split(".")[0], set()).add(of)
+            if not (of[0] in HOOK_MODULES and (of[1] or a.name in HOOK_MODULES) or of[0].split(".")[0] in own | {""}) or a.name == "*":
+                return False
+        known = {name for name, ofs in held.items() if any(module in HOOK_MODULES for module, _ in ofs)}
+        for n in nodes:
+            over = above.get(id(n))
+            if isinstance(n, ast.Name) and (n.id in BUILDS or re.fullmatch(r"__(?!(?:doc|file|name|version)__).*", n.id) or n.id == "open" and id(n) not in called
+                                            or n.id == "type" and getattr(above.get(id(called.get(id(n)))), "attr", "") != "__name__"
+                                            or any(not (may(n, module, name) if name else isinstance(over, ast.Attribute) and may(over, module, over.attr))
+                                                   for module, name in held.get(n.id, ()) if module or name in known or LEADS_ON.fullmatch(name))):
+                return False
+            if isinstance(n, ast.Attribute) and not any(not name for _, name in held.get(getattr(n.value, "id", ""), ())) and (
+                    n.attr in known or n.attr in ("copy", "open", "replace") and (id(n) not in called or n.attr == "copy" and called[id(n)].args
+                                                                                  or any(k.arg in (None, "target") for k in called[id(n)].keywords))
+                    or LEADS_ON.fullmatch(n.attr) and not (getattr(n.value, "id", "") in ("self", "cls") and re.match(r"_[^_]", n.attr))):
+                return False
+            if type(n).__name__ == "MatchClass":  # it reads attributes by their names
+                return False
+        hands = [(f, n) for f in nodes if isinstance(f, ast.FunctionDef) and f.args.vararg and not (f.args.args or f.args.posonlyargs or f.decorator_list)
+                 and told(f.args.vararg.arg, f) == 2 for n in ast.walk(f) for given in [n.args if isinstance(n, ast.Call) else n.elts[1:] if gits(n) else []]
+                 if len(given) == 1 and isinstance(given[0], ast.Starred) and getattr(given[0].value, "id", "") == f.args.vararg.arg]
+        for _ in hands:  # a function that hands git its own words whole, or hands them to one that does
+            helps |= {f.name for f, n in hands if gits(n) or getattr(n.func, "id", "") in helps}
+        calls = [n for n in called.values() if getattr(n.func, "id", "") in helps]
+        if any(told(name, tree) != 1 + sum(n.func.id == name for n in calls) for name in helps):
+            return False  # one that is handed on, or given another meaning
+        for n in calls:  # each call of one, as if it were written out: what a helper hands on stands where it is called
+            git = ast.parse("subprocess.run(['git', 'status'])").body[0].value
+            git.args[0].elts[1:] = git.args[0].elts[1:] if any(n is m for _, m in hands) else n.args
+            n.func, n.args = git.func, git.args
+        for n in [n for _, n in hands if gits(n)]:
+            n.elts[1:] = [ast.Constant("status")]
+        for words in [n.elts for n in ast.walk(tree) if gits(n)]:
+            said = [opens(w) for w in words]
+            first = next((i for i, w in enumerate(said) if i and w[:1] != "-" and said[i - 1] != "-C"), 0)  # its subcommand
+            if any(map(GIT_FIRST.fullmatch, said[1:first])) or any(
+                    said[i][:1] in ("", "-") and not (isinstance(w, ast.Constant) and isinstance(w.value, str)) and "--" not in said[:i]
+                    and said[:i] != ["git", "-C"] for i, w in enumerate(words)):
+                return False
+        return _python_writes(ast.unparse(tree) + "\nimport subprocess\n", [], until=_CALL["until"]) == (False, False) and not _CALL["started"]
+    except (SyntaxError, ValueError, RecursionError, TimeoutError, MemoryError):
         return False
     finally:
         _CALL["started"] = was
@@ -16658,9 +16737,9 @@ def _only_git(text: str, own: set) -> bool:
 def _hook_lines(text: str, folder: str, config: dict) -> str:
     """The lines of a hook that names a protected place, where this guard reads all that it runs: a sh or bash script of
     commands that change nothing (`_inert`), of Python on this release's scripts, and of Python on a script of the repository's
-    that, with its own modules, writes no file and starts no program but git (`_only_git`); it writes no file itself and gives
-    none of them an environment. They are judged as they would be typed at the top of the repository, where
-    git starts it. '' for any other hook, and for one whose readings are too long to judge in time: judged by its path, it waits
+    that, with its own modules, uses only what `_only_git` names: it writes no file and starts no program but git, to read. The
+    hook writes no file itself and gives none of them an environment. They are judged as they would be typed at the top of the
+    repository, where git starts it. '' for any other hook, and for one whose readings are too long to judge in time: judged by its path, it waits
     for the place it names (December 2026: so did plain commits wherever a hook runs an installed synthesis reader)."""
     writes: list = []
     body = _script_file(shlex.split(text), folder) or ""
@@ -16678,7 +16757,7 @@ def _hook_lines(text: str, folder: str, config: dict) -> str:
         ran = _real(os.path.join(where, os.path.expanduser(_program(words)[2])))
         files, stand, missed = _python_files(ran, _python_text(ran), "" if _isolated(words) else os.path.dirname(ran))
         own = {os.path.splitext(os.path.relpath(f, os.path.dirname(ran)).split(os.sep)[0])[0] for f, _ in files}
-        return _shipped(ran) or (bool(files[0][1]) and not stand and not missed and all(_only_git(t, own) for _, t in files if t))
+        return _shipped(ran) or (bool(files[0][1]) and not stand and not missed and _only_git([t for _, t in files], own))
     return body if not _plainly(Run([":"]), folder, body, run, given) and all(
         whole(words, where, put) for put in puts for words, where in _parse(put, folder)[0] if words) else ""
 

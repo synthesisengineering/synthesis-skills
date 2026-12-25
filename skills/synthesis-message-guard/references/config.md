@@ -1378,10 +1378,14 @@ sends waits as a send.
   - commands that change none of what the hook runs, each by its plain word or from `/bin` or `/usr/bin`: the guard's known
     readers, `pwd`, a `set` that only makes the script stop at an error, git reading, adding or committing, `git ls-remote`
     of a remote by its name, and `synthesis brief`, `claim`, `inbox`, `msg`, `release` and `who`;
-  - Python, by its plain word, on one of this release's scripts, or on a script of the repository's that this guard's reader
-    finds to write nothing and to start no program but git (`subprocess.run(["git", …])`). Such a script gives git no option,
-    variable or subcommand that names a program, leaves `sys.path` alone, and imports only modules of the standard library
-    that start nothing themselves (`json`, `pathlib`, `re` and the like) and modules beside it that pass the same reading.
+  - Python, by its plain word, on one of this release's scripts, or on a script of the repository's that reads files, prints
+    and asks git, and uses nothing else. It may import a short list of standard modules (`argparse`, `json`, `pathlib`, `re` and
+    the like; of `os`, `sys`, `io` and `subprocess` only what reads or prints) and modules beside it that keep the same rule. It
+    starts git alone, for a command that reads, and the guard reads each word it hands it: in the call
+    (`subprocess.run(["git", "diff", "--cached"])`), or where it calls a function of its own that hands them on
+    (`def git(*words)`). A word worked out as the script runs must begin with text that is no option (`f":{name}"`) or stand
+    after `--`. No option, variable or command of git's that names a program, no `sys.path`, no `getattr` or `eval`, no module
+    reached through another. A git command kept in a variable, or a function that is handed the whole list, waits.
 
   The line that runs git may hold commands of the first kind alone, and git no option before its subcommand but `-C`. In
   every other case the hook is judged by its path and the commit waits, as before: a hook that starts another shell script,
@@ -1389,6 +1393,8 @@ sends waits as a send.
   writes a file, runs any other program or a wrapper such as `timeout`, fetches or pushes (an option, an address or a
   receiving hook of theirs may start a program), or gives git an environment (`PYTHONPATH=lib git commit`); an alias of
   git's. Where only the line stands in the way, the answer says that `git commit` on a line of its own may need no code.
+  This reads what the scripts say, as the guard does for one run on a line of its own; it is no proof against a script written
+  to deceive its reader.
 - **A planted hook:** a write into a repository's `.git/hooks` or `.githooks`, into any git dir's own `hooks` folder (a
   bare repository's), or into a folder `core.hooksPath` names other than synthesis's own, by the file tools or the shell,
   and a `git config` that sets any key naming a program git runs (`core.hooksPath` other than synthesis's folder or

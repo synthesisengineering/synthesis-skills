@@ -5578,15 +5578,19 @@ PLUGIN_BUDGET += 4
 
 # 5.79.0 Two checks asked for codes that ordinary work does not need (December 2026): a preview in Codex, for a field Codex never hands
 # its hook (64 of the 209 codes one person typed in two days), and a plain commit where the repository's own hook runs a script of the
-# release (318 of one repository's recorded lines of December). CORE, 99 more: decisions.py 12 (_handed 9 with its 2 blank lines, review
-# 1); guards.py 87 (_hook_lines 26, such a hook judged by the lines it holds where the guard reads all that it runs; _only_git 11, a
-# script of the repository's that its reader finds to write nothing and start no program but git; _inert 14, a command that changes
-# none of what a hook runs and runs no other, which is all that the hook, its Python apart, and the git command's line may hold;
-# check_git_programs 6, which reads that line, and says so where the commit on a line of its own may need no code; _plainly 8, the
-# shell's `read` of names of the line's own; _git_programs 2, a hook read in the work tree core.worktree names; _walk 1, the words of
-# `[[ ]]`; 8 patterns and names on 10 lines, READER_WRITES 1, sort's options however they are spelled, and 8 blank lines).
-CORE_BUDGET += 12 + 87
-PLUGIN_BUDGET += 12 + 87
+# release (318 of one repository's recorded lines of December). CORE, 178 more: decisions.py 12 (_handed 9 with its 2 blank lines, review
+# 1); guards.py 166 (_hook_lines 26, such a hook judged by the lines it holds where the guard reads all that it runs; _only_git 84, a
+# script of the repository's that uses only what is named: what it is 5, its state 4, how often a name stands 3, git's list 3, how a
+# word of git's begins 7, what may be taken of a module 9, the files read each by itself 7, what each imported name stands for 6, every
+# name, attribute and class pattern 14, a helper's words written out where it is called 14, each word git is given 7, the answer 5;
+# _inert 14, a command that changes none of what a hook runs and runs no other, which is all that the hook, its Python apart, and the
+# git command's line may hold; check_git_programs 6, which reads that line, and says so where the commit on a line of its own may need
+# no code; _plainly 8, the shell's `read` of names of the line's own; _git_programs 2, a hook read in the work tree core.worktree names;
+# _walk 1, the words of `[[ ]]`; what those go by 16: the modules and what may be used of each 7, what leads from one to another 3, what
+# runs text 1, the keywords git may be started with 1, and four more patterns and lists; READER_WRITES 1, sort's options however they
+# are spelled; and 8 blank lines).
+CORE_BUDGET += 12 + 166
+PLUGIN_BUDGET += 12 + 166
 
 # 5.79.0 A scheduled mail purge ran from a copy that any session could change, with the mail password at hand. CORE, 44 more:
 # sandbox.py 40, the seal check reading each file launchd opens for a schedule or hands it (_launch_paths 26 with 2 blank lines,
