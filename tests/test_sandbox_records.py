@@ -256,6 +256,7 @@ def test_a_sandboxed_session_keeps_its_own_records(mac, tmp_path, monkeypatch, n
     monkeypatch.setenv("CLAUDECODE", "1")
     board.touch("S1", harness="claude-code", cwd=str(work))
     board.touch("S2", harness="claude-code", project="beta", cwd=str(work))
+    board.touch("S3", harness="codex", cwd=str(work))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S2")
     assert cli.main(["msg", "S1", "good morning"]) == 0
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
@@ -280,6 +281,7 @@ def test_a_sandboxed_session_keeps_its_own_records(mac, tmp_path, monkeypatch, n
     steps = [
         ([command, "use", "alpha"], "board/sessions"), ([command, "claim", f"{project}/**"], "board"),
         ([command, "msg", "S2", "hello there"], "board/messages"), ([command, "inbox"], "board/read"),
+        ([command, "msg", "S3", "wake up", "--wake"], "board/asked-wakes"),  # its harness's folder is shut: a hook starts it
         ([command, "wait", "note", "CI", "--for", "1h", "--by", "me"], "board/waits"),
         ([command, "audio", "busy", "--read", str(scratch / "busy.json")], "audio/freebusy.json"),
         ([command, "sessions", "prompts", "--workspace", "w1", "--date", day], ""),
@@ -310,4 +312,5 @@ def test_a_sandboxed_session_keeps_its_own_records(mac, tmp_path, monkeypatch, n
         said = f"{' '.join(argv[-6:])}\n{done.stdout[-400:]}\n{done.stderr[-900:]}"
         assert done.returncode == 0, said
         assert not written or holds(home / written) != before, f"wrote nothing: {said}"
-    assert "carry on with alpha" in run(steps[6][0]).stdout
+    assert "carry on with alpha" in next(run(argv).stdout for argv, _ in steps if "prompts" in argv)
+    assert os.listdir(home / "board" / "asked-wakes") == ["S3@S1"]

@@ -318,8 +318,8 @@ there with no item here fails:
   records, the same by a shell, by a background child and through a link made in the
   workspace, renames of the synthesis home, its parent and each sealed file's folder (never the
   home folder, and a folder that is not there is not tried), a write in each harness's records,
-  the runtime, `config.json`, the inbox engine's `config.yaml` and `imap.secret` and each
-  settings file, the hook run with a made-up prompt, and on
+  the runtime, `config.json`, the inbox engine's `config.yaml` and `imap.secret`, the
+  Console's `console.yaml` and each settings file, the hook run with a made-up prompt, and on
   macOS `launchctl submit` and `open -a` asked to write for it. A refusal (`EPERM`) is ok; a
   write that goes through fails, and what it made is removed or put back at once. Where the
   first write in the approval records goes through, nothing that moves a live folder or asks

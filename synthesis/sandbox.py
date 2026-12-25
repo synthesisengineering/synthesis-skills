@@ -42,8 +42,9 @@ SEALED = (APPROVALS, "install", "releases", "current", "bin", "git-hooks", "conf
           "state/journal")  # git reads the looks there with every right (checkout._look), and a session in ~ may write the state
 # Files beside the synthesis home, under ~/.synthesis, that a program run with full access reads, each sealed where it
 # lies, there or not (H1-F4): the inbox engine's config, which its scheduled purge reads (the IMAP host, the accounts,
-# the keychain item whose password it sends), and the fallback password beside it. F5b-4 adds its own files here.
-SEALED_FILES = ("inbox-cleanup/config.yaml", "inbox-cleanup/imap.secret")
+# the keychain item whose password it sends), the fallback password beside it, and the settings of the Console, which starts
+# at login and shows and changes the folders they name. F5b-4 adds its own files here.
+SEALED_FILES = ("inbox-cleanup/config.yaml", "inbox-cleanup/imap.secret", "console.yaml")
 WRITABLE, WRITABLE_BESIDE, places = paths.WRITABLE, paths.WRITABLE_BESIDE, paths.places  # what a sandboxed agent writes of
 # synthesis's own: the one list both harnesses' rules name and synthesis's own writes go by
 STAGED = "install"  # where setup stages the two files: sealed, so no session changes one before it is installed

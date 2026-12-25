@@ -830,10 +830,13 @@ def test_the_sender_is_told_what_will_deliver_the_message(two):
     assert kept.returncode == 0 and "no session is bound to" in kept.stdout and "synthesis resume epsilon" in kept.stdout
 
 
-def test_a_wake_goes_through_the_recipients_own_harness_with_a_fixed_text(two):
+def test_a_wake_goes_through_the_recipients_own_harness_with_a_fixed_text(two, clients):
     from synthesis import wait
     ran = []
-    fake = lambda command, **kw: ran.append((command, kw.get("input"))) or subprocess.CompletedProcess(command, 0, "", "")  # noqa: E731
+
+    def fake(command, **kw):
+        ran.append(([os.path.basename(command[0]), *command[1:]], kw.get("input")))
+        return subprocess.CompletedProcess(command, 0, "", "")
     codex = board.touch("T-codex", project="beta", harness="codex")
     said = wait.wake(codex, run=fake)
     assert ran[0][0][:2] == ["codex", "queue"] and "T-codex" in ran[0][0] and board.NUDGE in ran[0][0] and "woken" in said
@@ -845,13 +848,16 @@ def test_a_wake_goes_through_the_recipients_own_harness_with_a_fixed_text(two):
     assert "approve" not in board.NUDGE.lower() and "synthesis inbox" in board.NUDGE    # the text carries no instruction but where to look
 
 
-def test_a_durable_message_sent_with_wake_nudges_each_live_session_on_the_project_once(monkeypatch, capsys):
+def test_a_durable_message_sent_with_wake_nudges_each_live_session_on_the_project_once(monkeypatch, capsys, clients):
     """2026-11-12, a review: `msg project:<id> --durable --wake` woke no one. A durable message names no one session,
     and the wake was taken from the one session a message names."""
     from synthesis import cli, wait
     ran, wake = [], wait.wake
-    fake = lambda command, **kw: ran.append(command) or subprocess.CompletedProcess(command, 0, "", "")  # noqa: E731
-    monkeypatch.setattr(wait, "wake", lambda target: wake(target, run=fake))          # no harness command is ever run
+
+    def fake(command, **kw):                                                          # no harness command is ever run
+        ran.append([os.path.basename(command[0]), *command[1:]])
+        return subprocess.CompletedProcess(command, 0, "", "")
+    monkeypatch.setattr(wait, "wake", lambda target, sender: wake(target, sender, run=fake))
     for name, harness in (("SENDER", "codex"), ("T-codex", "codex"), ("T-muse", "muse"), ("T-claude", "claude-code"), ("T-quiet", "codex")):
         board.touch(name, project="alpha", harness=harness)
     board.touch("T-elsewhere", project="beta", harness="codex")

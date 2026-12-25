@@ -441,6 +441,11 @@ def claim_wake(session_id: str) -> float:
         return 0.0
 
 
+def ask_wake(session_id: str, sender: str) -> None:
+    """Leave a wake for the next hook to start (`hook._asked_wakes`): a mark whose name says whom to wake and for whom."""
+    paths.touch(paths.board() / "asked-wakes" / f"{_session_file(session_id).stem}@{_session_file(sender).stem}")
+
+
 def woken(session_id: str, prompt: str) -> bool:
     """Whether a prompt is a wake being delivered. Its record goes before the prompt hook reads the inbox, so a message
     that comes after that read is woken for anew, and one that came before it is in the read."""

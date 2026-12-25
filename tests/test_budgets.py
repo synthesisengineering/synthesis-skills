@@ -5609,6 +5609,16 @@ PLUGIN_BUDGET += 12 + 166
 CORE_BUDGET += 40 + 2 + 2
 PLUGIN_BUDGET += 40 + 2 + 2 + 225 + 427 + 14
 
+# 5.80.0 In the sandbox's pilot a chat could wake no Codex chat (2026-12-25): Codex lies inside its app, on no PATH, and a sandboxed
+# shell cannot write in Codex's folder. CORE, 54 more: hook.py 16, each wake left on the board started from outside the sandbox
+# (_asked_wakes 13 with its 2 blank lines, its call 1); cli.py 18, `synthesis wake` for mail sent without one (cmd_wake 12 with its 2
+# blank lines, its options 4), which the hook runs too; wait.py 14 (wake: left for a hook from inside a sandbox 4, or where no call
+# tells of one 3; the command found as the doctor finds it 1; the sender told of a wake a hook could not start 2; its docstring 3 and
+# imports 1); board.py 5, the mark a wake is left as (ask_wake 3 with its 2 blank lines); and sandbox.py 1, why the Console's
+# settings are sealed too.
+CORE_BUDGET += 16 + 18 + 14 + 5 + 1
+PLUGIN_BUDGET += 16 + 18 + 14 + 5 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -108,11 +108,11 @@ def line(tag: str, shell: bool = False) -> tuple:
     return f"{shown} --install-only --tag {tag}", [str(launcher), "--install-only", "--tag", tag]
 
 
-def _start():
-    """The check, started from this home's own launcher in a session of its own, with nothing to read and nowhere to
-    print, and not waited for: `synthesis update`, which outside a terminal asks GitHub, keeps the answer and ends."""
+def _start(*words):
+    """This home's own launcher, started in a session of its own, with nothing to read and nowhere to print, and not
+    waited for: `synthesis update`, which outside a terminal asks GitHub, keeps the answer and ends, or a hook's `words`."""
     import subprocess
-    return subprocess.Popen([str(paths.home() / "bin" / "synthesis"), "update"], stdin=subprocess.DEVNULL,
+    return subprocess.Popen([str(paths.home() / "bin" / "synthesis"), *(words or ["update"])], stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 

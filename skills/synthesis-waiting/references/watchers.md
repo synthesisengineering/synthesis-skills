@@ -35,7 +35,7 @@ count). A timer and a turn from another session are not read: record those with 
 | One event: a message, a file, a check | `synthesis wait …` as a background shell task. It costs nothing while it polls and wakes the session when it exits. | `synthesis wait …` in the foreground, up to the tool's time limit, and say that the seat is held for that long; for longer, a wait the person or a peer ends with `synthesis msg --wake`. | The same as Codex until a wake of its own is shown. |
 | Several events, their number unknown | The harness's event stream over `synthesis wait run`, bounded and re-armed, with `synthesis wait note` so the board shows it. | Not shown. | Not shown. |
 | A clock time | The harness's timer, with `synthesis wait note`. Each firing is a model turn: say so, and prefer one long timer to many short ones. | Not shown. | Its scheduling tools; not probed. |
-| Waking an idle peer | The app's own session-to-session message. `synthesis msg --wake` has no command for it and says so. | `synthesis msg --wake`, which runs `codex queue`. | `synthesis msg --wake`, which runs `muse session-message`. |
+| Waking an idle peer | The app's own session-to-session message. `synthesis msg --wake` has no command for it and says so. | `synthesis msg --wake`, which runs `codex queue`; the command is found on PATH or inside Codex's app. | `synthesis msg --wake`, which runs `muse session-message`. |
 
 ## What a watcher costs
 
@@ -68,7 +68,16 @@ inbox. So since then:
 - **A lost wake is queued again.** A wake counts as lost once a turn that ended after it has been idle for 60 seconds
   with no turn begun, or after eight hours: the next `--wake` queues a new one. A turn the stop hook sends back is
   still running, so its end is recorded only when it does end.
-- **A wake the harness could not queue** (the command failed) is not recorded, so the next message tries again.
+- **A wake the harness could not queue** (the command failed) is not recorded, so the next message tries again. `msg`
+  says why it failed.
+- **A wake asked for inside a sandbox is started by a hook.** A sandboxed shell cannot write in the recipient's harness
+  folder, and that folder stays closed to it, since it holds the records the guard reads approvals in. So `--wake`
+  leaves the wake on the board there, and `msg` says `a hook wakes it from outside this sandbox, at the latest when this
+  turn ends`. The next hook of any session on the machine starts it, once, with the same fixed text and the harness's
+  command from where it installs itself. If that fails, the sender gets a board message that says why.
+
+`synthesis wake <session>` wakes a session for mail that was sent without `--wake`. It says so when the session has no
+unread message, and then runs nothing.
 
 Where a shell watcher fits, use it without asking. Where only a model-driven watcher fits and the wait is long or
 its worth unclear, ask the principal once, with the recommendation first and the cost in turns.

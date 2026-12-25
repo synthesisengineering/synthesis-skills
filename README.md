@@ -136,6 +136,7 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 | `synthesis release [paths]` | Release some or all of this session's claims, committing the completed work under them (every hook running); `--hand-to <session\|project:id>` hands work in progress over uncommitted instead. |
 | `synthesis msg <address> "<text>"` | Message a session by id, short name or `project:<id>`. An ambiguous address is refused, never guessed. `--durable` reaches every session that works on the project. |
 | `synthesis inbox` | Show and mark unread messages. `--peek` lists them and marks none. |
+| `synthesis wake <address>` | Nudge an idle session that has an unread message, through its own harness, where a command can. It sends no words of yours, only one fixed line that points at the inbox. `synthesis msg … --wake` does the same with a new message. |
 | `synthesis wait message\|file\|run\|note\|clear\|list` | Wait, inside a bound, for a peer's message, a file or a command that must succeed, holding a record on the board while it waits; `note` records a wait the harness itself holds, `clear` withdraws this session's notes, `list` shows every session's. Exit 0 on the event, 3 at the bound, 2 for a bound or a command it cannot use. |
 | `synthesis journal [path]` | List the snapshots kept of uncommitted changes; `--show <sha> <path>` prints a file from one. |
 | `synthesis index set <project> <field> <value>` | Set one field of one project in the shared project index, committed alone; this session's next records publish carries the commit. |

@@ -39,6 +39,22 @@ def isolated_home(tmp_path, monkeypatch):
 UNJUDGED = {}  # guards._CALL as the module makes it, kept from before the first test
 
 
+@pytest.fixture
+def clients(tmp_path, monkeypatch):
+    """Stand-ins for the commands that wake a Codex and a Muse session, where the doctor's finder looks first, in a run that
+    counts as outside any sandbox, as a self-hosted CI job is not. Each writes its arguments to `<name>.log`, a line a run,
+    and fails with the text of `<name>.fails` where that file is there."""
+    from synthesis import doctor, sandbox
+    folder = tmp_path / "clients"
+    folder.mkdir()
+    for name in ("codex", "muse"):
+        (folder / name).write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$0.log"\n[ ! -f "$0.fails" ] || { cat "$0.fails" >&2; exit 1; }\n')
+        (folder / name).chmod(0o755)
+        monkeypatch.setenv(doctor.CLIENT_ENV[name], str(folder / name))
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: False)
+    return folder
+
+
 @pytest.fixture(autouse=True)
 def no_tag_check_reaches_github(monkeypatch):
     """The PR gate's tag check asks GitHub's https URL of a gated repository (H1-F8), and no test reaches the network: the

@@ -161,6 +161,20 @@ def cmd_who(args) -> int:
     return 0
 
 
+def cmd_wake(args) -> int:
+    """Wake an idle session for mail it has not read. A hook runs this too, `--asked-by` the sandboxed session that left the wake."""
+    from synthesis import wait
+    me = args.asked_by or _session(args)
+    try:
+        target = board.resolve(args.to, exclude=me)
+        how = wait.wake(target, me, outside=bool(args.asked_by)) if wait.unread(target.session) else "it has no unread message"
+    except (OSError, ValueError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"{args.to}: {how}")
+    return 0
+
+
 def cmd_msg(args) -> int:
     """Send, and say what will deliver it (2026-11-11: mail to a project no session was bound to sat unseen)."""
     from synthesis import wait
@@ -177,11 +191,11 @@ def cmd_msg(args) -> int:
         print(f"Delivery unverified ({sent.name}). Check the destination inbox before retrying. {exc}", file=sys.stderr)
         return 1
     reached, name = posted.get("session"), args.to.strip()[len("project:"):]
-    how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target)}" if args.wake else "") if target
+    how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target, me)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
            else f"no session is bound to {name} now: it is kept for the next one that runs `synthesis resume {name}`")
     if args.wake and not reached:  # a kept message names no one session: each live session on the project is nudged, once
-        how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or wait.wake(s)}" for s in board.sessions()
+        how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or wait.wake(s, me)}" for s in board.sessions()
                        if s.project == name and s.reachable and s.session != me)
     print(f"sent to {args.to}: {how}")
     if posted.get("assignment"):
@@ -843,6 +857,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--durable", action="store_true", help="reach every session that works on the project")
     s.add_argument("--wake", action="store_true", help="also nudge an idle recipient through its own harness, where a command can")
     s.set_defaults(fn=cmd_msg)
+    s = sub.add_parser("wake", help="nudge an idle session that has an unread message through its own harness, where a command can")
+    s.add_argument("to")
+    s.add_argument("--asked-by", default="", help=argparse.SUPPRESS)  # a hook's own, for a wake a sandboxed session left
+    s.set_defaults(fn=cmd_wake)
     s = sub.add_parser("assignment", help="track an authorized project handoff and verify its destination receipt")
     s.add_argument("action", choices=("expect", "status", "hold"))
     s.add_argument("to", help="the exact project:<id> addressed by the assignment")
