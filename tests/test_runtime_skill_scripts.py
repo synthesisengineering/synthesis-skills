@@ -635,6 +635,12 @@ def test_a_kit_script_that_writes_or_loads_a_service_unit_waits_from_the_runtime
     assert _verdict(mac, f"bash {mac.rt}/{MCP}/{script}", work), script
 
 
+@pytest.mark.parametrize("words, held", [("install --yes", True), ("install", True), ("uninstall --yes", True), ("install --dry-run --yes", True),
+                                         ("check --home /x", True), ("install --dry-run", False), ("check", False)])
+def test_the_mail_purges_schedule_waits_and_what_only_prints_it_does_not(mac, tmp_path, words, held):
+    assert bool(_verdict(mac, f"python3 -s {mac.rt}/skills/synthesis-inbox-cleanup/scripts/catchall_purge_agent.py {words}", _work(tmp_path))) is held
+
+
 def test_every_carried_script_that_names_a_service_manager_is_classified():
     from synthesis import guards
     named = {rel for rel, path in install._stable_skill_files(ROOT) if Path(rel).parts[1] not in KIT  # the kit is never trusted (22.8)

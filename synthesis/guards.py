@@ -7719,8 +7719,10 @@ def _moves_home(text: str, top: bool = True) -> bool:
         elif kind == "w" and said and value == "-v" and head != "echo":
             said = False  # printf -v NAME, zsh's print -v NAME: it gives NAME a value
     return False
-SERVICE_WRITERS = frozenset(f"skills/synthesis-meeting-transcripts/optional-workspace-mcp/{name}" for name in (
-    "install-autostart.sh", "uninstall-autostart.sh"))  # they write or load a LaunchAgent or a systemd unit (review round 2, R2-8)
+PURGE_AGENT = "skills/synthesis-inbox-cleanup/scripts/catchall_purge_agent.py"
+SERVICE_WRITERS = frozenset([PURGE_AGENT, *(f"skills/synthesis-meeting-transcripts/optional-workspace-mcp/{name}" for name in (
+    "install-autostart.sh", "uninstall-autostart.sh"))])  # they write or load a LaunchAgent or a systemd unit (review round 2, R2-8)
+SERVICE_READS = {PURGE_AGENT: (["check"], ["install", "--dry-run"])}  # the words that make one print and change nothing
 
 
 SUBSCRIPTED = _Pattern(r"(?:^|(?<=[\s;&|({]))([A-Za-z_]\w*)\[[^\]\n]*\]\+?=")  # NAME[...]=, zsh's PATH[1,-1]= (round 3, N1)
@@ -11589,7 +11591,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             _handed(words, where, names))) if ran and (not unplain or unsited) else ""  # past where it lies
         heard = heard or (_follows(code, where, args, env, raw, linked) if mine_run and not unplain else "")  # and the config it follows
         trusted = mine_run and not unplain  # the release's own code, run as the release holds it
-        if trusted and os.path.relpath(ran, _release()) in SERVICE_WRITERS:
+        if trusted and os.path.relpath(ran, _release()) in SERVICE_WRITERS and args not in SERVICE_READS.get(os.path.relpath(ran, _release()), ()):
             waits = waits or Unproven(f"runs {ran}, which writes or loads a LaunchAgent or a systemd unit, a service that runs later "
                                       "with no one asking")
         shipped = trusted and not heard  # the plugin's own: what its own text names is exempt, never what its line names (finding 2)

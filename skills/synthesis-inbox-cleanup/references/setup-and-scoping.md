@@ -36,6 +36,21 @@ A run opens only what it needs in that folder. Every script that reaches a mailb
 
 `config.yaml` and `imap.secret` are sealed, since a scheduled purge reads them with full access: once the guard's sandbox is installed, no Claude Code session can write either, nor a Codex session while the synthesis home is the default `~/.synthesis/v5`. Muse has no sandbox, so there the guard's hold is the only layer, and today it holds no write to these two files. Change them from your own terminal.
 
+## Scheduled catch-all alias cleanup
+
+The schedule uses the installed runtime copy of `icloud_catchall_alias_purge.py` and the sealed inbox config. Configure your domains, spare recipients, exact alias allowlist, optional alias pattern and spare subject keywords in the config. Add any folders to report under `catchall.review_folders`. Run the program directly in its default dry-run mode and read what it lists before enabling a schedule: each address with its count, then the sender and subject of the first 60 messages per folder.
+
+On macOS, the first command prints the proposed plist and the second compares the installed one with the current runtime. Neither changes anything:
+
+```bash
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-inbox-cleanup/scripts/catchall_purge_agent.py" install --dry-run
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-inbox-cleanup/scripts/catchall_purge_agent.py" check
+```
+
+The same script with `install --yes` writes the plist and loads the schedule. A job that runs with no one asking waits for the principal’s code, as `uninstall --yes` does. The schedule itself runs the interpreter pinned by the runtime with `-I -S -B`. The first run starts on load, and subsequent runs start every ten minutes. The schedule passes `--apply` to move matching INBOX messages to Trash.
+
+`check` also reads back the program, arguments and interval launchd loaded from the plist. Before replacing a loaded schedule, the installer checks the previous definition and saves a recovery copy. If unloading the previous job times out, the installer checks whether it is still registered and reloads it if needed. If loading the replacement fails, the installer restores the previous plist and checks its registration. A failed recovery reports where to find the saved definition. Each run logs its start, end and number of headers received per folder in `~/Library/Logs/synthesis-inbox-cleanup/catchall-purge.log`. `uninstall --yes` stops the schedule and moves its plist to the account Trash.
+
 ## Workspace scoping — inbox cleanup as a chief-of-staff duty (v1.5.0)
 
 One person, many mailboxes, several working contexts. The morning ritual of a

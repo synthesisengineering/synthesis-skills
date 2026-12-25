@@ -258,7 +258,8 @@ def _answered(call, *args, **kwargs):
                  "the next run starts afresh")
 
 
-def connect(readonly=True):
+def connect(readonly=True, *, select_inbox=True):
+    """Return an authenticated connection, selecting INBOX unless the caller selects and checks its own folders."""
     pw = get_password()
     try:
         M = _Bounded(HOST, ssl_context=_ssl_context(), timeout=IMAP_TIMEOUT)
@@ -270,9 +271,22 @@ def connect(readonly=True):
     last = None
     for u in USER_CANDIDATES:
         try:
-            M.login(u, pw)
-            M.select("INBOX", readonly=readonly)
-            return M, u
+            status, _ = M.login(u, pw)
+            if status != "OK":
+                raise imaplib.IMAP4.error(f"IMAP LOGIN returned {status}")
         except imaplib.IMAP4.error as e:
             last = e
+            continue
+        if select_inbox:
+            try:
+                status, _ = M.select("INBOX", readonly=readonly)
+                if status != "OK":
+                    raise imaplib.IMAP4.error(f"IMAP SELECT returned {status}")
+            except imaplib.IMAP4.error as exc:
+                try:
+                    M.logout()
+                except (imaplib.IMAP4.error, OSError, SystemExit):
+                    pass
+                sys.exit(f"ERROR: cannot select INBOX after login: {exc}")
+        return M, u
     sys.exit(f"ERROR: IMAP login failed for {USER_CANDIDATES}: {last}")

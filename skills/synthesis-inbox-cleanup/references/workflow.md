@@ -97,6 +97,12 @@ python3 -s "$E/icloud_catchall_google_purge.py" --apply     # trash them
 
 Spare-rules live in `~/.synthesis/inbox-cleanup/config.yaml` — exact recipient addresses you actually use on the domain, plus subject keywords that should spare a message regardless of recipient (e.g., family-member domains you administer).
 
+### Review catch-all aliases across senders
+
+Run `icloud_catchall_alias_purge.py` to count and list messages in INBOX and any `catchall.review_folders`. The command reads To and Cc. It keeps a message if any catch-all address matches the exact allowlist, a spare recipient or the alias pattern, or if the subject contains a spare keyword. Read the addresses, senders and subjects it lists before adding `--apply`, which moves the matching INBOX messages to Trash and prints counts alone. Review folders open read-only in both modes.
+
+The optional macOS schedule runs the same command every ten minutes. See [setup and scoping](setup-and-scoping.md#scheduled-catch-all-alias-cleanup).
+
 ### 6. List unmatched senders ongoing
 
 ```bash
