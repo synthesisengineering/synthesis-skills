@@ -5578,28 +5578,32 @@ PLUGIN_BUDGET += 4
 
 # 5.79.0 Two checks asked for codes that ordinary work does not need (December 2026): a preview in Codex, for a field Codex never hands
 # its hook (64 of the 209 codes one person typed in two days), and a plain commit where the repository's own hook runs a script of the
-# release (34 of 315 recorded commit lines). CORE, 62 more: decisions.py 12 (_handed 9 with its 2 blank lines, review 1); guards.py
-# 50 (_hook_lines 19, such a hook judged by the lines it holds, its own path put where they say it, unless the git line reaches into
-# it; _untold 8, a hook that starts what only the shell can work out; check_git_programs 6, which tells whether the line reaches in;
-# _plainly 8, the shell's `read` of names of the line's own; _walk 1, the words of `[[ ]]`; 2 patterns and 6 blank lines).
-CORE_BUDGET += 12 + 50
-PLUGIN_BUDGET += 12 + 50
+# release (318 of one repository's recorded lines of December). CORE, 99 more: decisions.py 12 (_handed 9 with its 2 blank lines, review
+# 1); guards.py 87 (_hook_lines 26, such a hook judged by the lines it holds where the guard reads all that it runs; _only_git 11, a
+# script of the repository's that its reader finds to write nothing and start no program but git; _inert 14, a command that changes
+# none of what a hook runs and runs no other, which is all that the hook, its Python apart, and the git command's line may hold;
+# check_git_programs 6, which reads that line, and says so where the commit on a line of its own may need no code; _plainly 8, the
+# shell's `read` of names of the line's own; _git_programs 2, a hook read in the work tree core.worktree names; _walk 1, the words of
+# `[[ ]]`; 8 patterns and names on 10 lines, READER_WRITES 1, sort's options however they are spelled, and 8 blank lines).
+CORE_BUDGET += 12 + 87
+PLUGIN_BUDGET += 12 + 87
 
 # 5.79.0 A scheduled mail purge ran from a copy that any session could change, with the mail password at hand. CORE, 44 more:
 # sandbox.py 40, the seal check reading each file launchd opens for a schedule or hands it (_launch_paths 26 with 2 blank lines,
 # _commands 10, loose_commands 2); guards.py 2, its installer among the scripts that change what runs unattended, and the two of
-# its words that only read; review.py 2, that installer named as what mends the schedule. The scripts 657: the purge 217 (scan 29,
-# every reply of the server checked whole before a message counts; main 44; the rules 28 and the config's lists 8; what a sender really
-# wrote 26: text 3, decoded 17, each run of encoded words read by itself, addresses 6; move_to_trash 12; folder_argument 7, a name
-# in IMAP's own letters; what a preview prints 9; checked 5, its error 2; 47 of docstring, imports, one pattern and blank lines); its
-# installer 426 (what the schedule may rest on 71: locations 20, readable_policy 23, definition 28; what launchd says it loaded 57:
-# verify_registration 48, registered 7, _launchctl 2; install 63 with stage_plist 11, action 4, and the step back to the schedule
+# its words that only read; review.py 2, that installer named as what mends the schedule. The scripts 666: the purge 225 (scan 29,
+# every reply of the server checked whole before a message counts; main 44; the rules 30 and the config's lists 8; what a sender really
+# wrote 29: text 3, decoded 17, each run of encoded words read by itself, addresses 6, plain 3, one form of each letter and blank;
+# move_to_trash 12; folder_argument 7, a name in IMAP's own letters; what a preview prints 9; checked 5, its error 2; 50 of docstring,
+# imports, one pattern and blank lines); its installer 427 (what the schedule may rest on 71: locations 20, readable_policy 23,
+# definition 28; what launchd says it loaded 57: verify_registration 48, registered 7, _launchctl 2; install 63 with stage_plist 11,
+# action 4, and the step back to the schedule
 # before it 32; unload 15, which waits while launchd ends a run; usable 5 with _program 2, the job's own reading of the config before
-# it is scheduled; name_others 14, an older schedule of the same purge; check 14, uninstall 16, main 34, home_environment 13; its
+# it is scheduled; name_others 14, an older schedule of the same purge; check 14, uninstall 17, main 34, home_environment 13; its
 # error and valid 4; 71 of docstring, imports, names and blank lines); and _lib.py 14, a server's answer other than OK an error, and
 # a connection that selects no folder itself.
 CORE_BUDGET += 40 + 2 + 2
-PLUGIN_BUDGET += 40 + 2 + 2 + 217 + 426 + 14
+PLUGIN_BUDGET += 40 + 2 + 2 + 225 + 427 + 14
 
 
 def test_core_stays_within_its_budget():

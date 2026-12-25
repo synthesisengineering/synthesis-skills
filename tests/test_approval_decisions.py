@@ -330,8 +330,9 @@ def test_a_preview_in_codex_asks_for_nothing_the_call_itself_never_waits_for(tmp
 
 
 @pytest.mark.parametrize("key", ["input", "code"])
-def test_a_preview_of_codexs_code_mode_is_judged_by_its_text_too(tmp_path, compiled_runtime, key):
+def test_a_preview_of_codexs_code_mode_is_judged_by_its_text_too(tmp_path, compiled_runtime, monkeypatch, key):
     """A preview that says no code is required, where the guard holds the same call, would send a chat to run it."""
+    monkeypatch.chdir(tmp_path)  # both are judged in the chat's folder, whose commit a deploy's approval binds where it is a checkout
     record = tmp_path / "rollout-chat.jsonl"
     record.write_text("")
     session, given = {"session_id": "S-codex", "transcript_path": str(record)}, {key: "npx wrangler deploy"}

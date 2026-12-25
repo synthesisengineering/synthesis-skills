@@ -344,9 +344,10 @@ there with no item here fails:
   `<where> runs <script>, which runs <file>` where the read sees the file run or it is a program
   by its kind, `which reads or writes <file>` where it is only named. For a launch agent it names
   too what launchd itself opens or hands the job: each input and output file, watched path, queue
-  folder and socket, each path in its environment (one of a list, and one an option holds, as in
-  `NODE_OPTIONS`) and each folder of its search path; and the agent's own file where a link in its
-  place leads. A relative value is read from the job's working folder; a relative path launchd
+  folder and socket, each path in its environment (one of a list, and one an option's value is, as in
+  `NODE_OPTIONS=--require=/…`, but no `file://` address and no path joined to a one-letter option) and
+  each folder of its search path; and the file a link in the agent's own place ends at, though no link
+  on the way there. A relative value is read from the job's working folder; a relative path launchd
   opens itself is reported as unknown. A launch agent file this
   user cannot read, a script that cannot be read whole, and a Python one Python would not decode
   are named with why, and with nothing

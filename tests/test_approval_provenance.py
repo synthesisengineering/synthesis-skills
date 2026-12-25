@@ -1250,6 +1250,10 @@ def test_and_these_stay_refused_too(saved, command, tmp_path):
     "awk 'BEGIN {{ print \"x\" > \"{state}/x.json\" }}' /dev/null",                 # a reader whose program writes
     "awk '{{ print > ($1 \".txt\") }}' {state}/x.json",                             # or writes where the guard cannot read
     "sort -o {state}/x.json /tmp/b",
+    "sort -uo {state}/x.json /tmp/b",                                              # behind another letter, attached or shortened
+    "sort /tmp/b -ruo{state}/x.json",
+    "sort --outp={state}/x.json /tmp/b",
+    "sort --o {state}/x.json /tmp/b",
     "uniq /tmp/a {state}/x.json",
     "find {state} -name '*.json' -exec python3 -I -c 'import sys; open(sys.argv[1], \"w\").write(\"\")' {{}} +",
     "mkdir -p {claude}/-work/other",

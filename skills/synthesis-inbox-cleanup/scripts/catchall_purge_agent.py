@@ -228,7 +228,7 @@ def unload(target):
         code = _launchctl(["bootout", target]).returncode
     except subprocess.TimeoutExpired:
         code = 36
-    if code not in (0, 36):
+    if code not in (0, 3, 36, 113):  # 3 and 113: there is no such job any more
         raise AgentError(f"launchctl bootout failed (exit {code})")
     until = time.monotonic() + SETTLE
     while registered(target) is not None:
@@ -304,7 +304,7 @@ def install(path, domain, wanted, preview, yes):
     previous = None
     if loaded is not None:
         if old is None:
-            raise AgentError("the loaded agent has no previous plist to restore")
+            raise AgentError("the loaded agent has no previous plist to restore: run uninstall --yes first, then install")
         try:
             previous = plistlib.loads(old)
         except (ValueError, plistlib.InvalidFileException, ExpatError):
@@ -377,6 +377,7 @@ def uninstall(path, domain, home, yes):
         raise AgentError("the account Trash must be its own directory")
     if registered(target) is not None:
         unload(target)
+        print("took the loaded schedule out")
     if path.exists():
         trash.mkdir(mode=0o700, exist_ok=True)
         destination = trash / path.name

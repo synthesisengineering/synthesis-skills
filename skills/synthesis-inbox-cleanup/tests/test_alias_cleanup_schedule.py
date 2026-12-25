@@ -182,6 +182,38 @@ def test_an_address_line_is_read_as_it_was_written(mock_mail, line, moved):
     assert modifications(box) == ([("MOVE", "INBOX", "8", "Trash")] if moved else [])
 
 
+KEPT = {
+    "folded inside the kept word": message("unused@example.com", "This parcel of last week holds the\r\n sample"),
+    "a hard space in it": message("unused@example.com", "Keep the\u00a0sample"),
+    "two spaces in it": message("unused@example.com", "Keep the  sample"),
+    "a letter in its other form": message("unused@example.com", "cafe\u0301 news"),
+    "a bare CR": message("unused@example.com", "Keep\rthe sample"),
+    "a blank before the colon": message("unused@example.com", "the sample").replace(b"Subject:", b"Subject :"),
+    "a second subject": message("unused@example.com", "Catalog\r\nSubject: the sample"),
+    "an address in use in quotes": message("'member@example.com', unused@example.com"),
+    "its first part in quotes": message('unused@example.com, "member"@example.com'),
+    "a blank at its @": message("unused@example.com, member @example.com"),
+    "a dot after it": message("unused@example.com, member@example.com."),
+}
+
+
+@pytest.mark.parametrize("name", list(KEPT))
+def test_mail_the_rules_keep_stays_however_it_was_written(mock_mail, name):
+    module, box, engine = mock_mail
+    engine.CONFIG["catchall"]["spare_subject_keywords"].append("Café news")
+    box.mail["INBOX"] = {"8": KEPT[name], "9": message("unused@example.com", "Samples of the café's news")}
+    assert module.main(["--apply"]) == 0
+    assert modifications(box) == [("MOVE", "INBOX", "9", "Trash")]
+
+
+@pytest.mark.parametrize("name", ["undefined", "idna", "punycode", "a\0b"])
+def test_no_character_set_a_stranger_can_name_ends_a_run(mock_mail, name):
+    module, box, _ = mock_mail
+    box.mail["INBOX"] = {"8": message("unused@example.com", f"=?{name}?Q?Hello?=")}
+    assert module.main(["--apply"]) == 0
+    assert modifications(box) == [("MOVE", "INBOX", "8", "Trash")]
+
+
 def test_no_header_a_stranger_can_write_holds_up_the_schedule():
     module, begun = load(PURGE), time.monotonic()
     for part in ('"\\"', '"', "(", "(\\(", "<", "< ", "a", "a@", " ", "=?", ",", "=?a?q?", "=?a?q??=", "=?a?b?abcde?= "):
@@ -496,7 +528,7 @@ def slow_removal(a, monkeypatch, answer, prints):
     monkeypatch.setattr(a.module, "_launchctl", slow)
 
 
-@pytest.mark.parametrize("answer", [0, 36, None])
+@pytest.mark.parametrize("answer", [0, 3, 36, 113, None])
 @pytest.mark.parametrize("prints", [0, 2])
 def test_a_removal_that_ends_a_moment_later_is_waited_for(local_agent, monkeypatch, answer, prints):
     a = local_agent

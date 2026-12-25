@@ -134,7 +134,7 @@ def _handed(tool, given, session):
     from synthesis import guards
     if paths.harness(session) != "codex" or not guards.shell_tool(tool):
         return given
-    return {key: value for key, value in given.items() if key in ("command", "cmd", "workdir", "input", "code")}
+    return {key: value for key, value in given.items() if key in ("command", "cmd", "workdir", "cwd", "input", "code")}
 
 
 def _proposal(reference, cwd, session):

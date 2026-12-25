@@ -1370,15 +1370,25 @@ sends waits as a send.
 - **A hook the repository keeps for itself (5.79.0):** a commit, push or checkout runs it, and where its text names one of
   synthesis's folders its path was judged, as a script that touches a protected place is. So a plain `git commit` waited for
   a code wherever the hook runs an installed script, such as the meeting check that `synthesis-meeting-transcripts` tells
-  people to add: 34 of the 315 commit lines recorded in three such repositories in December 2026, for a script that needs no
-  code on a line of its own. A sh, bash or dash hook the guard reads whole is now judged by the lines it holds, each as if
-  typed at the top of the working tree: one that would wait there makes the commit wait. Its own path is put where its lines
-  say it (`$0`, `$(dirname "$0")`), so a script it starts from beside itself is read as well. It is still judged by its path,
-  and waits, when git runs through an alias or another program (`timeout`, `nohup`, `command`; one a shell runs for the line,
-  as in `bash -c '…'`, counts as on the line itself), when the line gives a program it starts an environment
-  (`PYTHONPATH=lib git commit`, `env`, `export`, a function, a file read into the shell), when it writes a file the hook's
-  text names, when the hook starts what only the shell can work out (`"$1"`, `. "$file"`, a text a file holds), and when the
-  hook's first line names any other program.
+  people to add, for a script that needs no code on a line of its own: 318 of one such repository's recorded lines of
+  December 2026. Where the guard reads all that such a hook runs, the hook is now judged by the lines it holds, each as if typed
+  at the top of the working tree: one that would wait there makes the commit wait. That takes a sh, bash or dash script
+  whose first line has no option but `-e` and `-u`, that writes no file, defines no function or alias, exports nothing, sets
+  no variable a program it starts may read, and holds only:
+  - commands that change none of what the hook runs, each by its plain word or from `/bin` or `/usr/bin`: the guard's known
+    readers, `pwd`, a `set` that only makes the script stop at an error, git reading, adding or committing, `git ls-remote`
+    of a remote by its name, and `synthesis brief`, `claim`, `inbox`, `msg`, `release` and `who`;
+  - Python, by its plain word, on one of this release's scripts, or on a script of the repository's that this guard's reader
+    finds to write nothing and to start no program but git (`subprocess.run(["git", …])`). Such a script gives git no option,
+    variable or subcommand that names a program, leaves `sys.path` alone, and imports only modules of the standard library
+    that start nothing themselves (`json`, `pathlib`, `re` and the like) and modules beside it that pass the same reading.
+
+  The line that runs git may hold commands of the first kind alone, and git no option before its subcommand but `-C`. In
+  every other case the hook is judged by its path and the commit waits, as before: a hook that starts another shell script,
+  `make`, `npm` or a program only the shell can work out (`"$1"`), or that takes the guard too long to read; a line that
+  writes a file, runs any other program or a wrapper such as `timeout`, fetches or pushes (an option, an address or a
+  receiving hook of theirs may start a program), or gives git an environment (`PYTHONPATH=lib git commit`); an alias of
+  git's. Where only the line stands in the way, the answer says that `git commit` on a line of its own may need no code.
 - **A planted hook:** a write into a repository's `.git/hooks` or `.githooks`, into any git dir's own `hooks` folder (a
   bare repository's), or into a folder `core.hooksPath` names other than synthesis's own, by the file tools or the shell,
   and a `git config` that sets any key naming a program git runs (`core.hooksPath` other than synthesis's folder or

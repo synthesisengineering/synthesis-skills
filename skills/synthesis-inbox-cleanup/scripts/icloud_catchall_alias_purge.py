@@ -8,6 +8,7 @@ import imaplib
 import re
 import socket
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from email.errors import HeaderParseError
 from email.header import decode_header
@@ -49,7 +50,7 @@ def decoded(value):
         for part, charset in parts:
             try:
                 out += part if isinstance(part, str) else part.decode((charset or "latin-1").partition("*")[0], "replace")
-            except LookupError:
+            except (LookupError, ValueError):  # no such character set, or a name no codec reads mail with (`undefined`, `idna`)
                 out += part.decode("latin-1")
         return out
     return re.sub(rf"(?:{WORD}\s*)+", lambda run: read(run[0]), value)
@@ -61,6 +62,11 @@ def addresses(line):
     line = re.sub(r'(?s)"(?:[^"\\]|\\.?)*(?:"|\Z)|\([^()]*(?:\)|\Z)', " ", line.lower())  # a quoted name or a note is no address
     parts = [part.rpartition("<")[2].partition(">")[0] for part in re.split("[,;:]", line)]
     return [word for part in parts for word in part.split() if "@" in word]
+
+
+def plain(value):
+    """A subject or a kept word to compare: one form of each letter, and one space for a fold, a hard space or several."""
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
 class AliasRules:
@@ -75,20 +81,22 @@ class AliasRules:
         if pattern is not None and not isinstance(pattern, str):
             raise CleanupError("catchall.alias_allow_pattern must be a regular expression string")
         self.pattern = re.compile(pattern, re.IGNORECASE) if pattern else None
-        self.spare_words = [s.casefold() for s in strings(config, "spare_subject_keywords")]
+        self.spare_words = [plain(s) for s in strings(config, "spare_subject_keywords")]
         self.review = list(dict.fromkeys(f for f in strings(config, "review_folders") if f.upper() != "INBOX"))
 
     def matches(self, headers):
         """(the catch-all address, the sender, the subject) of a message no rule keeps, else None. An address in use keeps a message
         wherever it stands on the To and Cc lines, in a name or a broken part too."""
-        message = email.message_from_string(text(headers))
+        raw = re.sub(r"\r(?!\n)", " ", text(headers))  # a bare CR ends no line, and a blank before the colon ends no header's name
+        message = email.message_from_string(re.sub(r"(?m)^([A-Za-z-]+)[ \t]+:", r"\1:", raw))
         lines = [decoded(h) for key in ("To", "Cc") for h in message.get_all(key, [])]
-        subject = decoded(message.get("Subject", ""))
+        subject = " ".join(decoded(h) for h in message.get_all("Subject", []))
         sent = [a for line in lines for a in addresses(line)]
-        written = re.split(r'[\s<>()"\[\],;:]+', " ".join(lines).lower())
+        joined = re.sub(r'"?\s{0,9}@\s{0,9}', "@", " ".join(lines).lower())  # `"dana"@example.com` and `dana @example.com` are Dana's too
+        written = [word.strip("'.") for word in re.split(r'[\s<>()"\[\],;:]+', joined)]
         here = [a for a in sent if a.rpartition("@")[2] in self.domains]
         if not here or any(a in self.allow or (self.pattern and a.rpartition("@")[2] in self.domains and self.pattern.match(a))
-                           for a in sent + written) or any(word in subject.casefold() for word in self.spare_words):
+                           for a in sent + written) or any(word in plain(subject) for word in self.spare_words):
             return None
         return here[0], [*addresses(decoded(message.get("From", ""))), ""][0], subject
 

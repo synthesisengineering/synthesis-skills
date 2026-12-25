@@ -4812,7 +4812,7 @@ def _landing(words: list[str]) -> list[str]:
         return [shell_patterns.derived(w, w[3:]) for w in rest if w.startswith("of=")]
     if head == "sort":  # a reader, unless told where to write
         return [option_value(m, i) for i, w in enumerate(words)
-                for m in [re.fullmatch(r"-o(.*)|--output(?:=(.*))?", w)] if m]
+                for m in [re.fullmatch(r"-[bcCdfghiMnRrsuVmz]*o(.*)|--o[a-z]*(?:=(.*))?", w)] if m]  # behind other letters, or shortened, too
     ops = [w for i, w in enumerate(words) if i and i not in refs and (w == "-" or not w.startswith("-"))]  # `-` is an operand: the input
     if head == "xxd":  # a hex dump reads its first file; a second names its output
         return [w for w in ops[1:2] if w != "-"]
@@ -6941,7 +6941,8 @@ def _once(key, read):
     return kept[key]
 
 
-READER_WRITES = {"less": r"-[A-Za-z]*[oO].*|--(?:log-file|LOG-FILE)(?:=.*)?", "rg": r"--pre(?:-glob)?(?:=.*)?", "sort": r"-o.*|--output(?:=.*)?",
+READER_WRITES = {"less": r"\+.*|-[A-Za-z]*[oO].*|--(?:lo|LO).*", "more": r"\+.*|-[A-Za-z]*[oO].*|--(?:lo|LO).*", "rg": r"--(?:pre|hostname-bin)(?:-glob)?(?:=.*)?",
+                 "sort": r"-[bcCdfghiMnRrsuVmz]*o.*|--(?:o|co)[a-z-]*(?:=.*)?",
                  "file": r"-[A-Za-z]*C[A-Za-z]*|--compile", "date": r"-s|--set(?:=.*)?"}  # a reader's own options that write or run
 GIT_FIRST = _Pattern(r"-c|--config-env(?:=.*)?|--work-tree(?:=.*)?|--exec-path(?:=.*)?|-p|--paginate")  # git's own, before its subcommand
 GIT_RUNS = _Pattern(r"--output(?:=.*)?|--ext-diff|--textconv|-O.*|--op[a-z-]*(?:=.*)?|--upload-pack(?:=.*)?|--exec(?:=.*)?")  # git grep takes --open too
@@ -7662,7 +7663,7 @@ def _shipped(path: str) -> bool:
 PLAIN_OPTIONS = _Pattern(r"-[BEIPSsqu]+")  # Python's options that only take away what it loads, or change no code it runs
 SETTERS = frozenset({"export", "declare", "typeset", "local", "alias", "hash", "enable", "builtin", "source", ".", "function", "read",
                      "mapfile", "readarray", "autoload", "getopts", "unset", "let", "vared", "zparseopts", "select"})  # each sets one
-READ_WORD = _Pattern(r"-[rse]*[adiknNptuA]?(?:\d+|[^\w$`]*)|\d+|[^\w$`]?|[A-Za-z_]\w*")  # `read`'s: an option, its number or delimiter, a name
+READ_WORD = _Pattern(r"-[rse]*[diknNptu]?(?:\d+|[^\w$`]*)|\d+|[^\w$`]?|[a-z_][a-z0-9_]*")  # `read`'s: an option, its number or delimiter, a name
 STARTUP = _Pattern(r"PYTHON\w*|DYLD_\w*|LD_\w*|PATH|HOME|BASH_ENV|ENV|TMPDIR|path|fpath|manpath|cdpath|module_path")  # zsh ties the last five
 DEFINES = _Pattern(r"(?:^|[\s;&|({])(?:function[ \t]+[^\s;&|()]|(?:functions|aliases|commands|builtins|path|fpath|manpath|cdpath|module_path)\["
                      r"|[^\s;&|()<>'\"=$]+[ \t]*\([ \t]*\)[ \t\n]*[{(])|\$\{\w+:{0,2}=")  # and a parameter expansion that assigns
@@ -7939,8 +7940,8 @@ def _plainly(words: list, where: str, text: str, found: list, given: list, asks:
         return name.upper() in upper or bool(STARTUP.fullmatch(name.upper()) or STARTUP.fullmatch(name.lower()))
     values = [m[1] for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)]]
 
-    def fills(w: list) -> bool:  # a `read` into variables of the line's own, none of which this guard reads with another value
-        names = [x for x in w[1:] if re.fullmatch(r"[A-Za-z_]\w*", x)] or ["REPLY"]
+    def fills(w: list) -> bool:  # a `read` into plain names of the line's own, none of which this guard reads with another value
+        names = [x for x in w[1:] if re.fullmatch(r"[A-Za-z_]\w*", x)] or ["REPLY"]  # (a shell's capitals and arrays may run what they hold)
         return w[0] == "read" and all(READ_WORD.fullmatch(x) for x in w[1:]) and not any(
             moves(x) or x in values or re.search(rf"\$\{{{x}:?[-=?+]", text) for x in names)
     if DEFINES.search(text) or any(map(moves, values)) or any((os.path.basename(w[0]) in SETTERS and not fills(w)) or (
@@ -16481,6 +16482,8 @@ def _git_programs(words: list, where: str, line: str) -> list:
     sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and _own_command(words[i], given)
     user, local, subs, gitdir, top, common = _git_scopes(cwd, look, os.path.normpath(os.path.join(cwd, _home(gitdir))) if gitdir else None,
                                                          sub not in GIT_QUIET)
+    tree = next((v for k, v in reversed(local) if k == "core.worktree"), None)  # as git reads it, from the git dir
+    top = os.path.normpath(os.path.join(gitdir, tree)) if tree else top
     found, own = [(f"the file {k} names, which the guard cannot read", None, top, "user") for k in unread], os.path.realpath(
         str(paths.home() / "git-hooks"))
     for scoped in [[(k, v, "user") for k, v in user] + [(k, v, "repo") for k, v in local] + [(k, v, "user") for k, v in entries]] + [
@@ -16612,59 +16615,92 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
     return folders[:64], runs
 
 
-HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eux]+)?[ \t]*\n")
+HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eu]+)?[ \t]*\n")
+OWN_HOOK = ("the repository's own ", "core.hooksPath (")  # how `_git_programs` names a hook
+INERT = {"git": ("add", "commit"), "synthesis": ("brief", "claim", "inbox", "msg", "release", "who")}  # their commands that change no file of a work tree
+HOOK_MODULES = frozenset("__future__ argparse ast base64 collections configparser csv dataclasses datetime difflib enum fnmatch functools glob hashlib io itertools "
+                         "json math os pathlib re shlex stat string subprocess sys textwrap time tomllib typing unicodedata".split())  # none starts a program itself
+GIT_WORDS = _Pattern(r"\[\s*(['\"])git\1\s*,[^\[\]]*\]")
+PLAIN_WORDS = _Pattern(r"(?m)^[ \t]*import (?![^\n]*\bas\b)[\w., \t]+$|\bsys\.(?:argv|exit|std(?:in|out|err)|version_info|platform)\b|\bos\.environ\.get\(")
+STEERS = _Pattern(r"\b(?:sys|environ|putenv|unsetenv|executable|__import__|GIT_\w+)\b|\benv\s*=|['\"]-(?:c['\"]|-exec-path|-config-env|-ext-diff|-textconv"
+                  r"|-(?:upload|receive)-pack)|['\"](?:submodule|bisect|rebase|filter-branch|difftool|mergetool|hook|fetch|pull|push|clone)['\"]")
 
 
-def _untold(words: list, where: str) -> bool:
-    """Whether a command starts what only the shell can work out: its program, or the script or the text it gives a shell or
-    an interpreter, once every value the line gives is put in."""
-    head = os.path.basename(words[0])
-    kind, _, given = ("file", 1, "".join(words[1:2])) if head in (".", "source") else _program(words) if (
-        SCRIPT.match(head) or UNREAD.match(head) or head in SHELLS) else ("", 0, "")
-    starts = [words[0]] * ("/" in words[0]) + [given] * (kind == "file")
-    return any(re.search(r"[$`]", os.path.join(where, w)) for w in starts) or any(w[:1] in ("$", "`") for w in (words[0], given))
+def _inert(words: list, where: str, text: str) -> bool:
+    """A command by its plain word, or from the system's own folder, that changes no file and no setting a program reads and runs
+    no other: a known reader, `pwd`, a `set` that only makes a script stop, git adding, committing, listing a remote it names or
+    showing one setting, or one of synthesis's own for the board. Never a shell, a sourced file or a text run as code, nor a
+    fetch or a push, whose options, address and receiving hooks may name a program."""
+    head, rest, front = os.path.basename(words[0]), words[3 if words[1:2] == ["-C"] else 1:], getattr(words, "given", None)
+    if not re.fullmatch(r"(?:(?:/usr)?/bin/)?[^/]+", words[0]) or (getattr(words, "wrapped", True) and not (front and all(
+            w in KEYWORDS or re.match(r"(?:IFS|LANG|LC_\w+)=", w) for w in front))):  # these change how words and letters are read
+        return False
+    if rest and (rest[0] in INERT.get(head, ()) or (head == "git" and (rest[0] == "ls-remote" and all(re.fullmatch(r"\w[\w./-]*", w) for w in rest) or (
+            rest[0] == "config" and len(rest) == 2 and rest[1][:1] != "-")))):
+        return True
+    return head == "pwd" or (all(re.fullmatch(r"[-+][Eeu]*o?|errexit|errtrace|nounset|pipefail", w) for w in rest) if head == "set" else head not in (
+        *SHELLS, ".", "source", "eval", "trap", "synthesis") and not _landing(words) and not _unread(words, where, set(), text)[0])
 
 
-def _hook_lines(text: str, folder: str, config: dict, line: str, cwd: str) -> str:
-    """The lines of a hook git runs, a sh or bash script this guard reads whole, for one that names a protected place: they
-    are judged as they would be typed in that folder, the hook's own path put where they say it. '' for any other program,
-    for a hook that names a file the git line itself writes, and for one that starts what only the shell can work out, each
-    judged by its path (December 24, 2026: a plain commit waited wherever the repository's own hook runs an installed
-    synthesis reader, which needs no code on a line of its own)."""
-    own = os.path.join(folder, shlex.split(text)[0])
-    body, writes = _script_file(shlex.split(text), folder) or "", []
-    if body == TOO_LARGE or not HOOK_SHELL.match(body):
+def _only_git(text: str, own: set) -> bool:
+    """Whether a Python script of a repository's writes no file and starts no program but git, as this guard's reader finds,
+    hands git none, and takes no module but the standard library's that start none and the `own` ones, read as it is."""
+    was, _CALL["started"] = _CALL["started"], False
+    try:
+        return not STEERS.search(PLAIN_WORDS.sub("", text)) and all(dots or name.split(".")[0] in HOOK_MODULES | own for dots, name, _ in _imports(text)) and (
+            _python_writes(GIT_WORDS.sub("['git', 'status']", text), [], until=_CALL["until"]) == (False, False) and not _CALL["started"])
+    except (RecursionError, TimeoutError):
+        return False
+    finally:
+        _CALL["started"] = was
+
+
+def _hook_lines(text: str, folder: str, config: dict) -> str:
+    """The lines of a hook that names a protected place, where this guard reads all that it runs: a sh or bash script of
+    commands that change nothing (`_inert`), of Python on this release's scripts, and of Python on a script of the repository's
+    that, with its own modules, writes no file and starts no program but git (`_only_git`); it writes no file itself and gives
+    none of them an environment. They are judged as they would be typed at the top of the repository, where
+    git starts it. '' for any other hook, and for one whose readings are too long to judge in time: judged by its path, it waits
+    for the place it names (December 2026: so did plain commits wherever a hook runs an installed synthesis reader)."""
+    writes: list = []
+    body = _script_file(shlex.split(text), folder) or ""
+    run, readable = _parse(body, folder, writes=writes) if HOOK_SHELL.match(body) else ([], False)
+    puts = _variable_readings(body, False) if readable and all(t == "/dev/null" for t, _ in writes) else []
+    if len(puts) * len(body) not in range(1, 1 << 18) or not _spells([body], [], folder, dict(os.environ), _protected_roots(config), []):
         return ""
-    for said, value in ((r"\$(?:0(?!\w)|\{0\})", own), (rf'\$\{{0%/\*\}}|\$\(dirname (?:-- )?("?){re.escape(own)}\1\)', os.path.dirname(own)),
-                        (r"\$\(git rev-parse --show-toplevel(?: 2> ?/dev/null)?\)", folder)):  # git starts a hook at the top
-        body = re.sub(said, value.replace("\\", r"\\"), body)
-    if not _parse(body, folder)[1] or not _spells([body], [], folder, dict(os.environ), _protected_roots(config), []) or any(
-            words and _untold(words, where) for put in _variable_readings(body, False) for words, where in _parse(put, folder)[0]):
-        return ""
-    lands = [t for words, _ in _parse(line, cwd, writes=writes)[0] if words for t in _landing(words)] + [t for t, _ in writes]
-    names = {os.path.basename(re.sub(r"/[*/]*$", "", t)) for t in lands if not t.startswith("/dev/")} - {""}
-    return "" if any(re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w.-])", body) for n in names) else body
+    run, given = [c for c in run if c[0]], list(ASSIGNED.finditer(_own_text(body)))
+
+    def whole(words: list, where: str, put: str) -> bool:
+        if not re.fullmatch(r"python[\d.]*", words[0]):
+            return _inert(words, where, put)
+        if _plainly(words, where, body, run, given, True):
+            return False
+        ran = _real(os.path.join(where, os.path.expanduser(_program(words)[2])))
+        files, stand, missed = _python_files(ran, _python_text(ran), "" if _isolated(words) else os.path.dirname(ran))
+        own = {os.path.splitext(os.path.relpath(f, os.path.dirname(ran)).split(os.sep)[0])[0] for f, _ in files}
+        return _shipped(ran) or (bool(files[0][1]) and not stand and not missed and all(_only_git(t, own) for _, t in files if t))
+    return body if not _plainly(Run([":"]), folder, body, run, given) and all(
+        whole(words, where, put) for put in puts for words, where in _parse(put, folder)[0] if words) else ""
 
 
 def check_git_programs(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
     """A git command waits as each program its configuration names would, judged where git runs it (see above); a
     plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1), from
     any copy, and its hold says how to read that repository with no code (A40)."""
-    commands = _parse(command, cwd)[0] if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else []
-    run = [c for c in commands if c[0]]
-
-    def plain(what, words, where) -> bool:  # a hook of the repository's own, which this line gives no environment
-        return what.startswith(("the repository's own ", "core.hooksPath (")) and not GIT_DEPTH[0] and not _plainly(
-            words, where, command, run, list(ASSIGNED.finditer(_own_text(command))))
-    found = [(what, text, folder, scope, plain(what, words, where)) for words, where in run if os.path.basename(words[0]) == "git"
+    writes: list = []
+    commands, readable = _parse(command, cwd, writes=writes) if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else ([], True)
+    found = [(what, text, folder, scope) for words, where in commands if words and os.path.basename(words[0]) == "git"
              for what, text, folder, scope in _git_programs(words, where, command)]
+    run = [c for c in commands if c[0]] if readable and not GIT_DEPTH[0] and any(p[0].startswith(OWN_HOOK) for p in found) else []
+    still = bool(run) and not [t for t, _ in writes if t != "/dev/null"] and all(_inert(*c, command) for c in run) and not _plainly(
+        Run([":"]), cwd, command, run, list(ASSIGNED.finditer(_own_text(command))))  # it changes nothing a hook it starts will run
     reached = []
     for words, where in commands:
         folders, runs = _scanned_folders(words, where, config) if words and SCRIPT.match(os.path.basename(words[0])) else ([], ())
         for folder in folders:
             for what, text, top, scope in [p for run in runs for p in _git_programs(["git", "-C", folder, run], where, "")]:
                 reached += [(top, what)] if scope == "repo" else []
-                found += [] if scope == "repo" else [(what, text, top, scope, False)]
+                found += [] if scope == "repo" else [(what, text, top, scope)]
     if reached:
         subject = {"command": command, "runs_in": os.path.realpath(cwd), "repositories": sorted(set(reached))}
         if approvals.consume("protected-read", subject, session):
@@ -16675,7 +16711,7 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                 f"configuration names a program git would run there ({what}), whichever copy of the script runs git there. Show the "
                 f"principal this exact command and ask them to type {approvals.how(code)}; then run the identical command again. To "
                 "read that repository's files with no code, use cat, head or grep, which run no program.")
-    for what, text, folder, scope, own in dict.fromkeys(found):
+    for what, text, folder, scope in dict.fromkeys(found):
         if text is None or GIT_DEPTH[0] >= 2:
             subject = {"command": command, "runs_in": os.path.realpath(cwd), "git": what}
             if approvals.consume("protected-read", subject, session):
@@ -16686,13 +16722,14 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                     f"type {approvals.how(code)}; then run the identical command again.")
         GIT_DEPTH[0] += 1
         try:
-            lines = _hook_lines(text, folder, config, command, cwd) if own else ""
+            lines = _hook_lines(text, folder, config) if still and what.startswith(OWN_HOOK) else ""
             reason = check("Bash", {"command": lines or text}, config, cwd=folder, session=session)
         finally:
             GIT_DEPTH[0] -= 1
         if reason:
+            alone = " This guard can read all that the hook runs: `git commit` on a line of its own, or beside `git add` and commands that only read, may need no code."
             return (f"This git command runs the program its configuration names in {what} (`{text[:120]}`, in {folder}), so it "
-                    f"is judged as running it there. {reason}")
+                    f"is judged as running it there. {reason}{alone if not lines and 'own pre-commit' in what and _hook_lines(text, folder, config) else ''}")
     return None
 
 

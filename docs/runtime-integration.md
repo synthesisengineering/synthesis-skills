@@ -492,7 +492,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      of `cp`, `ln`, `install`, `rsync` and `ditto`, with `-t`; both ends of `mv`; `tee`,
      `touch`, `truncate`, `mkdir`, `rmdir`, `rm`, `unlink`, `shred`, `chmod`, `chown`,
      `chgrp`; `dd of=`; `sed` and `perl` editing in place; a compressor that replaces its
-     file; what `sort -o`, `uniq` or an awk program writes (its redirects, and what a
+     file; what `sort -o` (behind other letters or shortened too), `uniq` or an awk program writes (its redirects, and what a
      command it is given as a plain string writes); what `find` deletes or runs a changing
      command on (in the folders it searches: its operands, and BSD's `-f <folder>`), and
      what each command it runs writes besides, read in the folder of what it found when
@@ -641,8 +641,8 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      link and an archive whose members carry their own paths), so the guard keeps the other
      list. A command any of whose words, options or program text names a protected folder or
      a folder above one passes only when its program is a known reader: a program on the
-     readers' list with none of its own options that write or run (`less -o`, `rg --pre`,
-     `sort -o`), git with a read subcommand and none of its options that write or run
+     readers' list with none of its own options that write or run (`less -o`, `less +!…`, `rg --pre`,
+     `sort -o`, `sort --compress-program`), git with a read subcommand and none of its options that write or run
      (`--output`, `--work-tree`, `-c`, `--config-env`, a pager, `--ext-diff`, `--textconv`),
      `find` and `eval` (what each runs is judged as a command of its own), a hex dump with one
      file, plutil and defaults in a form that only prints (A13: plutil's `-p`, `-lint` and
