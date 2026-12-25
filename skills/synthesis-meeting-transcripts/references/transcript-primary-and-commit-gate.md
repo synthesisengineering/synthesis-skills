@@ -95,7 +95,9 @@ folder that is not a record named for its account and document. It also refuses 
 not in the index with the bytes it lists, or do not name its document in their headers. Each refusal is one line,
 `FILING-RECORD: <path>: <reason>`, and no reason quotes a file. When the script is absent or cannot read the index,
 the commit is blocked. A repository whose hook allows only known folders under `transcripts/` adds `source-filings`
-with this check. The check leaves every other check of the hook as it is.
+with this check. The check leaves every other check of the hook as it is. With it in the hook, a plain `git commit` needs no
+approval code from synthesis's guard (from synthesis 5.79.0). A line that also sets a variable for the commit
+(`GIT_AUTHOR_DATE=… git commit`) or writes a file the hook names still waits for one: commit on a line of its own.
 
 **2. Save the transcript in full whenever the source has one** (binding rule 4). Saving a summary when the source has
 a transcript is a failure, not a shortcut: never abridged, never "omitted for brevity", never replaced by a

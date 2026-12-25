@@ -1367,6 +1367,15 @@ sends waits as a send.
   `--workspace` names), `portfolio_review.py` (the repository of each `--index`, else those roots) and `sharing_scan.py`
   (its repository). A run whose repositories' own configuration names a program waits for the protected-folder code,
   and the user's programs are judged as for git on the line.
+- **A hook the repository keeps for itself (5.79.0):** a commit, push or checkout runs it, and where its text names one of
+  synthesis's folders its path was judged, as a script that touches a protected place is. So a plain `git commit` waited for
+  a code wherever the hook runs an installed script, such as the meeting check that `synthesis-meeting-transcripts` tells
+  people to add: 34 of the 315 commit lines recorded in three such repositories in December 2026, for a script that needs no
+  code on a line of its own. A sh, bash or dash hook the guard reads whole is now judged by the lines it holds, each as if
+  typed at the top of the working tree: one that would wait there makes the commit wait. It is still judged by its path when
+  the git command does not stand on the line itself (an alias, `bash -c '…'`), when the line gives a program it starts an
+  environment (`PYTHONPATH=lib git commit`, `env`, `export`, a function, a file read into the shell), when it writes a file
+  the hook's text names, and when the hook's first line names any other program.
 - **A planted hook:** a write into a repository's `.git/hooks` or `.githooks`, into any git dir's own `hooks` folder (a
   bare repository's), or into a folder `core.hooksPath` names other than synthesis's own, by the file tools or the shell,
   and a `git config` that sets any key naming a program git runs (`core.hooksPath` other than synthesis's folder or

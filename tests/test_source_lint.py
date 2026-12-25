@@ -224,6 +224,16 @@ def test_the_names_of_the_practices_and_products_are_written_as_names():
     assert names_in_lowercase(ROOT, listed.stdout.splitlines()) == []
 
 
+def test_every_title_an_app_shows_is_written_as_a_name():
+    """Codex's plugin and skill lists show these: 5.78.0 left five collections, the starter package and three skills out."""
+    titles = {str(p.relative_to(ROOT)): re.findall(r'(?m)^\s*"?display_?[nN]ame"?:\s*"?([^"\n]+)', p.read_text(encoding="utf-8")) for p in [
+        *ROOT.glob("skills/*/agents/openai.yaml"), *ROOT.glob("skills/synthesis-skills-manager/assets/*.json"), ROOT / ".codex-plugin/plugin.json"]}
+    assert len(titles) > 70 and all(titles.values())
+    small = {"a", "and", "for", "of", "the", "to"}
+    assert [(name, t) for name, found in titles.items() for t in found if not t.startswith("Synthesis") or any(
+        w[0].islower() and w not in small for w in t.split())] == []
+
+
 def test_the_names_rule_finds_each_lowercase_form_and_spares_ordinary_words(tmp_path):
     files = {"a.md": "What synthesis coding is. Synthesis engineering began\nlater, and synthesis\nproject management.\n",
              "b.sh": "# One command for the synthesis\n# work system\n",

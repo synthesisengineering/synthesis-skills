@@ -252,7 +252,7 @@ The submission page's field reference was read from the page's own text on 2026-
 - **Links.** A website, support, privacy-policy and terms link are required of a plugin
   with an MCP server, and not of a skills-only one.
 
-The package's name (`Synthesis Skills: starter`), its short description and its
+The package's name (`Synthesis Skills: Starter`), its short description and its
 paragraph are the owner's to choose. They are in the list file, and changing them
 changes nothing else.
 

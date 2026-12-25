@@ -371,6 +371,13 @@ approve synthesis-skills`. Both are the person's
 decisions. A restart of the client reloads hooks and skills without a new
 conversation.
 
+Read what a harness hands the hook from the harness, never from what the guard can judge: its source where it is
+public, or a call's own record. Codex hands over a shell call's command and folder and nothing else, so the guard is not
+told that the call asks to leave the sandbox, nor which shell it names, and it calls no hook for text typed into a program
+that is already running (`exec_command.rs` and `write_stdin.rs` at 0.180, read on December 24, 2026). The guard had rules
+for all three; a preview, which handed it the whole call, asked for 64 codes in two days that no call ever used. After a
+release of Codex, read both functions again (`pre_tool_use_payload`): a field it adds starts a rule that never ran there.
+
 ## DeepSeek Harness: the live run
 
 synthesis claims protection in DeepSeek Harness only on a release where every step here has passed, whatever the

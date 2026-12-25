@@ -1,5 +1,5 @@
 interface:
-  display_name: "Message exports"
+  display_name: "Synthesis Message Exports"
   short_description: "Import an authorized message export privately"
   default_prompt: "Use $synthesis-message-exports to import a message export the principal authorized into private transcripts in the folder they name."
 policy:

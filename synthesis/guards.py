@@ -16984,9 +16984,9 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
 
 # --- a command outside the harness's sandbox (the principal's ruling 2 of 2026-11-15) ---------------------------------------
 # Each harness confines its shell in an operating-system sandbox that keeps every command out of the sealed folders. One it
-# runs outside it (Claude Code's `dangerouslyDisableSandbox`, Codex's escalated run, the desktop app's terminal panel, which
-# no sandbox confines) can write them, so it waits for the principal's code of exactly that command, where it runs. The
-# release launcher's line leaves it with no code: releases install from the protected release tool (ruling 3).
+# runs outside it (Claude Code's `dangerouslyDisableSandbox`, dsh's, the desktop app's terminal panel, which no sandbox
+# confines) can write them, so it waits for the principal's code of exactly that command, where it runs. Codex hands its hook
+# no such field. The release launcher's line leaves it with no code: releases install from the protected release tool (ruling 3).
 UNSANDBOXED = (("dangerouslyDisableSandbox", True), ("sandbox_permissions", "require_escalated"), ("with_escalated_permissions", True),
                ("sandbox_permissions", "danger-full-access"), ("sandbox_permissions", "workspace-write"))  # the last two dsh's
 
