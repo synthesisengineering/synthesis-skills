@@ -496,7 +496,8 @@ def _seal(lines: list, config: dict, reads: bool = True) -> list:
         a == "write" for _, a in added)
     sealing = any(a == "read" for _, a in added)
     return ([" and ".join(said) + (", so no Codex shell changes what the guard trusts" if sealing else
-                                   ", where a Codex shell files the requests the principal answers")] if said else []) + theirs
+                                   ", where a Codex session keeps its own records and files the requests the principal answers")
+            ] if said else []) + theirs
 
 
 def _profile_grant(lines: list, config: dict, folder: str, access: str = "write") -> bool:
@@ -631,18 +632,50 @@ def _tense(note: str, dry_run: bool) -> str:
 
 
 def configure_codex(dry_run: bool = False, seal: bool = False) -> list:
+    return _codex_config(lambda text: codex_overlay(text, seal), dry_run)
+
+
+def _codex_config(edit, dry_run: bool) -> list:
+    """Codex's config.toml as `edit` makes it, which gives the new text and its notes for the present one."""
     path = paths.codex_home() / "config.toml"
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    raw = path.read_bytes().decode("utf-8") if path.exists() else None
+    text = (raw or "").replace("\r\n", "\n")
     problem = _toml_problem(text)
     if problem:  # nothing written into a file Codex cannot read (review round 1 of 5.21.0)
         raise SetupError(f"codex config: {path} does not parse ({problem}), so it was left as it is")
-    new, notes = codex_overlay(text, seal)
-    for folder in [f for f, access in sandbox.codex_rules() if access == "write"] if not dry_run else ():
-        folder.mkdir(parents=True, exist_ok=True)  # Codex's sandbox may write inside it, never create it
+    new, notes = edit(text)
+    if not dry_run:
+        _places_made("codex config")  # Codex's sandbox may write inside each, never create it
     if new == (text if text.endswith("\n") else text + "\n") or dry_run:
         return [f"codex config: {_tense(n, dry_run)}" for n in notes] or ["codex config: already set"]
-    backup = _replace(path, new, "codex-config.toml")
+    backup = _replace(path, new, "codex-config.toml", raw)
     return [f"codex config: {n}" for n in notes + ([f"backed up the previous file to {backup}"] if backup else [])]
+
+
+def _places_made(step: str) -> None:
+    try:
+        sandbox.make_places()
+    except OSError as exc:
+        raise SetupError(f"{step}: {exc}") from None
+
+
+def codex_places(dry_run: bool = False) -> list:
+    """A release's part in Codex's sandbox: where setup let it write the board, it may write each place a session of this
+    release keeps its own records in, or they are refused until someone runs setup again (H1). Nothing else of the config
+    changes, and one that names no board is the person's own, and is left. A place behind a link is said and nothing is
+    granted, which the doctor names too: the release's hooks are declared all the same."""
+    found, unsandboxed = doctor.codex_write_roots(sandbox.codex_config())
+    if unsandboxed or not any(paths.inside(str(paths.board()), r) for r in found):
+        return []
+
+    def granted(text: str) -> tuple:
+        lines, config = text.splitlines(), doctor.read_toml(text)
+        notes = _seal(lines, config, False) if config.get("sandbox_mode") is None else []
+        return "\n".join(lines).strip("\n") + "\n", notes
+    try:
+        return _codex_config(granted, dry_run)
+    except SetupError as exc:
+        return [str(exc)]
 
 
 # ---- the guard's hooks in Codex's own hooks file, the only copy Codex runs (A47) -------------------------------------
@@ -1332,6 +1365,8 @@ def stage_sandbox(clients: list, dry_run: bool = False, seal: bool = False) -> l
         raise SetupError(f"sandbox: nothing staged, since the Claude folders {paths.config_file()} names cannot be read ({exc}): fix "
                          "it, then run this again") from None
     lines = configure_codex(dry_run, seal=True) if seal and "codex" in clients else []
+    if not dry_run:
+        _places_made("sandbox")  # on a Mac without Codex too
     for name in (n for n in ("claude", "codex") if n in clients):
         label, copy, there = sandbox.LABELS[name], sandbox.staged(name), sandbox.target(name)
         if dry_run:
@@ -1409,6 +1444,15 @@ def _homes() -> str:
     return "".join(f"export {name}={shlex.quote(os.environ[name])}; " for name in HOMES if os.environ.get(name))
 
 
+def _job_log(label: str) -> str:
+    """The file a scheduled job writes to, in the account's own Logs folder, made here since launchd makes none. launchd
+    opens it with the account's full access, through any link, so it lies where no sandboxed shell can write; /tmp,
+    where both jobs wrote until 2026-12-24, is a place where one can (H1)."""
+    folder = Path.home() / "Library" / "Logs" / "synthesis"
+    folder.mkdir(parents=True, exist_ok=True)
+    return str(folder / f"{label}.log")
+
+
 def _nudge_plist() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{NUDGE_LABEL}.plist"
 
@@ -1433,6 +1477,7 @@ def register_day_end(agent: str = "auto", load: bool = True) -> list:
     template = REPO / "skills" / "synthesis-daily-rituals" / "scripts" / f"{NUDGE_LABEL}.plist"
     spec = plistlib.loads(template.read_bytes())
     spec["ProgramArguments"] = ["/bin/bash", "-lc", f'{_homes()}exec "{nudge}"']  # a login shell, for the user's PATH
+    spec["StandardErrorPath"] = _job_log(NUDGE_LABEL)
     if plist.exists() and not install.runs_only(plist, nudge):
         lines.append(f"archived the previous nudge schedule to {workspace_archive([plist])}")
     plist.parent.mkdir(parents=True, exist_ok=True)
@@ -1483,7 +1528,7 @@ def register_sessions_export(load: bool = True) -> list:
     command, plist = install._home() / "bin" / "synthesis", _export_plist()
     if not command.is_file():
         raise SetupError("the synthesis command is not installed; run setup.py plugin (or start a session) first")
-    log = f"/tmp/{EXPORT_LABEL}.log"
+    log = _job_log(EXPORT_LABEL)
     spec = {"Label": EXPORT_LABEL, "StartInterval": 3600, "RunAtLoad": True, "ProcessType": "Background",
             "StandardOutPath": log, "StandardErrorPath": log,  # a login shell, for the user's PATH and git credentials
             "ProgramArguments": ["/bin/bash", "-lc",  # `--scheduled`: the run marks itself, and the doctor knows the schedule by it
@@ -1937,14 +1982,17 @@ def main(argv=None) -> int:
     if args.command == "codex-hooks":  # a release's declaration, made by the runtime it installed, in a process of its own (A56)
         if not args.plugin_root:
             parser.error("codex-hooks names --plugin-root, the Codex plugin folder whose hooks it declares")
-        try:
-            print("\n".join(codex_hooks(Path(args.plugin_root), args.dry_run)))
-        except SetupError as exc:
-            print(exc)
-            return 1
-        except (OSError, ValueError) as exc:  # a hooks.json it cannot read or decode: a refusal, said (review round 1, S3)
-            print(f"codex hooks: {exc}")
-            return 1
+        for step in (lambda: codex_hooks(Path(args.plugin_root), args.dry_run), lambda: codex_places(args.dry_run)):
+            try:
+                said = step()
+            except SetupError as exc:
+                print(exc)
+                return 1
+            except (OSError, ValueError) as exc:  # a hooks.json it cannot read or decode: a refusal, said (review round 1, S3)
+                print(f"codex hooks: {exc}")
+                return 1
+            if said:
+                print("\n".join(said))
         return 0
     try:  # the collections asked for, checked before anything changes; with none asked for, those chosen before
         picked = collections_wanted(args.collections, args.command)

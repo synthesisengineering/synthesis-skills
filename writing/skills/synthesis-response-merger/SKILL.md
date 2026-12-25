@@ -6,7 +6,7 @@ user-invocable: false
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.0"
+  version: "2.0.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -68,4 +68,4 @@ Follow the plan and produce the unified output.
 
 ## Related
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.

@@ -9,10 +9,10 @@ shared file.
 
 The board has its own folder (since 5.1.18) because Codex runs commands in a
 sandbox that writes only the workspace and the folders its config grants. The
-board is one of the two synthesis folders granted there (onboarding setup writes
-the permissions profile), so a Codex session can claim and post; the other is the
-outbox, `~/.synthesis/v5/outbox/`, where a session stages a file it attaches to a
-message. Approvals and send windows stay in `~/.synthesis/v5/approvals/`, out of any
+board is one of the synthesis places granted there (onboarding setup writes the
+permissions profile and [lists them all](../../synthesis-onboarding/references/harness-install.md)),
+so a Codex session can claim and post; another is the outbox, `~/.synthesis/v5/outbox/`,
+where a session stages a file it attaches to a message. Approvals and send windows stay in `~/.synthesis/v5/approvals/`, out of any
 sandboxed agent's reach. Use the installed board commands for claims, releases,
 messages and browser tab use. The guard refuses direct file and shell writes there.
 
@@ -276,8 +276,8 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
   own, so no configuration, hook, filter or promisor of the checkout's or the user's starts a program; a file
   whose attributes name a filter is kept as its bytes. The snapshot's commit and its ref, under
   `refs/synthesis/journal/`, are kept outside the checkout, in a bare repository of synthesis's own for that
-  checkout that borrows its objects (the session start's in `~/.synthesis/v5/state/journal/`, a claim's, a
-  release's and a commit's in `~/.synthesis/v5/board/journal/`), at least 14 days, and its journal line as long;
+  checkout that borrows its objects (in `~/.synthesis/v5/state/journal/`, or in `~/.synthesis/v5/board/journal/`
+  for a command inside a sandbox, which may not write the first), at least 14 days, and its journal line as long;
   snapshot refs earlier releases kept in the checkout itself go once 14 days old. `synthesis journal <path>` lists
   the snapshots holding a file or naming it as not kept, and `synthesis journal --show <sha> <path>` writes it back
   byte for byte.
@@ -513,7 +513,7 @@ For a missing or uncertain result, verify the native identity before manual regi
 A chat answers for the work it does in a tab. Use the same local Synthesis board from Codex, Claude Code or DeepSeek Harness. At the first browser action, verify the ordinary browser profile and record a short opaque task reference in the project's private checkpoint. Keep page titles, addresses and the reason the tab matters in that project. Use the same identifier for the physical browser profile in every project that uses it. If the connector cannot establish that profile or the chat cannot record its hold, keep the affected tab open and record the gap in the task. Never infer a free tab from an unavailable board.
 
 - When an authorized browser opens a new tab for your task, confirm the returned tab and record `synthesis tabs opened --browser chrome --profile PROFILE --instance RUN --tab ID --task REF`. For an existing tab, use `hold` before working in it. A borrowed tab stays under its original owner's control. Multiple chats or tasks can hold the same tab. On handoff, the recipient takes its hold before the sender finishes its own.
-- For a local Mac browser, `synthesis tabs instance --browser chrome` (or `safari`) reads the running app's process and launch time without opening a window or reading a page. Obtain it before and after resolving the tab. Both reads must agree. Registration and close reservation check the lifetime again. Use a common, browser-native tab ID from the authorized browser connection. An extension's `browser.tabs` ID is suitable when the connection establishes that namespace. A provider-specific handle, a Safari tab position, a URL or the frontmost window alone cannot establish it. On platforms without a verified lifetime reader, use a profile hold.
+- For a local Mac browser, `synthesis tabs instance --browser chrome` (or `safari`) reads the running app's process and launch time without opening a window or reading a page. Obtain it before and after resolving the tab. Both reads must agree. Registration and close reservation check the lifetime again. Use a common, browser-native tab ID from the authorized browser connection. An extension's `browser.tabs` ID is suitable when the connection establishes that namespace. A provider-specific handle, a Safari tab position, a URL or the frontmost window alone cannot establish it. In a harness's sandbox, where macOS lists no processes, the command goes by the process Chrome's own lock file names and gives the same answer; Safari keeps no such file. There, and on platforms without a verified lifetime reader, use a profile hold.
 - If the connection cannot prove the exact tab, take a **profile hold** with `synthesis tabs hold --browser BROWSER --profile PROFILE --task REF` before using the profile. Release it when done. When an exact hold becomes possible, take the exact hold first. The profile hold protects tabs even when chats use different browser tools. Never inspect a private window or another profile to resolve an ambiguous handle.
 - At task completion and before parking a chat, read `synthesis tabs mine`. Use `finish` with the same scope and task for each tab you no longer need. Keep references for unfinished work in the checkpoint. A turn ending, a crash or an idle chat leaves its holds intact. At resume the owning chat gets a reminder. If the work is complete, it may also close its own released tab after the save and live-state checks in the weekly ritual.
 - When the person asks you to leave a page open for them, record the handoff in the private checkpoint and run `synthesis tabs keep --browser chrome --profile PROFILE --instance RUN --tab ID --task REF` with the verified browser and the task you hold. This finishes that one use. The board protects the tab even after the last other chat finishes. A later inspection uses `hold` and `finish` and leaves that protection intact. For a transfer to another chat, have it take its own hold before you finish yours. If you cannot verify the exact tab, keep the protective hold and record why.
@@ -524,7 +524,7 @@ At the first review after installation, have each identified chat reconcile its 
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
-On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.1/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
+On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.78.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
 
 **If the browser closed a tab first.** At task completion, finish your hold as usual. Check `synthesis tabs mine` for the original identity. The weekly reviewer can also discover a missing released tab across workspaces. It returns `reserve-missing` when the normal and popup inventories agree and all remaining tabs have native IDs from the same verified browser lifetime. This is a request to check the record. Leave the visible tabs untouched. Reserve only the missing identity. If another reader intervenes, leave that reader's hold in place. A successful reservation needs the new read below. A restart calls for retiring the old identity, and an uncertain profile leaves the record open.
 

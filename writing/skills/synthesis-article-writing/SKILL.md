@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-reader-briefing", "synthesis-content-quality"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.1.0"
+  version: "3.1.1"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -59,4 +59,4 @@ See [`synthesis-reader-briefing`](../synthesis-reader-briefing/SKILL.md) for the
 
 ## Related
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.

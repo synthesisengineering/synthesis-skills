@@ -6,12 +6,13 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import time
-from contextlib import closing, contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from synthesis import board, paths
+from synthesis import board, paths, tables
+
+TABLES = "CREATE TABLE assignments (target TEXT, digest TEXT, receipt TEXT UNIQUE, stage TEXT, reason TEXT, PRIMARY KEY (target, digest));"
 
 
 def _digest(text: str) -> str:
@@ -19,39 +20,21 @@ def _digest(text: str) -> str:
 
 
 def _file(sender: str) -> Path:
-    return paths.board() / "assignments" / (_digest(sender) + ".sqlite")
+    return paths.board() / "assignments" / (_digest(sender) + ".json")
 
 
 @contextmanager
-def _reader(sender: str):
+def _records(sender: str, write: bool = False):
     import sqlite3
 
     try:
-        with closing(sqlite3.connect(_file(sender).as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+        with tables.opened(_file(sender), TABLES, write, seconds=2) as db:
+            if db is None:
+                raise board.AddressError("no assignment was recorded by this chat")
             db.row_factory = sqlite3.Row
             yield db
     except sqlite3.Error as exc:
-        raise board.AddressError(f"cannot read assignment records ({exc})") from exc
-
-
-@contextmanager
-def _transaction(sender: str, *, create: bool = False):
-    import sqlite3
-
-    file = _file(sender)
-    if create:
-        file.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        uri = file.as_uri() + ("?mode=rwc" if create else "?mode=rw")
-        with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db, db:
-            db.row_factory = sqlite3.Row
-            db.execute("BEGIN IMMEDIATE")
-            if create:
-                db.execute("CREATE TABLE IF NOT EXISTS assignments (target TEXT, digest TEXT, receipt TEXT UNIQUE, "
-                           "stage TEXT, reason TEXT, PRIMARY KEY (target, digest))")
-            yield db
-    except sqlite3.Error as exc:
-        raise board.AddressError(f"cannot record the assignment ({exc})") from exc
+        raise board.AddressError(f"cannot {'record the assignment' if write else 'read assignment records'} ({exc})") from exc
 
 
 def _address(target: str, notice: str) -> None:
@@ -61,16 +44,16 @@ def _address(target: str, notice: str) -> None:
 
 def expect(sender: str, target: str, notice: str) -> None:
     _address(target, notice)
-    with _transaction(sender, create=True) as db:
+    with _records(sender, write=True) as db:
         ident = f"{time.time_ns()}-{os.getpid()}.json"
         db.execute("INSERT INTO assignments VALUES (?, ?, ?, 'expected', '') ON CONFLICT(target, digest) DO NOTHING",
                    (target, _digest(notice), ident))
 
 
 def hold(sender: str, target: str, notice: str, reason: str) -> None:
-    if not reason.strip() or not _file(sender).is_file():
+    if not reason.strip() or not tables.found(_file(sender)):
         raise board.AddressError("record an expected assignment and a concrete delivery blocker first")
-    with _transaction(sender) as db:
+    with _records(sender, write=True) as db:
         changed = db.execute("UPDATE assignments SET stage='unreported', reason=? WHERE target=? AND digest=? "
                              "AND stage!='delivered'", (reason.strip(), target, _digest(notice)))
         if not changed.rowcount:
@@ -79,15 +62,15 @@ def hold(sender: str, target: str, notice: str, reason: str) -> None:
 
 def reported(sender: str, blockers: list) -> None:
     """Silence only a blocker included in the final reply or its second-stop warning."""
-    with _transaction(sender) as db:
+    with _records(sender, write=True) as db:
         db.executemany("UPDATE assignments SET stage='blocked' WHERE stage='unreported' "
                        "AND receipt=? AND reason=?", blockers)
 
 
 def matches(sender: str, target: str, notice: str) -> bool:
-    if not _file(sender).is_file():
+    if not tables.found(_file(sender)):
         return False
-    with _reader(sender) as db:
+    with _records(sender) as db:
         rows = db.execute("SELECT target,stage FROM assignments WHERE digest=?", (_digest(notice),)).fetchall()
     if any(row["target"] == target for row in rows):
         return True
@@ -117,23 +100,14 @@ def _readback(sender: str, row):
 
 def _post_once(file: Path, message: dict) -> None:
     """Readers see a complete message. Even a different writer holding this name cannot be overwritten."""
-    file.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=file.parent, prefix=".assignment-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stage:
-            json.dump(message, stage, ensure_ascii=False)
-        try:
-            os.link(name, file)
-        except FileExistsError:
-            pass  # the caller validates the actual winner
-    finally:
-        Path(name).unlink(missing_ok=True)
+    with suppress(FileExistsError):  # the caller validates the actual winner
+        paths.write_bytes(file, json.dumps(message, ensure_ascii=False).encode("utf-8"), 0o600, new=True)
 
 
 def deliver(sender: str, target: str, notice: str) -> Path:
     """Only the ordinary, destination-validated durable board send calls this."""
     digest = _digest(notice)
-    with _transaction(sender) as db:
+    with _records(sender, write=True) as db:
         row = db.execute("SELECT * FROM assignments WHERE target=? AND digest=?", (target, digest)).fetchone()
         if row is None:
             raise board.AddressError("the expected assignment changed before delivery")
@@ -164,9 +138,7 @@ def acknowledgment(sender: str, recipient: str, text: str) -> dict:
 
 def status(sender: str, target: str, notice: str) -> dict:
     _address(target, notice)
-    if not _file(sender).is_file():
-        raise board.AddressError("no assignment was recorded by this chat")
-    with _reader(sender) as db:
+    with _records(sender) as db:
         row = db.execute("SELECT * FROM assignments WHERE target=? AND digest=?", (target, _digest(notice))).fetchone()
     if row is None:
         raise board.AddressError("no assignment matches this chat, project and exact notice")
@@ -221,8 +193,8 @@ def turn_notice(sender: str, reply: str, remembered: dict, blockers: list) -> tu
     recipients.update(remembered.get("recipients", {}))
     cited = re.findall(r"(?<![\d-])(" + board.MESSAGE_ID + r"\.json)\b", reply)
     missing = []
-    if sender and _file(sender).is_file():
-        with _reader(sender) as db:
+    if sender and tables.found(_file(sender)):
+        with _records(sender) as db:
             for row in db.execute("SELECT * FROM assignments WHERE stage!='delivered'"):
                 target = row["target"]
                 if row["stage"] in ("unreported", "blocked"):

@@ -32,7 +32,7 @@ STATE_TOOL="$SELF_DIR/../current/synthesis/rituals.py"
 SWEEP="$SELF_DIR/../current/skills/synthesis-daily-rituals/scripts/decay_sweep.py"
 
 if ! python3 -S "$SWEEP" --alert-declared --as-of "$(date +%F)" >/dev/null 2>&1; then
-  /usr/bin/osascript -e 'display notification "Critical-deadline check could not run — details in your synthesis console" with title "Synthesis"'
+  /usr/bin/osascript -e 'display notification "Critical-deadline check could not run — details in your Synthesis Console" with title "Synthesis"'
 fi
 
 # HOOK APPROVALS since 2026-11-13. A harness whose hooks wait for the person's approval runs
@@ -46,9 +46,9 @@ fi
 DOCTOR="$SELF_DIR/../current/synthesis/doctor.py"
 waiting="$(python3 -S -B "$DOCTOR" --waiting 2>/dev/null | head -1 || true)"
 case "$waiting" in
-  1) /usr/bin/osascript -e 'display notification "One agent app has guards not confirmed running — details in your synthesis console" with title "Synthesis"' ;;
-  2) /usr/bin/osascript -e 'display notification "More than one agent app has guards not confirmed running — details in your synthesis console" with title "Synthesis"' ;;
-  unchecked) /usr/bin/osascript -e 'display notification "Agent app guards not checked since synthesis last updated — details in your synthesis console" with title "Synthesis"' ;;
+  1) /usr/bin/osascript -e 'display notification "One agent app has guards not confirmed running — details in your Synthesis Console" with title "Synthesis"' ;;
+  2) /usr/bin/osascript -e 'display notification "More than one agent app has guards not confirmed running — details in your Synthesis Console" with title "Synthesis"' ;;
+  unchecked) /usr/bin/osascript -e 'display notification "Agent app guards not checked since synthesis last updated — details in your Synthesis Console" with title "Synthesis"' ;;
 esac
 
 # RECORDS LEFT UNSAVED since 5.19.0 (the audit of 2026-11-11, gap 4). A record a seat claimed
@@ -58,8 +58,8 @@ esac
 # nothing. A doctor that cannot answer says nothing.
 unsaved="$(python3 -S -B "$DOCTOR" --unsaved 2>/dev/null | head -1 || true)"
 case "$unsaved" in
-  1) /usr/bin/osascript -e 'display notification "One repository has claimed records left unsaved — details in your synthesis console" with title "Synthesis"' ;;
-  [2-9]|[1-9][0-9]*) /usr/bin/osascript -e 'display notification "More than one repository has claimed records left unsaved — details in your synthesis console" with title "Synthesis"' ;;
+  1) /usr/bin/osascript -e 'display notification "One repository has claimed records left unsaved — details in your Synthesis Console" with title "Synthesis"' ;;
+  [2-9]|[1-9][0-9]*) /usr/bin/osascript -e 'display notification "More than one repository has claimed records left unsaved — details in your Synthesis Console" with title "Synthesis"' ;;
 esac
 
 # Fail OPEN (nudge) rather than silent if the tool is missing or errors: a
@@ -68,4 +68,4 @@ if [ -f "$STATE_TOOL" ] && python3 -S -B "$STATE_TOOL" --owed-today >/dev/null 2
   exit 0  # every expected seat has closed today — stay silent
 fi
 
-/usr/bin/osascript -e 'display notification "Evening ritual window — details in your synthesis console" with title "Synthesis"'
+/usr/bin/osascript -e 'display notification "Evening ritual window — details in your Synthesis Console" with title "Synthesis"'

@@ -18,7 +18,5 @@
     <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>55</integer></dict>
     <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>55</integer></dict>
   </array>
-  <key>StandardErrorPath</key>
-  <string>/tmp/com.synthesis.day-end-nudge.err</string>
 </dict>
 </plist>

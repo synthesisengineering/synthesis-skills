@@ -55,10 +55,10 @@ A writing review can draw on three methods. Use the craft principles to develop 
 - [`synthesis-article-writing`](../../synthesis-article-writing/SKILL.md) — End-to-end article workflow
 - [`synthesis-article-refresh`](../../synthesis-article-refresh/SKILL.md) — Revising older articles
 - [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) — Pre-writing audience analysis
-- [`synthesis-concise-messaging`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.1/skills/synthesis-concise-messaging/SKILL.md) — Brevity-focused messaging methodology
+- [`synthesis-concise-messaging`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.78.0/skills/synthesis-concise-messaging/SKILL.md) — Brevity-focused messaging methodology
 
 ---
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
 
 This skill draws on the writing-craft tradition. For the working bibliography and recommended reading, see [`references/recommended-reading.md`](recommended-reading.md). The skill is intended for AI agents assisting writers; humans should read the original works.

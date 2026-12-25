@@ -249,7 +249,7 @@ These skills are independent. Each works standalone. But they are stronger when 
 
 ## Why This Works
 
-The synthesis project management system already has the durable layer (CONTEXT.md, REFERENCE.md, sessions/, git history). The failure mode is not lack of data — it's the agent's in-context memory drifting from that data over time. This skill's only job is to force a re-sync against the durable layer at the moments when it matters most.
+The Synthesis Project Management system already has the durable layer (CONTEXT.md, REFERENCE.md, sessions/, git history). The failure mode is not lack of data — it's the agent's in-context memory drifting from that data over time. This skill's only job is to force a re-sync against the durable layer at the moments when it matters most.
 
 It is intentionally lightweight (~5 tool calls), intentionally codified (no variation between invocations), and intentionally visible (the user sees the verification step). All three properties matter:
 
@@ -257,4 +257,4 @@ It is intentionally lightweight (~5 tool calls), intentionally codified (no vari
 - **Codified** — runs the same way every time, so users can recognize when it ran and when it didn't
 - **Visible** — users can spot when verification was skipped and intervene early
 
-This is the **NTP** of the synthesis project management system: periodic, authoritative-source-driven, automatic.
+This is the **NTP** of the Synthesis Project Management system: periodic, authoritative-source-driven, automatic.

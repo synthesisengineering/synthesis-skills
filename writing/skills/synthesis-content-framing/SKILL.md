@@ -1,11 +1,11 @@
 ---
 name: synthesis-content-framing
-description: "Frame synthesis engineering and synthesis coding articles: topic, depth, confidentiality, attribution, terminology. Use when writing them."
+description: "Frame Synthesis Engineering and Synthesis Coding articles: topic, depth, confidentiality, attribution, terminology. Use when writing them."
 license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Synthesis Engineering"
-  version: "2.0.1"
+  version: "2.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -14,7 +14,7 @@ metadata:
 
 # Synthesis Content Framing
 
-A methodology for writing and publishing synthesis engineering and synthesis coding thought leadership. This skill covers topic selection, sophistication standards, engagement patterns, quality gates, and operational rules.
+A methodology for writing and publishing Synthesis Engineering and Synthesis Coding thought leadership. This skill covers topic selection, sophistication standards, engagement patterns, quality gates, and operational rules.
 
 ## Binding rules
 
@@ -29,13 +29,13 @@ Rules 1 to 4 are the four blocking gates, numbered as they are everywhere else. 
 7. **No fake human collaborators.** Every human mentioned in an article is a real person.
 8. **Anonymize clients, advisory relationships and identifying company or project names; name and link open source projects.** Real, verifiable examples build credibility.
 9. **Frame AI as assisting human-directed work,** never as replacing human judgment, generating journalism or deciding on its own. Public perception turns on the distinction.
-10. **Write "synthesis coding" and "synthesis engineering" in lowercase in prose,** in title case only in headlines, and never hyphenated.
+10. **Write the names of the practices as names,** each word capitalized wherever they stand: Synthesis Engineering, Synthesis Coding, Synthesis Writing, Synthesis Project Management. Ordinary engineering, coding, writing and synthesis stay lowercase, and a name is never hyphenated.
 11. **Link by dependency, not by quota.** synthesis-reader-briefing's series-dependency contract decides whether an article needs a prerequisite link; a standalone article needs none.
 12. **Pair a concrete example with the pattern it teaches and how to apply it,** and name the primary audience in the first or second paragraph.
 
 ## Contents
 
-- [references/principles.md](references/principles.md): the public principles: the core principle, the expert operator's toolkit, the direction dynamic, the five pillars, what synthesis engineering is not, and how synthesis coding compares with other approaches. Read it when an article explains or argues for the discipline.
+- [references/principles.md](references/principles.md): the public principles: the core principle, the expert operator's toolkit, the direction dynamic, the five pillars, what Synthesis Engineering is not, and how Synthesis Coding compares with other approaches. Read it when an article explains or argues for the discipline.
 - [references/operational-rules.md](references/operational-rules.md): the mechanics of content creation: attribution, scope, confidentiality, perception, audience, cross-linking, terminology, update notes, series integration, the CC0 notice. Read it when drafting or revising an article.
 - [references/quality-gates.md](references/quality-gates.md): the full gate criteria, safety rules, quality standards, pre-publish checklist and examples of correct framing. Read it when checking an article against the gates, and before publishing.
 - [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives.
@@ -59,4 +59,4 @@ For full gate criteria, checklists, and examples, see: `references/quality-gates
 
 ## Related
 
-Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.
+Part of the [Synthesis Writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.

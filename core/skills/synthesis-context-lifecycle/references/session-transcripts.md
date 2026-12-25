@@ -237,7 +237,9 @@ prompts in that workspace is not copied, it lists nothing and exits 2, since an 
 say what was typed: one this run could not copy, one an earlier run could not and none has since, or one that is
 gone and the principal has not cleared (`synthesis doctor` says how each is cleared). A transcript filed under
 another workspace, or last written before that day began, does not stop it, and neither does a sub-agent's or a
-reviewer's, which holds an agent's briefs and no word of the principal's. While another export holds the
+reviewer's, which holds an agent's briefs and no word of the principal's. Inside a harness's sandbox, which keeps the
+archive sealed, the listing copies nothing: it reads what was typed since the last copy from each harness's own records,
+gives each prompt the number the next copy will, and refuses where it cannot read one. While another export holds the
 archive it waits for it, and it lists nothing when the archive cannot be written. `--date` takes a date, and
 anything else lists nothing.
 

@@ -481,8 +481,7 @@ def _run(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         import fcntl
-        rituals.state_dir().mkdir(parents=True, exist_ok=True)
-        lock = open(rituals.state_dir() / "lapse.lock", "a")
+        lock = rituals.paths.append(rituals.state_dir() / "lapse.lock")
         fcntl.flock(lock, fcntl.LOCK_EX)  # held until this process ends
     except (OSError, ValueError) as exc:
         print(f"lapse: the lock that keeps two lapses from being written at once cannot be taken ({exc})", file=sys.stderr)

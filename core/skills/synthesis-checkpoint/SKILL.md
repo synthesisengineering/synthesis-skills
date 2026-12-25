@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.0"
+  version: "2.1.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -18,7 +18,7 @@ LLMs drift from what is actually on disk: the clock moves, other sessions edit
 the records, compaction drops details, cached facts age. This is the recovery
 primitive: a short, codified, visible re-sync against the clock, the project
 files, git and the board, run on demand or when a drift signal fires. It is
-the NTP of synthesis project management: periodic, authoritative-source-driven,
+the NTP of Synthesis Project Management: periodic, authoritative-source-driven,
 automatic.
 
 ## Binding rules

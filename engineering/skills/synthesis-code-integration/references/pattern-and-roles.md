@@ -4,7 +4,7 @@ Why integration in a synthesis-coded project needs its own pattern, who does wha
 
 ## The Core Problem
 
-In synthesis coding, the lead developer (the "lead synthesist") builds and evolves the system through continuous, context-rich collaboration with AI. The result is a codebase with:
+In Synthesis Coding, the lead developer (the "lead synthesist") builds and evolves the system through continuous, context-rich collaboration with AI. The result is a codebase with:
 
 - Deep architectural consistency — decisions compound across sessions
 - Implicit conventions — not all standards are documented yet because one person held them all in their head
@@ -63,7 +63,7 @@ The person who holds the architectural vision, maintains the quality bar, and ha
 
 ### Contributors
 
-Developers who build features on branches or forks. They may or may not use synthesis coding themselves.
+Developers who build features on branches or forks. They may or may not use Synthesis Coding themselves.
 
 **Responsibilities:**
 - Understand existing standards before building (read the contributor guide)

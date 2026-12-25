@@ -1,6 +1,6 @@
 # Operational Rules
 
-The mechanics of creating synthesis engineering content: how to attribute work, what to keep private, and how an article fits the series.
+The mechanics of creating Synthesis Engineering content: how to attribute work, what to keep private, and how an article fits the series.
 
 Contents:
 - Identify the Collaborators
@@ -46,7 +46,7 @@ When describing failures or lessons learned:
 | Both contributed | "Neither of us checked..." / "We both missed..." |
 | Human accepted AI error | "I accepted Claude's suggestion without verifying..." |
 
-**Key insight:** In synthesis coding, the human's error is often *accepting* AI output without verification, not *producing* the flawed output.
+**Key insight:** In Synthesis Coding, the human's error is often *accepting* AI output without verification, not *producing* the flawed output.
 
 ---
 
@@ -68,7 +68,7 @@ synthesiscoding.org, synthesisengineering.org and synthesiswriting.org addresses
 |-------|-----------|
 | Hands-on coding practices with AI | the coding collection (synthesiswork.org/engineering/coding/) |
 | Organizational/leadership frameworks | the engineering collection (synthesiswork.org/engineering/) |
-| Human team communication | NOT synthesis coding |
+| Human team communication | NOT Synthesis Coding |
 | Project management for AI workflows | the project-management collection (synthesiswork.org/project-management/), also listed under engineering |
 
 **Test:** Does the article describe working with AI agents on software or software project management? If it describes AI-assisted writing or content creation, it doesn't belong in public synthesis content.
@@ -155,18 +155,19 @@ Each article should have a clear primary audience.
 
 ## Terminology Consistency
 
-**Lowercase in prose:**
-- synthesis coding
-- synthesis engineering
-- synthesis project management
+**Names, each word capitalized, in prose and in titles alike:**
+- the practices: Synthesis Engineering, Synthesis Coding, Synthesis Writing, Synthesis Project Management, Synthesis Product Management, Synthesis Design
+- the family and its products: Synthesis Work, Synthesis Skills, Synthesis Console
+
+**Ordinary words, in lowercase:** engineering, coding, writing, design and synthesis where no practice or product is named ("the engineering behind it", "a synthesis project", "a synthesis skill").
 
 **Title case in headlines/titles:**
 - "The Foundation-First Pattern"
 - "Synthesis Engineering Best Practices"
 
 **Never:**
-- synthesis-coding (no hyphen)
-- Synthesis Coding (mid-sentence)
+- synthesis-coding (no hyphen in a name; commands, addresses, file names and package names keep theirs)
+- a change of letters inside a quotation, a command, an address or a file name
 
 ---
 
@@ -183,7 +184,7 @@ Avoid pure theory without examples. Avoid pure anecdotes without extracting patt
 
 ## External Validation
 
-When external sources validate synthesis engineering concepts, reference them. This builds credibility and shows the ideas are independently emerging.
+When external sources validate Synthesis Engineering concepts, reference them. This builds credibility and shows the ideas are independently emerging.
 
 **Pattern:**
 - "This pattern was independently validated by [source]..."
@@ -214,7 +215,7 @@ State the primary audience in the opening paragraphs or as part of the article's
 
 **Good examples:**
 - "I wrote this blog post for software engineers, architects, and technical leads."
-- "This article is for CTOs, VP of Engineering, or Engineering Directors evaluating synthesis coding..."
+- "This article is for CTOs, VP of Engineering, or Engineering Directors evaluating Synthesis Coding..."
 
 **Pattern:** First or second paragraph should clarify who the article is for.
 
@@ -222,12 +223,12 @@ State the primary audience in the opening paragraphs or as part of the article's
 
 ## Series Integration
 
-Each article should acknowledge its place in the broader synthesis engineering/coding series.
+Each article should acknowledge its place in the broader Synthesis Engineering and Synthesis Coding series.
 
 **Patterns:**
 - Link to the coding collection (https://synthesiswork.org/engineering/coding/) or the engineering collection (https://synthesiswork.org/engineering/) as the series home
-- Reference "the synthesis engineering series" or "the synthesis coding series"
-- Include a closing note like: "This article is part of the synthesis engineering series."
+- Reference "the Synthesis Engineering series" or "the Synthesis Coding series"
+- Include a closing note like: "This article is part of the Synthesis Engineering series."
 - Cross-link to related articles for deeper dives on specific topics
 
 ---
@@ -237,14 +238,14 @@ Each article should acknowledge its place in the broader synthesis engineering/c
 When appropriate, include the public domain release for terminology and concepts.
 
 **Use when:**
-- Introducing the synthesis engineering/coding terms to new audiences
+- Introducing the terms Synthesis Engineering and Synthesis Coding to new audiences
 - In foundational articles explaining the discipline
 - When inviting others to use the terms
 
 **Standard language:**
 
-> *Synthesis engineering is an open methodology. The terminology and concepts are released to the public domain (CC0). Build on them, adapt them, share them.*
+> *Synthesis Engineering is an open methodology. The terminology and concepts are released to the public domain (CC0). Build on them, adapt them, share them.*
 
 or:
 
-> These terms -- synthesis engineering for the discipline, synthesis coding for the craft -- are offered to the community without restriction. They're released under CC0 1.0 Universal (public domain) for anyone to use, modify, or build upon.
+> These terms -- Synthesis Engineering for the discipline, Synthesis Coding for the craft -- are offered to the community without restriction. They're released under CC0 1.0 Universal (public domain) for anyone to use, modify, or build upon.

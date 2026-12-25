@@ -22,7 +22,7 @@ personal-remote patterns, client names and internal URLs. The shipped template i
 |---|---|
 | `commit_policy` | Path to the policy YAML (`~` allowed). Absent: only credentials, private keys, credential file names and claims are checked. Present but missing, unreadable or invalid: every commit blocks until it is fixed. |
 | `disclosure_ledger` | Optional. Path to the disclosure ledger; overrides the policy's own `disclosure_ledger`. |
-| `line_allowances` | Read once: where an older release kept the lines the principal approved, merged into the sealed `~/.synthesis/v5/approvals/line-allowances.json` by the first install or hook after the change ([scanning.md](scanning.md#approved-lines)). The sealed store is then the only one, kept on each Mac: an unreadable one blocks every commit where exposure patterns apply until it is repaired. |
+| `line_allowances` | Read once: where an older release kept the lines the principal approved, merged into the sealed `~/.synthesis/v5/approvals/line-allowances.json` by the first install after the change ([scanning.md](scanning.md#approved-lines)). The sealed store is then the only one, kept on each Mac: an unreadable one blocks every commit where exposure patterns apply until it is repaired. |
 
 A 2.x policy and ledger carry over unchanged: point these keys at the files where they
 already are. The v5 reader parses them exactly as the 2.x loader did.
@@ -104,7 +104,7 @@ pattern would still compile and the protection would be dead.
 ## The disclosure ledger
 
 The ledger records names the principal has personally published, each with evidence; see
-the [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.77.1/skills/synthesis-disclosure-policy/SKILL.md) skill.
+the [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.78.0/skills/synthesis-disclosure-policy/SKILL.md) skill.
 Under `entities:`, each entry carries:
 
 - `evidence`: one or more citations. Precedent without evidence is not precedent; an

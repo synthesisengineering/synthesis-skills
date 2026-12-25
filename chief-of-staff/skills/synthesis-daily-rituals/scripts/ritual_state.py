@@ -122,7 +122,10 @@ def append(record: dict) -> None:
                "and point to it with --pointer")
     path = rituals.state_dir() / "history.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o644)
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o644)
+    except OSError as exc:  # a link there is not followed
+        refuse(f"the ritual is not recorded: {exc}")
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         size = os.fstat(fd).st_size
