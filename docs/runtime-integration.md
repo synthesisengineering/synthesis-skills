@@ -276,12 +276,21 @@ places a session keeps its own records in (`paths.WRITABLE`).
   sandbox with no second code, as the release launcher’s does.
 - **A process that cannot write the sealed folder spends nothing**: `consume`, `void`,
   `alone` and `answered` raise `approvals.Sealed`, naming the folder.
-- **A command outside the sandbox** (Claude Code's `dangerouslyDisableSandbox`, Codex's
-  `sandbox_permissions: "require_escalated"` or `with_escalated_permissions`, the desktop
-  app's terminal panel) waits for the principal's code of exactly that command, where it
-  runs; the release launcher's own line leaves the sandbox with no code. Codex runs a line in
-  the program its call names under `shell`. One that is neither a known shell named bare nor
-  a shell no user can write is judged as what runs, `<program> -c '<line>'`.
+- **A command outside the sandbox** (Claude Code's `dangerouslyDisableSandbox`, DeepSeek
+  Harness's `sandbox_permissions`, the desktop app's terminal panel) waits for the principal's
+  code of exactly that command, where it runs; the release launcher's own line leaves the
+  sandbox with no code. In Codex the hook is not told: see the next item.
+- **What Codex hands its hook of a shell call** is the command and the folder it runs in,
+  nothing else (`pre_tool_use_payload` and `pre_tool_use_cwd` in its `exec_command.rs`, read at
+  0.180 on December 24, 2026). It never says that the call asks to leave the sandbox
+  (`sandbox_permissions`, `with_escalated_permissions`), why, or which program the call names
+  under `shell`. So the guard judges the same text whether the line runs inside the sandbox or
+  outside it, and Codex's own reviewer, or the person at its prompt, decides what leaves the
+  sandbox. A preview in a Codex session is judged by the same two things (5.79.0): before, it was
+  judged with the whole call, and asked for a code the command itself never waits for, 64 of the
+  209 codes one person typed on December 23 and 24. The guard keeps both rules for a harness that
+  does hand those fields over: a line outside the sandbox waits, and a `shell` that is neither a
+  known shell named bare nor one no user can write is judged as what runs, `<program> -c '<line>'`.
 - **A harness's own settings** change only on the principal's code (H14), by a file tool, a
   shell or the harness's own command: the file that holds Claude Code's MCP servers
   (`~/.claude.json`) is among them, and a `claude`, `codex` or `muse` command that changes a
@@ -337,8 +346,8 @@ places a session keeps its own records in (`paths.WRITABLE`).
   once; after that a file in an old place is a shell's and stays where it is, and the
   doctor's `approvals` line fails while one is there.
 - **Residual.** A shell-filed request can misdescribe what its code approves (it deceives
-  the principal; it forges nothing). A Codex `write_stdin` into a session an escalated
-  command started types into that unsandboxed shell under the one code. The plugin caches
+  the principal; it forges nothing). What a Codex session types into a program it has running
+  (`write_stdin`) reaches no hook at all (The layers, item 2). The plugin caches
   are sealed by the sandbox alone: the skills' scripts run from there, so the guard does
   not hold a program that reads them. A server's folder set where the guard never sees it, in
   the server's launch command or by a switch the principal approved, is not one the guard reads
@@ -483,7 +492,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      of `cp`, `ln`, `install`, `rsync` and `ditto`, with `-t`; both ends of `mv`; `tee`,
      `touch`, `truncate`, `mkdir`, `rmdir`, `rm`, `unlink`, `shred`, `chmod`, `chown`,
      `chgrp`; `dd of=`; `sed` and `perl` editing in place; a compressor that replaces its
-     file; what `sort -o`, `uniq` or an awk program writes (its redirects, and what a
+     file; what `sort -o` (behind other letters or shortened too), `uniq` or an awk program writes (its redirects, and what a
      command it is given as a plain string writes); what `find` deletes or runs a changing
      command on (in the folders it searches: its operands, and BSD's `-f <folder>`), and
      what each command it runs writes besides, read in the folder of what it found when
@@ -632,8 +641,8 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      link and an archive whose members carry their own paths), so the guard keeps the other
      list. A command any of whose words, options or program text names a protected folder or
      a folder above one passes only when its program is a known reader: a program on the
-     readers' list with none of its own options that write or run (`less -o`, `rg --pre`,
-     `sort -o`), git with a read subcommand and none of its options that write or run
+     readers' list with none of its own options that write or run (`less -o`, `less +!…`, `rg --pre`,
+     `sort -o`, `sort --compress-program`), git with a read subcommand and none of its options that write or run
      (`--output`, `--work-tree`, `-c`, `--config-env`, a pager, `--ext-diff`, `--textconv`),
      `find` and `eval` (what each runs is judged as a command of its own), a hex dump with one
      file, plutil and defaults in a form that only prints (A13: plutil's `-p`, `-lint` and
@@ -844,8 +853,12 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      refused. `synthesis doctor`, `synthesis who`, `synthesis version` and every other
      command pass as before.
    - **What Codex types into a session.** Codex starts a long-running process with
-     `exec_command` (on a terminal with `tty: true`) and types into it with `write_stdin`,
-     which reaches the hook through its matcher. A typed line is judged in the folder that
+     `exec_command` (on a terminal with `tty: true`) and types into it with `write_stdin`.
+     **Codex calls no hook for that text** (its `write_stdin` gives no PreToolUse payload; read
+     in its source at 0.180 on December 24, 2026), though the matcher names the tool, so in
+     Codex the guard judges the command that started the program and nothing typed after it.
+     What follows is how a typed line is judged where a harness does call the hook, as DeepSeek
+     Harness does for `terminal_send`. A typed line is judged in the folder that
      session's `exec_command` named, found by the session's number in the harness's record
      (an `exec_command` whose output gave it, or a code-mode script that started one command
      and whose output gave it): as a command line, by every shell guard, and for a program
@@ -1295,15 +1308,17 @@ stay open, and no hook running as that same user can close them:
   script that copies a settings file it names only in its own text (`bash install.sh`
   running `cp v5-config.json …`) still runs on its code after that file changes. It closes
   once the reading of the scripts a command runs takes in the files they name.
-- What Codex types into a session is judged from the record's last 32 MB: a session started
+- What is typed into a session is judged only where a harness calls the hook for it, which Codex
+  does not (The layers, item 2), and then from the record's last 32 MB: a session started
   further back is judged as one the record does not show, and an interpreter keeps a name
   typed further back that the guard no longer sees. A code-mode script that types into a
   session it names by a variable is not tied to that session. A shell's own state that no
   typed line shows (its startup files, `PROMPT_COMMAND`, a trap set before) is not read.
 - An interpreter or a shell that Codex starts on a terminal with no command is not held at its
-  start: what is typed into it later is judged line by line, an interpreter's lines with all it
-  was typed as its program, so holding every bare start would add a code for little gain (60
-  days of records held 17 such starts, all interpreters, all on one day).
+  start, and what is typed into it reaches no hook, so the guard judges none of it: Codex's own
+  sandbox and reviewer are what stands there. No chat here has used it so far (69,781 commands
+  recorded on one machine from October 20 to December 24, 2026 held 70 starts on a terminal, none
+  of them a bare shell).
 - A program of the agent's that loads synthesis by a name no piece of which says synthesis
   as code does (`'synth' + 'esis'`, character codes, a decoded or capitalized string, a
   name read from a file, its environment or its input), through a way of loading the guard
@@ -1882,8 +1897,8 @@ log out, so its composer-shaped control is granted only when the adapter did.
 ### The guard's reading of dsh's tools
 
 - `bash`, one-shot or persistent, by its `command` and `workdir`; `sandbox_permissions` (`workspace-write` or
-  `danger-full-access`) waits for the principal's code of exactly that command, as Codex's escalation does.
-- `terminal_send` is text typed into a terminal, judged as Codex's `write_stdin` is: as a command line, and, since the
+  `danger-full-access`) waits for the principal's code of exactly that command, as Claude Code's own switch does.
+- `terminal_send` is text typed into a terminal, judged as a line typed into a session is: as a command line, and, since the
   record shows no terminal's start, anything but a line that only reads waits for the code.
 - `write`, `edit`, `apply_patch` and `str_replace_editor` (but its `view`) by the paths they write: dsh's home patch,
   its profiles (their patches, bundle lists, `pnpm-workspace.yaml` and the adapter's installed files) and

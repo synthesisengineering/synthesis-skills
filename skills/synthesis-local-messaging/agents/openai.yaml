@@ -1,5 +1,5 @@
 interface:
-  display_name: "Local messaging"
+  display_name: "Synthesis Local Messaging"
   short_description: "Review authorized local message windows safely"
   default_prompt: "Use $synthesis-local-messaging to review an explicitly authorized local message window and retain notes with source pointers."
 policy:

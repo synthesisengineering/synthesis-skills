@@ -258,6 +258,7 @@ def test_setup_takes_session_and_passes_it_to_the_install(world, monkeypatch):
 
 def test_setup_s_first_install_still_needs_no_session(tmp_path, monkeypatch):
     setup = _setup()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # it links ~/.local/bin/synthesis: the test's own, never this machine's
     monkeypatch.setenv("SYNTHESIS_SESSION", "")
     monkeypatch.setenv("SYNTHESIS_HOME", str(tmp_path / "fresh"))
     assert any("synthesis runtime" in line for line in setup.install_runtime(False, session={"session_id": ""}))

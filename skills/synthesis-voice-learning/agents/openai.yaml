@@ -1,5 +1,5 @@
 interface:
-  display_name: "Voice learning"
+  display_name: "Synthesis Voice Learning"
   short_description: "Harvest responses to agent drafts"
   default_prompt: "Use $synthesis-voice-learning to count the principal's decision points on agent drafts with a dry run of the harvester."
 policy:

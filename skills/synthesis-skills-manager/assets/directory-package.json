@@ -58,7 +58,7 @@
     ],
     "skills": "./skills/",
     "interface": {
-      "displayName": "Synthesis Skills: starter",
+      "displayName": "Synthesis Skills: Starter",
       "shortDescription": "Starter methods, no guards",
       "longDescription": "A starter edition of the Synthesis Engineering methods: skills for drafting and checking prose, fact-checking, planning and reviewing code, and working through a decision. They work without the synthesis runtime, and none of them sends, deploys or handles credentials. It has no guards: nothing in it checks a send, a deploy or a commit. It also has no board for coordinating sessions and no daily rituals. The full system adds all of that; it installs from GitHub, where one command sets up its guarded core and the collections you pick, and replaces this edition: https://github.com/synthesisengineering/synthesis-skills",
       "developerName": "Synthesis Engineering",

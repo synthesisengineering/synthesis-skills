@@ -1,3 +1,3 @@
 """Synthesis Work v5: a small CLI, hooks and guards around plain-markdown skills."""
 
-__version__ = "5.78.0"
+__version__ = "5.79.0"

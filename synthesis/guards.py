@@ -3135,7 +3135,8 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
         words, stdin, scripts, piped, targets, link, ended = item
         if not prose and (mode["filenames"] or any(isinstance(w, shell_patterns.BasicWord)
                 for w in (*words, *targets, *(value for value, lit in stdin)))):
-            words = _filename_args(words, cwd, mode["filenames"] == "literal")
+            words = [str(w) for w in words] if next((w for w in words if w not in KEYWORDS), "") == "[[" else (  # no shell matches
+                _filename_args(words, cwd, mode["filenames"] == "literal"))  # a `[[ ]]` condition's patterns against files
             targets = _filename_args(targets, cwd, mode["filenames"] == "literal")
             stdin = [(name, lit) for value, lit in stdin for name in (
                 ["\0<" + f for f in _filename_args([value], cwd, mode["filenames"] == "literal")]
@@ -4811,7 +4812,7 @@ def _landing(words: list[str]) -> list[str]:
         return [shell_patterns.derived(w, w[3:]) for w in rest if w.startswith("of=")]
     if head == "sort":  # a reader, unless told where to write
         return [option_value(m, i) for i, w in enumerate(words)
-                for m in [re.fullmatch(r"-o(.*)|--output(?:=(.*))?", w)] if m]
+                for m in [re.fullmatch(r"-[bcCdfghiMnRrsuVmz]*o(.*)|--o[a-z]*(?:=(.*))?", w)] if m]  # behind other letters, or shortened, too
     ops = [w for i, w in enumerate(words) if i and i not in refs and (w == "-" or not w.startswith("-"))]  # `-` is an operand: the input
     if head == "xxd":  # a hex dump reads its first file; a second names its output
         return [w for w in ops[1:2] if w != "-"]
@@ -6940,7 +6941,8 @@ def _once(key, read):
     return kept[key]
 
 
-READER_WRITES = {"less": r"-[A-Za-z]*[oO].*|--(?:log-file|LOG-FILE)(?:=.*)?", "rg": r"--pre(?:-glob)?(?:=.*)?", "sort": r"-o.*|--output(?:=.*)?",
+READER_WRITES = {"less": r"\+.*|-[A-Za-z]*[oO].*|--(?:lo|LO).*", "more": r"\+.*|-[A-Za-z]*[oO].*|--(?:lo|LO).*", "rg": r"--(?:pre|hostname-bin)(?:-glob)?(?:=.*)?",
+                 "sort": r"-[bcCdfghiMnRrsuVmz]*o.*|--(?:o|co)[a-z-]*(?:=.*)?",
                  "file": r"-[A-Za-z]*C[A-Za-z]*|--compile", "date": r"-s|--set(?:=.*)?"}  # a reader's own options that write or run
 GIT_FIRST = _Pattern(r"-c|--config-env(?:=.*)?|--work-tree(?:=.*)?|--exec-path(?:=.*)?|-p|--paginate")  # git's own, before its subcommand
 GIT_RUNS = _Pattern(r"--output(?:=.*)?|--ext-diff|--textconv|-O.*|--op[a-z-]*(?:=.*)?|--upload-pack(?:=.*)?|--exec(?:=.*)?")  # git grep takes --open too
@@ -7661,6 +7663,7 @@ def _shipped(path: str) -> bool:
 PLAIN_OPTIONS = _Pattern(r"-[BEIPSsqu]+")  # Python's options that only take away what it loads, or change no code it runs
 SETTERS = frozenset({"export", "declare", "typeset", "local", "alias", "hash", "enable", "builtin", "source", ".", "function", "read",
                      "mapfile", "readarray", "autoload", "getopts", "unset", "let", "vared", "zparseopts", "select"})  # each sets one
+READ_WORD = _Pattern(r"-[rse]*[diknNptu]?(?:\d+|[^\w$`]*)|\d+|[^\w$`]?|[a-z_][a-z0-9_]*")  # `read`'s: an option, its number or delimiter, a name
 STARTUP = _Pattern(r"PYTHON\w*|DYLD_\w*|LD_\w*|PATH|HOME|BASH_ENV|ENV|TMPDIR|path|fpath|manpath|cdpath|module_path")  # zsh ties the last five
 DEFINES = _Pattern(r"(?:^|[\s;&|({])(?:function[ \t]+[^\s;&|()]|(?:functions|aliases|commands|builtins|path|fpath|manpath|cdpath|module_path)\["
                      r"|[^\s;&|()<>'\"=$]+[ \t]*\([ \t]*\)[ \t\n]*[{(])|\$\{\w+:{0,2}=")  # and a parameter expansion that assigns
@@ -7717,8 +7720,10 @@ def _moves_home(text: str, top: bool = True) -> bool:
         elif kind == "w" and said and value == "-v" and head != "echo":
             said = False  # printf -v NAME, zsh's print -v NAME: it gives NAME a value
     return False
-SERVICE_WRITERS = frozenset(f"skills/synthesis-meeting-transcripts/optional-workspace-mcp/{name}" for name in (
-    "install-autostart.sh", "uninstall-autostart.sh"))  # they write or load a LaunchAgent or a systemd unit (review round 2, R2-8)
+PURGE_AGENT = "skills/synthesis-inbox-cleanup/scripts/catchall_purge_agent.py"
+SERVICE_WRITERS = frozenset([PURGE_AGENT, *(f"skills/synthesis-meeting-transcripts/optional-workspace-mcp/{name}" for name in (
+    "install-autostart.sh", "uninstall-autostart.sh"))])  # they write or load a LaunchAgent or a systemd unit (review round 2, R2-8)
+SERVICE_READS = {PURGE_AGENT: (["check"], ["install", "--dry-run"])}  # the words that make one print and change nothing
 
 
 SUBSCRIPTED = _Pattern(r"(?:^|(?<=[\s;&|({]))([A-Za-z_]\w*)\[[^\]\n]*\]\+?=")  # NAME[...]=, zsh's PATH[1,-1]= (round 3, N1)
@@ -7930,9 +7935,17 @@ def _plainly(words: list, where: str, text: str, found: list, given: list, asks:
     if python and not asks and not re.search(r"[sSI]", "".join(w[1:] for w in words[1:at])):
         return "runs Python without -s, -S or -I, so a usercustomize.py or a .pth file in the user's own site folder loads into it"
     upper = {name.upper() for name in os.environ}
-    if DEFINES.search(text) or any(n.upper() in upper or STARTUP.fullmatch(n.upper()) or STARTUP.fullmatch(n.lower()) for n in (
-            m[1] for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)])) or any(
-            os.path.basename(w[0]) in SETTERS or (w[0] == "set" and any(re.fullmatch(r"-\w*a\w*|allexport", x) for x in w[1:])) or (
+
+    def moves(name: str) -> bool:  # a variable a program it starts is given, or one that moves what a program loads
+        return name.upper() in upper or bool(STARTUP.fullmatch(name.upper()) or STARTUP.fullmatch(name.lower()))
+    values = [m[1] for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)]]
+
+    def fills(w: list) -> bool:  # a `read` into plain names of the line's own, none of which this guard reads with another value
+        names = [x for x in w[1:] if re.fullmatch(r"[A-Za-z_]\w*", x)] or ["REPLY"]  # (a shell's capitals and arrays may run what they hold)
+        return w[0] == "read" and all(READ_WORD.fullmatch(x) for x in w[1:]) and not any(
+            moves(x) or x in values or re.search(rf"\$\{{{x}:?[-=?+]", text) for x in names)
+    if DEFINES.search(text) or any(map(moves, values)) or any((os.path.basename(w[0]) in SETTERS and not fills(w)) or (
+                w[0] == "set" and any(re.fullmatch(r"-\w*a\w*|allexport", x) for x in w[1:])) or (
                 w[0] in ("printf", "print") and any(x[:2] == "-v" for x in w[1:])) for w, _ in found):
         return "gives it an environment of its own (a value for a variable it may read, a function, an alias or a file read into the shell)"
     return ""
@@ -11584,7 +11597,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             _handed(words, where, names))) if ran and (not unplain or unsited) else ""  # past where it lies
         heard = heard or (_follows(code, where, args, env, raw, linked) if mine_run and not unplain else "")  # and the config it follows
         trusted = mine_run and not unplain  # the release's own code, run as the release holds it
-        if trusted and os.path.relpath(ran, _release()) in SERVICE_WRITERS:
+        if trusted and os.path.relpath(ran, _release()) in SERVICE_WRITERS and args not in SERVICE_READS.get(os.path.relpath(ran, _release()), ()):
             waits = waits or Unproven(f"runs {ran}, which writes or loads a LaunchAgent or a systemd unit, a service that runs later "
                                       "with no one asking")
         shipped = trusted and not heard  # the plugin's own: what its own text names is exempt, never what its line names (finding 2)
@@ -16469,6 +16482,8 @@ def _git_programs(words: list, where: str, line: str) -> list:
     sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and _own_command(words[i], given)
     user, local, subs, gitdir, top, common = _git_scopes(cwd, look, os.path.normpath(os.path.join(cwd, _home(gitdir))) if gitdir else None,
                                                          sub not in GIT_QUIET)
+    tree = next((v for k, v in reversed(local) if k == "core.worktree"), None)  # as git reads it, from the git dir
+    top = os.path.normpath(os.path.join(gitdir, tree)) if tree else top
     found, own = [(f"the file {k} names, which the guard cannot read", None, top, "user") for k in unread], os.path.realpath(
         str(paths.home() / "git-hooks"))
     for scoped in [[(k, v, "user") for k, v in user] + [(k, v, "repo") for k, v in local] + [(k, v, "user") for k, v in entries]] + [
@@ -16600,13 +16615,164 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
     return folders[:64], runs
 
 
+HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eu]+)?[ \t]*\n")
+OWN_HOOK = ("the repository's own ", "core.hooksPath (")  # how `_git_programs` names a hook
+INERT = {"git": ("add", "commit"), "synthesis": ("brief", "claim", "inbox", "msg", "release", "who")}  # their commands that change no file of a work tree
+# What Python of a repository's may use in its commit hook: of a module with nothing beside it, any public name but one that leads
+# on (LEADS_ON); of the rest, what stands beside it. Of subprocess it may start only git, named in the call itself.
+HOOK_MODULES = {**dict.fromkeys(("__future__ argparse ast base64 collections collections.abc configparser csv dataclasses datetime difflib enum fnmatch functools "
+                                 "glob hashlib itertools json math os.path re shlex stat string textwrap time tomllib typing unicodedata").split(), ""),
+                "io": "BytesIO StringIO", "pathlib": "Path PosixPath PurePath PurePosixPath", "sys": "argv exit platform stderr stdin stdout version_info",
+                "os": "F_OK R_OK W_OK X_OK access devnull environ fspath getcwd getenv linesep listdir lstat name path pathsep readlink scandir sep stat walk",
+                "subprocess": "CalledProcessError CompletedProcess DEVNULL PIPE STDOUT TimeoutExpired call check_call check_output run"}
+GIT_KEYS = frozenset("capture_output check cwd encoding errors input stderr stdin stdout text timeout universal_newlines".split())
+LEADS_ON = _Pattern(r"_(?!_(?:doc|file|init|name|version)__$).*|(?:ag|co|cr|f|gi|tb)_\w+|annotationlib|bltns|builtins|codecs|contextlib|copyreg|importlib|inspect|io"
+                    r"|operator|os|posix|selectors|shutil|signal|subprocess|sys|threading|types|FileType|ForwardRef|Formatter|evaluate\w*|get_type_hints"
+                    r"|global_enum|singledispatch\w*|tool|update_wrapper|wraps|copy_into|move|move_into|rename|" + "|".join(PATH_WRITES + LINKS))  # a module by another, a frame, a text run, a write
+BUILDS = frozenset("breakpoint compile delattr eval exec getattr globals help locals setattr vars".split())  # reach what no name here says
+
+
+def _inert(words: list, where: str, text: str) -> bool:
+    """A command by its plain word, or from the system's own folder, that changes no file and no setting a program reads and runs
+    no other: a known reader, `pwd`, a `set` that only makes a script stop, git adding, committing, listing a remote it names or
+    showing one setting, or one of synthesis's own for the board. Never a shell, a sourced file or a text run as code, nor a
+    fetch or a push, whose options, address and receiving hooks may name a program."""
+    head, rest, front = os.path.basename(words[0]), words[3 if words[1:2] == ["-C"] else 1:], getattr(words, "given", None)
+    if not re.fullmatch(r"(?:(?:/usr)?/bin/)?[^/]+", words[0]) or (getattr(words, "wrapped", True) and not (front and all(
+            w in KEYWORDS or re.match(r"(?:IFS|LANG|LC_\w+)=", w) for w in front))):  # these change how words and letters are read
+        return False
+    if rest and (rest[0] in INERT.get(head, ()) or (head == "git" and (rest[0] == "ls-remote" and all(re.fullmatch(r"\w[\w./-]*", w) for w in rest) or (
+            rest[0] == "config" and len(rest) == 2 and rest[1][:1] != "-")))):
+        return True
+    return head == "pwd" or (all(re.fullmatch(r"[-+][Eeu]*o?|errexit|errtrace|nounset|pipefail", w) for w in rest) if head == "set" else head not in (
+        *SHELLS, ".", "source", "eval", "trap", "synthesis") and not _landing(words) and not _unread(words, where, set(), text)[0])
+
+
+def _only_git(texts: list, own: set) -> bool:
+    """Whether Python of a repository's, the texts of a script and of its modules, uses only what is named here, each thing
+    where its use can be read: the modules of HOOK_MODULES and its `own`; files, opened to read; and git, started to read, as
+    this guard's reader finds, each word it is given written there or, where it is worked out, no option whatever it comes to.
+    The words a helper hands git (`def git(*words)` with `["git", *words]` in it) are read where each call of it writes them."""
+    import ast
+    import warnings
+    was, _CALL["started"] = _CALL["started"], False
+
+    def told(name: str, inside) -> int:  # how often a name stands in a program's syntax, whatever it is there
+        return sum(x == name for n in ast.walk(inside) if not isinstance(n, ast.Constant) for x in vars(n).values())
+
+    def gits(n) -> bool:
+        return isinstance(n, ast.List) and bool(n.elts) and getattr(n.elts[0], "value", "") == "git"
+
+    def opens(w) -> str:  # what a word of git's begins with, as far as it is written out
+        if isinstance(w, ast.BinOp) and isinstance(w.op, ast.Add):
+            return opens(w.left)
+        if isinstance(w, ast.JoinedStr) and w.values:
+            return opens(w.values[0])
+        return w.value if isinstance(w, ast.Constant) and isinstance(w.value, str) else ""
+
+    def may(n, module: str, name: str) -> bool:  # whether a node that takes this of a module may, where it stands
+        names, call, over = HOOK_MODULES.get(module), called.get(id(n)), above.get(id(n))
+        if names is None:
+            return module.split(".")[0] in own and name not in known and not LEADS_ON.fullmatch(name)
+        if (name not in names.split() if names else LEADS_ON.fullmatch(name)) or not isinstance(n.ctx, ast.Load):
+            return False
+        if module == "subprocess" and name.islower():
+            return call is not None and len(call.args) == 1 and gits(call.args[0]) and {k.arg for k in call.keywords} <= GIT_KEYS
+        return name != "environ" or getattr(over, "attr", "") == "get" or isinstance(over, ast.Subscript) and isinstance(over.ctx, ast.Load)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.Module([n for text in texts for n in ast.parse(text).body], [])
+        nodes, held, helps = list(ast.walk(tree)), {}, set()
+        called = {id(n.func): n for n in nodes if isinstance(n, ast.Call)}
+        above = {id(n.value): n for n in nodes if isinstance(n, (ast.Attribute, ast.Subscript))}
+        for n, a in [(n, a) for n in nodes if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names]:  # each name: what it stands for
+            of = ("" if getattr(n, "level", 0) else n.module, a.name) if isinstance(n, ast.ImportFrom) else (a.name if a.asname else a.name.split(".")[0], "")
+            held.setdefault(a.asname or a.name.split(".")[0], set()).add(of)
+            if not (of[0] in HOOK_MODULES and (of[1] or a.name in HOOK_MODULES) or of[0].split(".")[0] in own | {""}) or a.name == "*":
+                return False
+        known = {name for name, ofs in held.items() if any(module in HOOK_MODULES for module, _ in ofs)}
+        for n in nodes:
+            over = above.get(id(n))
+            if isinstance(n, ast.Name) and (n.id in BUILDS or re.fullmatch(r"__(?!(?:doc|file|name|version)__).*", n.id) or n.id == "open" and id(n) not in called
+                                            or n.id == "type" and getattr(above.get(id(called.get(id(n)))), "attr", "") != "__name__"
+                                            or any(not (may(n, module, name) if name else isinstance(over, ast.Attribute) and may(over, module, over.attr))
+                                                   for module, name in held.get(n.id, ()) if module or name in known or LEADS_ON.fullmatch(name))):
+                return False
+            if isinstance(n, ast.Attribute) and not any(not name for _, name in held.get(getattr(n.value, "id", ""), ())) and (
+                    n.attr in known or n.attr in ("copy", "open", "replace") and (id(n) not in called or n.attr == "copy" and called[id(n)].args
+                                                                                  or any(k.arg in (None, "target") for k in called[id(n)].keywords))
+                    or LEADS_ON.fullmatch(n.attr) and not (getattr(n.value, "id", "") in ("self", "cls") and re.match(r"_[^_]", n.attr))):
+                return False
+            if type(n).__name__ == "MatchClass":  # it reads attributes by their names
+                return False
+        hands = [(f, n) for f in nodes if isinstance(f, ast.FunctionDef) and f.args.vararg and not (f.args.args or f.args.posonlyargs or f.decorator_list)
+                 and told(f.args.vararg.arg, f) == 2 for n in ast.walk(f) for given in [n.args if isinstance(n, ast.Call) else n.elts[1:] if gits(n) else []]
+                 if len(given) == 1 and isinstance(given[0], ast.Starred) and getattr(given[0].value, "id", "") == f.args.vararg.arg]
+        for _ in hands:  # a function that hands git its own words whole, or hands them to one that does
+            helps |= {f.name for f, n in hands if gits(n) or getattr(n.func, "id", "") in helps}
+        calls = [n for n in called.values() if getattr(n.func, "id", "") in helps]
+        if any(told(name, tree) != 1 + sum(n.func.id == name for n in calls) for name in helps):
+            return False  # one that is handed on, or given another meaning
+        for n in calls:  # each call of one, as if it were written out: what a helper hands on stands where it is called
+            git = ast.parse("subprocess.run(['git', 'status'])").body[0].value
+            git.args[0].elts[1:] = git.args[0].elts[1:] if any(n is m for _, m in hands) else n.args
+            n.func, n.args = git.func, git.args
+        for n in [n for _, n in hands if gits(n)]:
+            n.elts[1:] = [ast.Constant("status")]
+        for words in [n.elts for n in ast.walk(tree) if gits(n)]:
+            said = [opens(w) for w in words]
+            first = next((i for i, w in enumerate(said) if i and w[:1] != "-" and said[i - 1] != "-C"), 0)  # its subcommand
+            if any(map(GIT_FIRST.fullmatch, said[1:first])) or any(
+                    said[i][:1] in ("", "-") and not (isinstance(w, ast.Constant) and isinstance(w.value, str)) and "--" not in said[:i]
+                    and said[:i] != ["git", "-C"] for i, w in enumerate(words)):
+                return False
+        return _python_writes(ast.unparse(tree) + "\nimport subprocess\n", [], until=_CALL["until"]) == (False, False) and not _CALL["started"]
+    except (SyntaxError, ValueError, RecursionError, TimeoutError, MemoryError):
+        return False
+    finally:
+        _CALL["started"] = was
+
+
+def _hook_lines(text: str, folder: str, config: dict) -> str:
+    """The lines of a hook that names a protected place, where this guard reads all that it runs: a sh or bash script of
+    commands that change nothing (`_inert`), of Python on this release's scripts, and of Python on a script of the repository's
+    that, with its own modules, uses only what `_only_git` names: it writes no file and starts no program but git, to read. The
+    hook writes no file itself and gives none of them an environment. They are judged as they would be typed at the top of the
+    repository, where git starts it. '' for any other hook, and for one whose readings are too long to judge in time: judged by its path, it waits
+    for the place it names (December 2026: so did plain commits wherever a hook runs an installed synthesis reader)."""
+    writes: list = []
+    body = _script_file(shlex.split(text), folder) or ""
+    run, readable = _parse(body, folder, writes=writes) if HOOK_SHELL.match(body) else ([], False)
+    puts = _variable_readings(body, False) if readable and all(t == "/dev/null" for t, _ in writes) else []
+    if len(puts) * len(body) not in range(1, 1 << 18) or not _spells([body], [], folder, dict(os.environ), _protected_roots(config), []):
+        return ""
+    run, given = [c for c in run if c[0]], list(ASSIGNED.finditer(_own_text(body)))
+
+    def whole(words: list, where: str, put: str) -> bool:
+        if not re.fullmatch(r"python[\d.]*", words[0]):
+            return _inert(words, where, put)
+        if _plainly(words, where, body, run, given, True):
+            return False
+        ran = _real(os.path.join(where, os.path.expanduser(_program(words)[2])))
+        files, stand, missed = _python_files(ran, _python_text(ran), "" if _isolated(words) else os.path.dirname(ran))
+        own = {os.path.splitext(os.path.relpath(f, os.path.dirname(ran)).split(os.sep)[0])[0] for f, _ in files}
+        return _shipped(ran) or (bool(files[0][1]) and not stand and not missed and _only_git([t for _, t in files], own))
+    return body if not _plainly(Run([":"]), folder, body, run, given) and all(
+        whole(words, where, put) for put in puts for words, where in _parse(put, folder)[0] if words) else ""
+
+
 def check_git_programs(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
     """A git command waits as each program its configuration names would, judged where git runs it (see above); a
     plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1), from
     any copy, and its hold says how to read that repository with no code (A40)."""
-    commands = _parse(command, cwd)[0] if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else []
+    writes: list = []
+    commands, readable = _parse(command, cwd, writes=writes) if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else ([], True)
     found = [(what, text, folder, scope) for words, where in commands if words and os.path.basename(words[0]) == "git"
              for what, text, folder, scope in _git_programs(words, where, command)]
+    run = [c for c in commands if c[0]] if readable and not GIT_DEPTH[0] and any(p[0].startswith(OWN_HOOK) for p in found) else []
+    still = bool(run) and not [t for t, _ in writes if t != "/dev/null"] and all(_inert(*c, command) for c in run) and not _plainly(
+        Run([":"]), cwd, command, run, list(ASSIGNED.finditer(_own_text(command))))  # it changes nothing a hook it starts will run
     reached = []
     for words, where in commands:
         folders, runs = _scanned_folders(words, where, config) if words and SCRIPT.match(os.path.basename(words[0])) else ([], ())
@@ -16635,12 +16801,14 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                     f"type {approvals.how(code)}; then run the identical command again.")
         GIT_DEPTH[0] += 1
         try:
-            reason = check("Bash", {"command": text}, config, cwd=folder, session=session)
+            lines = _hook_lines(text, folder, config) if still and what.startswith(OWN_HOOK) else ""
+            reason = check("Bash", {"command": lines or text}, config, cwd=folder, session=session)
         finally:
             GIT_DEPTH[0] -= 1
         if reason:
+            alone = " This guard can read all that the hook runs: `git commit` on a line of its own, or beside `git add` and commands that only read, may need no code."
             return (f"This git command runs the program its configuration names in {what} (`{text[:120]}`, in {folder}), so it "
-                    f"is judged as running it there. {reason}")
+                    f"is judged as running it there. {reason}{alone if not lines and 'own pre-commit' in what and _hook_lines(text, folder, config) else ''}")
     return None
 
 
@@ -16956,9 +17124,9 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
 
 # --- a command outside the harness's sandbox (the principal's ruling 2 of 2026-11-15) ---------------------------------------
 # Each harness confines its shell in an operating-system sandbox that keeps every command out of the sealed folders. One it
-# runs outside it (Claude Code's `dangerouslyDisableSandbox`, Codex's escalated run, the desktop app's terminal panel, which
-# no sandbox confines) can write them, so it waits for the principal's code of exactly that command, where it runs. The
-# release launcher's line leaves it with no code: releases install from the protected release tool (ruling 3).
+# runs outside it (Claude Code's `dangerouslyDisableSandbox`, dsh's, the desktop app's terminal panel, which no sandbox
+# confines) can write them, so it waits for the principal's code of exactly that command, where it runs. Codex hands its hook
+# no such field. The release launcher's line leaves it with no code: releases install from the protected release tool (ruling 3).
 UNSANDBOXED = (("dangerouslyDisableSandbox", True), ("sandbox_permissions", "require_escalated"), ("with_escalated_permissions", True),
                ("sandbox_permissions", "danger-full-access"), ("sandbox_permissions", "workspace-write"))  # the last two dsh's
 

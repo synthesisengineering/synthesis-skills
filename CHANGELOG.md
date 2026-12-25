@@ -4,6 +4,21 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.79.0] - 2026-12-25
+
+### Added
+
+- The scheduled purge of mail to made-up addresses runs from the installed release's own copy. If you own a domain whose mail all reaches one mailbox, `synthesis-inbox-cleanup` can move what comes in for addresses you never gave out to the Trash, every ten minutes. The program and its installer are part of the skill now. The purge goes by the address a message was written to, whoever sent it, and reads none of your sender rules: to keep a sender's mail, allow the address it writes to. A run by hand without `--apply` moves nothing and lists what it would; with it, the purge refuses to run until you have named an address you use. The scheduled log holds times, counts and errors, never an address or a subject. The installer writes the macOS schedule with a fixed interpreter, and once the sandbox is installed, a sandboxed chat can change neither the program nor the configuration it reads. Installing or removing the schedule waits for your code; `check` and `install --dry-run` need none.
+- `synthesis doctor --seal`, run outside a sandbox, reads more of each schedule: the files macOS itself opens for it (its logs, its input, the paths and queue folders it watches, its sockets), the full paths in its environment, every folder of its search path, and the file a link in the schedule's own place ends at. It names each one that a sandboxed shell could write.
+
+### Fixed
+
+- A preview in Codex no longer asks for a code that the command itself never needs. An agent previews a command to learn whether it waits for your approval. Codex tells synthesis's hook only the command and its folder, never that the command asks to run outside the sandbox. The preview was judged with that request in it, so it asked for a code each time, and no command ever used one: 64 of the 209 codes one person typed in two days. A preview is now judged by what the hook will be given. Nothing that waited at the real command stops waiting. What leaves Codex's sandbox is decided by Codex's own reviewer, or by you at its prompt, as it was before.
+- A plain `git commit` needs no code where your repository's own commit hook runs one of synthesis's scripts, such as the check of meeting records that `synthesis-meeting-transcripts` tells you to add. The guard judged the hook by the folder its text names, so commits there waited: 14 times in four days on one Mac. Where the guard can read everything such a hook runs, it now judges the hook's own lines, each as if it were typed. This holds for a shell hook whose commands only read and whose own Python scripts do no more than read files, print and ask git, on a line that does no more than read files, add and commit. Of the 318 different commands recorded in that repository in December that would wait, 264 need no code now. Where a command does more, the guard's answer says that `git commit` on a line of its own may need none. Any other hook that names synthesis's folders waits as before.
+- The guard sees where `sort` writes, however its option is spelled. It knew `sort -o <file>` and `--output=<file>`, but not `-uo <file>` or a shortened `--outp=<file>`, so such a command could have overwritten a protected file, the guard's own settings included, with no code. The options by which `sort`, `rg` and `less` start another program count now too. A check of this release found this, not a use.
+- The documents say what Codex does not tell the guard. It calls no hook for what a chat types into a program that is already running, though the runtime document said the guard judges that text. It also hands over neither a request to leave the sandbox nor the shell a command names, so the rule of 5.77.0 on that shell has had nothing to judge in Codex. In about 70,000 recorded commands on one Mac, no chat had started a shell on a terminal to type into.
+- Five collections, the starter package and three skills are listed under names written as names, as the others are since 5.78.0: Synthesis: Project Management, Synthesis Voice Learning.
+
 ## [5.78.0] - 2026-12-24
 
 ### Added

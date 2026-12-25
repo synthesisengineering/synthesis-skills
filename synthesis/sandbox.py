@@ -623,14 +623,43 @@ def _claude_settings() -> list:
         (repo / name, repo) for repo in _repos() for name in PROJECT[:2]]
 
 
+def _launch_paths(spec: dict, start: str):
+    """Yield the field, path and use for each file launchd itself opens or watches and each literal path it hands the job."""
+    def under(key):
+        return spec[key] if isinstance(spec.get(key), dict) else {}
+    alive = under("KeepAlive").get("PathState")
+    sockets = [(f"Sockets.{name}", socket.get("SockPathName"), "opens") for name, given in under("Sockets").items()
+               for socket in (given if isinstance(given, list) else [given]) if isinstance(socket, dict)]
+    for key, value, use in [("StandardInPath", spec.get("StandardInPath"), "reads"), ("StandardOutPath", spec.get("StandardOutPath"), "writes"),
+                            ("StandardErrorPath", spec.get("StandardErrorPath"), "writes"), ("WatchPaths", spec.get("WatchPaths"), "watches"),
+                            ("QueueDirectories", spec.get("QueueDirectories"), "watches"),
+                            ("KeepAlive.PathState", list(alive) if isinstance(alive, dict) else None, "watches"), *sockets]:
+        yield from ((key, path, use) for path in (value if isinstance(value, list) else [value]) if isinstance(path, str) and path)
+    for key, value in under("EnvironmentVariables").items():
+        if not isinstance(value, str):
+            continue
+        field = "EnvironmentVariables." + key
+        for part in [value] if "://" in value else value.split(os.pathsep):  # a list of folders, as PATH and PYTHONPATH hold
+            candidate = str(Path(start) / part)
+            explicit = os.path.isabs(part) or part in (".", "..") or part.startswith(("./", "../"))
+            path_field = key.rsplit("_", 1)[-1] in ("FILE", "DIR", "DIRECTORY", "PATH")
+            if key == "PATH":
+                yield field, candidate, "searches"
+            elif part and (explicit or ("://" not in value and (path_field or os.path.lexists(candidate)))):
+                yield field, candidate, "uses"
+            elif "://" not in value:  # an option that holds one, as NODE_OPTIONS does
+                yield from ((field, path, "uses") for path in re.findall(r"(?:^|[\s=,;'\"])(/[^\s,;'\"]+)", part))
+
+
 def _commands() -> tuple:
-    """([(where, command, {variable: folder}, start folder)], [(where, None, why)]) for each hook, MCP server and launch
-    agent, the user's and each repository's, each Claude home's (C2): each runs with full access, outside every sandbox.
+    """Return commands with their source and working directory, declared launchd paths with their use, and unread
+    sources. Each hook, MCP server and launch agent can run with full access. Include the user's configuration,
+    each repository and each Claude home (C2).
     A hook's command is shell text; an MCP server's and a launch agent's is the argv its source lists, each element one
     word (H1-F1). A repository's own start in it, a project's MCP server in ~/.claude.json in that project, a launch
     agent in its WorkingDirectory, else /; a user-level one starts in the session's folder, not known here (None). A
     launch agent file this user cannot read is unread, never passed over: launchd, as root, loads it all the same."""
-    codex, found, unread, others = paths.codex_home(), [], [], _claudes()
+    codex, found, declared, unread, others = paths.codex_home(), [], [], [], _claudes()
 
     def hooks(file: Path, values: dict, start):
         events = paths.read_json(file).get("hooks")
@@ -658,6 +687,7 @@ def _commands() -> tuple:
     found += [(f"{tilde(codex / 'config.toml')} mcp_servers.{name}", [spec["command"], *doctor.toml_strings(spec.get("args"))], {}, None)
               for name, spec in (servers.items() if isinstance(servers, dict) else ()) if isinstance(spec, dict) and isinstance(spec.get("command"), str)]
     for plist in sorted((Path.home() / "Library" / "LaunchAgents").glob("*.plist")):
+        declared.append((tilde(plist), (os.path.realpath(plist),), "lies at"))  # where a link stands in its place; its folder is sealed
         try:
             spec = plistlib.loads(plist.read_bytes())
         except OSError as exc:
@@ -669,8 +699,16 @@ def _commands() -> tuple:
         args = [str(a) for a in spec["ProgramArguments"]] if isinstance(spec.get("ProgramArguments"), list) else []
         argv = [spec["Program"], *args[1:]] if isinstance(spec.get("Program"), str) else args  # launchd runs Program when set
         start = spec["WorkingDirectory"] if isinstance(spec.get("WorkingDirectory"), str) else "/"
-        found += [(tilde(plist), argv, {}, start)] if argv else []
-    return found, unread
+        if argv:
+            where = tilde(plist)
+            found.append((where, argv, {}, start))
+            for field, path, use in _launch_paths(spec, start):
+                name = f"{where} {field}"
+                if os.path.isabs(path) and "\x00" not in path:
+                    declared.append((name, (path,), use))
+                else:
+                    unread.append((name, None, "launchd path has no usable absolute location"))
+    return found, declared, unread
 
 
 def _expand(var: str, rest: str, values: dict) -> str:
@@ -791,7 +829,8 @@ def loose_commands() -> tuple:
     starting with #!, or one handed to a shell or an interpreter) is read one level deep for the absolute paths it names
     (H1-F1); one that cannot be read whole, and a launch agent file, is named with why."""
     area, shut = _write_area(), [form for p, _, _ in sealed() for form in _forms(p)]
-    (commands, unread), loose, judged = _commands(), [], {}
+    commands, declared, unread = _commands()
+    judged = {}
 
     def reached(path):
         if path not in judged:
@@ -801,6 +840,7 @@ def loose_commands() -> tuple:
     def verb(path, how):
         runs = how != "names" or RUNS.search(path) or (os.path.isfile(path) and os.access(path, os.X_OK))
         return "runs" if runs else "reads or writes"
+    loose = [(where, chain, use) for where, chain, use in declared if reached(chain[0])]
     for where, command, values, start in commands:
         named = {}
         for path, how in _paths_in(command, values, start):

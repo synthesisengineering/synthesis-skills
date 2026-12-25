@@ -16,7 +16,7 @@
   "collections": {
     "core": {
       "name": "synthesis-skills-core",
-      "displayName": "Synthesis: core",
+      "displayName": "Synthesis: Core",
       "shortDescription": "Shared core and the guard",
       "category": "development",
       "keywords": ["agent-skills", "project-management", "decision-making", "cross-agent"],
@@ -24,7 +24,7 @@
     },
     "project-management": {
       "name": "synthesis-skills-project-management",
-      "displayName": "Synthesis: project management",
+      "displayName": "Synthesis: Project Management",
       "shortDescription": "Project work",
       "category": "productivity",
       "keywords": ["agent-skills", "project-management", "knowledge-base", "cross-agent"],
@@ -32,7 +32,7 @@
     },
     "engineering": {
       "name": "synthesis-skills-engineering",
-      "displayName": "Synthesis: engineering",
+      "displayName": "Synthesis: Engineering",
       "shortDescription": "Engineering",
       "category": "development",
       "keywords": ["agent-skills", "software-engineering", "code-review", "planning"],
@@ -40,7 +40,7 @@
     },
     "writing": {
       "name": "synthesis-skills-writing",
-      "displayName": "Synthesis: writing",
+      "displayName": "Synthesis: Writing",
       "shortDescription": "Writing",
       "category": "productivity",
       "keywords": ["agent-skills", "writing", "editing", "fact-checking"],
@@ -48,7 +48,7 @@
     },
     "chief-of-staff": {
       "name": "synthesis-skills-chief-of-staff",
-      "displayName": "Synthesis: chief of staff",
+      "displayName": "Synthesis: Chief of Staff",
       "shortDescription": "Chief of staff",
       "category": "productivity",
       "keywords": ["agent-skills", "chief-of-staff", "calendar", "correspondence"],

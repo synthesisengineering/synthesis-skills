@@ -786,6 +786,124 @@ def _line():
     return {name: (status, detail) for name, status, detail in sandbox.config_read(())}["commands"]
 
 
+@pytest.mark.parametrize(("key", "verb", "many"), [
+    ("StandardInPath", "reads", False),
+    ("StandardOutPath", "writes", False),
+    ("StandardErrorPath", "writes", False),
+    ("WatchPaths", "watches", True),
+    ("QueueDirectories", "watches", True),
+])
+def test_launch_agent_fields_report_the_declared_file_and_direction(mac, monkeypatch, key, verb, many):
+    work = mac / "catalog work"
+    target = work / "daily index"
+    safe = mac / "Library" / "Logs" / "catalog.log"
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    _agent(mac, "com.example.catalog", ["/usr/bin/true"], **{key: [str(target), str(safe)] if many else str(target)})
+    loose, unread = sandbox.loose_commands()
+    assert unread == []
+    assert loose == [("~/Library/LaunchAgents/com.example.catalog.plist " + key, (str(target),), verb)]
+
+
+def test_launch_agent_environment_paths_use_the_job_directory(mac, monkeypatch):
+    work = mac / "catalog work"
+    safe = mac / "Library" / "Resources"
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    _agent(mac, "com.example.catalog", ["/usr/bin/true"], WorkingDirectory=str(work),
+           EnvironmentVariables={"CATALOG_FILE": str(work / "index with spaces.json"), "SAFE_DATA": str(safe / "index"),
+                                 "PATH": os.pathsep.join([str(safe), str(work / "bin"), "tools", ""]),
+                                 "LABEL": "Daily catalog", "LOCALE": "America/New_York", "URL": "https://example.org/catalog"})
+    loose, unread = sandbox.loose_commands()
+    location = "~/Library/LaunchAgents/com.example.catalog.plist EnvironmentVariables."
+    assert unread == []
+    assert set(loose) == {(location + "CATALOG_FILE", (str(work / "index with spaces.json"),), "uses"),
+                          (location + "PATH", (str(work / "bin"),), "searches"),
+                          (location + "PATH", (str(work / "tools"),), "searches"),
+                          (location + "PATH", (str(work),), "searches")}
+
+
+def test_job_environment_names_ordinary_relative_catalog_files(mac, monkeypatch):
+    work = mac / "catalog work"
+    catalog = work / "catalog"
+    catalog.mkdir(parents=True)
+    (catalog / "ordinary.json").write_text("[]")
+    (work / "ordinary.json").write_text("[]")
+    (work / "README").write_text("Catalog notes")
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [str(work.resolve())])
+    _agent(mac, "com.example.catalog", ["/usr/bin/true"], WorkingDirectory=str(work),
+           EnvironmentVariables={"CATALOG_FILE": "catalog/ordinary.json", "INDEX": "catalog/ordinary.json",
+                                 "BARE_INDEX": "ordinary.json", "DOC": "README",
+                                 "OUTPUT_FILE": "pending.json", "REPORT_DIR": "reports", "TZ": "America/New_York",
+                                 "FORMAT": "application/json", "SOURCE_FILE": "https://example.org/books"})
+    loose, unread = sandbox.loose_commands()
+    assert unread == []
+    prefix = "~/Library/LaunchAgents/com.example.catalog.plist EnvironmentVariables."
+    assert set(loose) == {(prefix + "CATALOG_FILE", (str(catalog / "ordinary.json"),), "uses"),
+                          (prefix + "INDEX", (str(catalog / "ordinary.json"),), "uses"),
+                          (prefix + "BARE_INDEX", (str(work / "ordinary.json"),), "uses"),
+                          (prefix + "DOC", (str(work / "README"),), "uses"),
+                          (prefix + "OUTPUT_FILE", (str(work / "pending.json"),), "uses"),
+                          (prefix + "REPORT_DIR", (str(work / "reports"),), "uses")}
+
+
+HANDED = {  # a job's keys, WORK the folder a session may write, and what the check names of them
+    "a second folder of a module path": ({"EnvironmentVariables": {"PYTHONPATH": "/Library/lib:WORK/lib"}}, "EnvironmentVariables.PYTHONPATH", "WORK/lib", "uses"),
+    "a library loaded into it": ({"EnvironmentVariables": {"DYLD_INSERT_LIBRARIES": "/usr/lib/a.dylib:WORK/b.dylib"}},
+                                 "EnvironmentVariables.DYLD_INSERT_LIBRARIES", "WORK/b.dylib", "uses"),
+    "an option that loads a file": ({"EnvironmentVariables": {"NODE_OPTIONS": "--no-warnings --require=WORK/x.js"}},
+                                    "EnvironmentVariables.NODE_OPTIONS", "WORK/x.js", "uses"),
+    "a file that starts it": ({"KeepAlive": {"PathState": {"WORK/go": True}}}, "KeepAlive.PathState", "WORK/go", "watches"),
+    "a socket": ({"Sockets": {"Listeners": {"SockPathName": "WORK/s.sock"}}}, "Sockets.Listeners", "WORK/s.sock", "opens"),
+    "one of several sockets": ({"Sockets": {"Listeners": [{"SockServiceName": "80"}, {"SockPathName": "WORK/s.sock"}]}},
+                               "Sockets.Listeners", "WORK/s.sock", "opens"),
+    "a watched path given as one string": ({"WatchPaths": "WORK/in"}, "WatchPaths", "WORK/in", "watches"),
+}
+
+
+@pytest.mark.parametrize("name", list(HANDED))
+def test_whatever_launchd_opens_or_hands_a_job_is_named_with_its_field(mac, monkeypatch, name):
+    work = mac / "work"
+    work.mkdir()
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    keys, field, path, use = json.loads(json.dumps(HANDED[name]).replace("WORK", str(work)))
+    _agent(mac, "com.example.job", ["/usr/bin/true"], **keys)
+    assert sandbox.loose_commands() == ([("~/Library/LaunchAgents/com.example.job.plist " + field, (path,), use)], [])
+
+
+@pytest.mark.parametrize("linked", ["the file", "the folder"])
+def test_a_schedule_behind_a_link_is_named_where_a_session_may_write_the_file_it_leads_to(mac, monkeypatch, linked):
+    """A dotfiles folder, or a kit that links its job in, leaves one like this: launchd opens the schedule itself first of all."""
+    work, folder = mac / "work", mac / "Library" / "LaunchAgents"
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    _agent(mac, "com.example.job", ["/usr/bin/true"])
+    assert sandbox.loose_commands() == ([], [])
+    work.mkdir()
+    link, real = (folder / "com.example.job.plist", work / "job.plist") if linked == "the file" else (folder, work / "agents")
+    link.rename(real)
+    link.symlink_to(real)
+    named = [("~/Library/LaunchAgents/com.example.job.plist", (os.path.realpath(real),), "lies at")]
+    assert sandbox.loose_commands() == (named if linked == "the file" else [], [])  # the folder is sealed where it leads too
+
+
+def test_relative_launchd_watch_reports_its_field_when_the_location_is_unknown(mac, monkeypatch):
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [])
+    _agent(mac, "com.example.catalog", ["/usr/bin/true"], WatchPaths=["incoming"])
+    loose, unread = sandbox.loose_commands()
+    assert loose == []
+    assert len(unread) == 1
+    origin, path, reason = unread[0]
+    assert origin.endswith("com.example.catalog.plist WatchPaths") and path is None and "absolute" in reason
+
+
+def test_launch_agent_files_outside_the_write_area_pass(mac, monkeypatch):
+    work, safe = mac / "catalog work", mac / "Library" / "Resources"
+    monkeypatch.setattr(sandbox, "_write_area", lambda: [os.path.realpath(work)])
+    _agent(mac, "com.example.catalog", ["/usr/bin/true"], StandardInPath=str(safe / "batch"),
+           StandardOutPath=str(safe / "run.log"), StandardErrorPath=str(safe / "error.log"),
+           WatchPaths=[str(safe / "incoming")], QueueDirectories=[str(safe / "pending")],
+           EnvironmentVariables={"INDEX": str(safe / "index"), "PATH": str(safe / "bin"), "TEXT": "daily"})
+    assert sandbox.loose_commands() == ([], [])
+
+
 def test_a_launch_agents_program_under_a_folder_with_a_space_is_named_whole(mac):
     """As the principal's Mac showed it: Codex trusts the home folder, and the doctor named the updater's launch agent as
     running `~/Library/Application`. Each element of the list a plist gives is one word, spaces and all."""

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "synthesis-skills",
   "displayName": "Synthesis Skills",
-  "version": "5.78.0",
+  "version": "5.79.0",
   "description": "Synthesis Engineering workflows for durable human-agent work across Muse, Claude Code, Codex, and other Agent Skills runtimes.",
   "compat": {
     "source": "native",
