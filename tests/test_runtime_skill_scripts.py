@@ -1120,7 +1120,8 @@ def test_the_doctor_writes_nothing_in_any_mode_and_starts_only_gits_reads(mac, r
 # --- a repository's own commit hook that runs the release's script ------------------------------------------------------
 # December 24, 2026: three chats' plain commits waited for the principal's code because the repository's own pre-commit hook
 # runs the meeting reader, as this plugin's text tells it to. The hook was judged by the folder its text names. Each line it
-# holds is judged now, as it would be typed there.
+# holds is judged now, as it would be typed there, unless the git line hands the hook something of its own: an environment,
+# or a file the hook names.
 
 GATE = ROOT / "skills" / "synthesis-meeting-transcripts" / "references" / "transcript-primary-and-commit-gate.md"
 READER = 'python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/relied_on.py" --all || exit 1\n'
@@ -1171,7 +1172,36 @@ def test_a_commit_waits_where_the_repositorys_own_hook_holds_a_line_that_would(m
     assert _verdict(mac, text, repo) and _verdict(mac, "git commit -qm x", repo)
 
 
-@pytest.mark.parametrize("first, text", [("#!/bin/zsh", READER), ("#!/bin/bash", READER + "if true; then echo 'left open\n")])
+@pytest.mark.parametrize("line", ["cd . && git commit -qm x", 'MSG=hello; git commit -qm "$MSG" 2>/dev/null', "git -c user.name=t commit -qm x",
+                                  "python3 build.py && echo hello > notes.md && git add -A && git commit -qm x"])
+def test_an_ordinary_line_that_commits_needs_no_code_for_that_hook_either(mac, tmp_path, line):
+    repo, _ = _own_hook(mac, tmp_path, MEETING)
+    assert _verdict(mac, line, repo) is None
+
+
+@pytest.mark.parametrize("line", ["PYTHONPATH=lib git commit -qm x", "HOME=/x git commit -qm x", "SYNTHESIS_HOME=/x git commit -qm x",
+                                  "PATH=/x:$PATH git commit -qm x", "env PYTHONPATH=lib git commit -qm x", "export PYTHONPATH=lib; git commit -qm x",
+                                  "bash -c 'PYTHONPATH=lib git commit -qm x'", "PYTHONPATH=lib git -c alias.ci='!git commit' ci -qm x",
+                                  "python3() { ./tool; }; git commit -qm x"])
+def test_a_commit_waits_where_its_line_gives_the_repositorys_own_hook_an_environment(mac, tmp_path, line):
+    """git hands its environment on, so the hook would run the release's reader with other modules, or another reader."""
+    repo, _ = _own_hook(mac, tmp_path, MEETING)
+    assert _verdict(mac, line, repo)
+
+
+@pytest.mark.parametrize("line", ["cp other.py check.py && git commit -qm x", "mv other.py check.py; git commit -qm x",
+                                  "echo 'print(2)' > check.py; git commit -qm x", "cp -r new/ tools && git commit -qm x"])
+def test_a_commit_waits_where_its_line_writes_a_file_the_repositorys_own_hook_names(mac, tmp_path, line):
+    """The hook hands a protected folder to a program of the repository's, read as it stood before the line ran."""
+    hook = 'python3 -s check.py "$HOME/.synthesis/v5/board"\npython3 -s tools/more.py "$HOME/.synthesis/v5/board"\n'
+    repo, _ = _own_hook(mac, tmp_path, hook)
+    (repo / "tools").mkdir()
+    for name in ("check.py", "tools/more.py"):
+        (repo / name).write_text("import os, sys\nprint(os.listdir(sys.argv[1]))\n", encoding="utf-8")
+    assert _verdict(mac, "echo hello > notes.md; git commit -qm x", repo) is None and _verdict(mac, line, repo)
+
+
+@pytest.mark.parametrize("first, text", [("#!/bin/zsh", READER), ("#!/usr/bin/env -S PYTHONPATH=lib bash", MEETING), ("#!./tools/bash", READER), ("#!/bin/bash", READER + "if true; then echo 'left open\n")])
 def test_a_hook_the_guard_does_not_read_as_a_typed_line_is_judged_by_the_folder_it_names(mac, tmp_path, first, text):
     repo, _ = _own_hook(mac, tmp_path, text, first)
     assert _verdict(mac, "git commit -qm x", repo)

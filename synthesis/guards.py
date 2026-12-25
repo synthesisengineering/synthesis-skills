@@ -16605,16 +16605,21 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
     return folders[:64], runs
 
 
-def _hook_lines(what: str, text: str, folder: str, config: dict) -> str:
+HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eux]+)?[ \t]*\n")
+
+
+def _hook_lines(text: str, folder: str, config: dict, line: str, cwd: str) -> str:
     """The lines of a hook git runs, a sh or bash script this guard reads whole, for one that names a protected place: they
-    are judged as they would be typed in that folder, since nothing else on the git line reaches them. '' for any other
-    program, judged by its path (December 24, 2026: a plain commit waited wherever the repository's own hook runs an
-    installed synthesis reader, which needs no code on a line of its own)."""
-    if not what.startswith(("the repository's own ", "core.hooksPath (")):
+    are judged as they would be typed in that folder. '' for any other program and for a hook that names a file the git
+    line itself writes, each judged by its path (December 24, 2026: a plain commit waited wherever the repository's own
+    hook runs an installed synthesis reader, which needs no code on a line of its own)."""
+    body, writes = _script_file(shlex.split(text), folder) or "", []
+    if body == TOO_LARGE or not HOOK_SHELL.match(body) or not _parse(body, folder)[1] or not _spells(
+            [body], [], folder, dict(os.environ), _protected_roots(config), []):
         return ""
-    body = _script_file(shlex.split(text), folder) or ""
-    return body if body != TOO_LARGE and re.match(r"#![^\n]*\b(?:ba|da)?sh\b", body) and _parse(body, folder)[1] and _spells(
-        [body], [], folder, dict(os.environ), _protected_roots(config), []) else ""
+    lands = [t for words, _ in _parse(line, cwd, writes=writes)[0] if words for t in _landing(words)] + [t for t, _ in writes]
+    names = {os.path.basename(re.sub(r"/[*/]*$", "", t)) for t in lands if not t.startswith("/dev/")} - {""}
+    return "" if any(re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w.-])", body) for n in names) else body
 
 
 def check_git_programs(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
@@ -16622,7 +16627,12 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
     plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1), from
     any copy, and its hold says how to read that repository with no code (A40)."""
     commands = _parse(command, cwd)[0] if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else []
-    found = [(what, text, folder, scope) for words, where in commands if words and os.path.basename(words[0]) == "git"
+    run = [c for c in commands if c[0]]
+
+    def plain(what, words, where) -> bool:  # a hook of the repository's own, which this line gives no environment
+        return what.startswith(("the repository's own ", "core.hooksPath (")) and not GIT_DEPTH[0] and not _plainly(
+            words, where, command, run, list(ASSIGNED.finditer(_own_text(command))))
+    found = [(what, text, folder, scope, plain(what, words, where)) for words, where in run if os.path.basename(words[0]) == "git"
              for what, text, folder, scope in _git_programs(words, where, command)]
     reached = []
     for words, where in commands:
@@ -16630,7 +16640,7 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
         for folder in folders:
             for what, text, top, scope in [p for run in runs for p in _git_programs(["git", "-C", folder, run], where, "")]:
                 reached += [(top, what)] if scope == "repo" else []
-                found += [] if scope == "repo" else [(what, text, top, scope)]
+                found += [] if scope == "repo" else [(what, text, top, scope, False)]
     if reached:
         subject = {"command": command, "runs_in": os.path.realpath(cwd), "repositories": sorted(set(reached))}
         if approvals.consume("protected-read", subject, session):
@@ -16641,7 +16651,7 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                 f"configuration names a program git would run there ({what}), whichever copy of the script runs git there. Show the "
                 f"principal this exact command and ask them to type {approvals.how(code)}; then run the identical command again. To "
                 "read that repository's files with no code, use cat, head or grep, which run no program.")
-    for what, text, folder, scope in dict.fromkeys(found):
+    for what, text, folder, scope, own in dict.fromkeys(found):
         if text is None or GIT_DEPTH[0] >= 2:
             subject = {"command": command, "runs_in": os.path.realpath(cwd), "git": what}
             if approvals.consume("protected-read", subject, session):
@@ -16652,7 +16662,8 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                     f"type {approvals.how(code)}; then run the identical command again.")
         GIT_DEPTH[0] += 1
         try:
-            reason = check("Bash", {"command": _hook_lines(what, text, folder, config) or text}, config, cwd=folder, session=session)
+            lines = _hook_lines(text, folder, config, command, cwd) if own else ""
+            reason = check("Bash", {"command": lines or text}, config, cwd=folder, session=session)
         finally:
             GIT_DEPTH[0] -= 1
         if reason:
