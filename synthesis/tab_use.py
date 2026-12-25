@@ -1,20 +1,24 @@
 """Private, machine-local declarations of which work still needs a browser tab."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import hashlib
 import json
 import os
 import re
-import sqlite3
 import struct
 import subprocess
 import sys
 import time
 
-from synthesis import board, paths, rituals
+from synthesis import board, paths, rituals, tables
 
 RETIRED = 2  # The browser restarted. The page's fate is unknown.
+TABLES = """
+CREATE TABLE tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab));
+CREATE TABLE use (scope TEXT, tab TEXT, session TEXT, task TEXT, PRIMARY KEY(scope, tab, session, task));
+CREATE TABLE creating (session TEXT, agent TEXT, call TEXT, name TEXT, stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call));
+CREATE TABLE reservations (scope TEXT, tab TEXT, read_id TEXT, PRIMARY KEY(scope, tab));
+"""
 
 
 def browser_instance(browser):
@@ -82,40 +86,12 @@ def target(instance, tab):
 
 
 def record():
-    return paths.board() / "browser-tabs" / "usage.sqlite3"
+    return paths.board() / "browser-tabs" / "usage.json"
 
 
-@contextmanager
 def ledger(write=False):
-    path = record()
-    if write:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        db = sqlite3.connect(path)
-    else:
-        try:
-            path.stat()
-        except FileNotFoundError:
-            yield None
-            return
-        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
-    try:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if write and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
-            db.execute("CREATE TABLE IF NOT EXISTS tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', "
-                       "closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab))")
-            db.execute("CREATE INDEX IF NOT EXISTS native_tab ON tabs(tab) WHERE tab<>''")
-            db.execute("CREATE TABLE IF NOT EXISTS use (scope TEXT, tab TEXT, session TEXT, task TEXT, "
-                       "PRIMARY KEY(scope, tab, session, task))")
-            db.execute("CREATE TABLE IF NOT EXISTS creating (session TEXT, agent TEXT, call TEXT, name TEXT, "
-                       "stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call))")
-            db.execute("CREATE TABLE IF NOT EXISTS reservations (scope TEXT, tab TEXT, read_id TEXT, PRIMARY KEY(scope, tab))")
-            db.commit()  # rejecting the first operation must not roll back the schema
-            db.execute("BEGIN IMMEDIATE")
-        yield db
-        if write:
-            db.commit()
-    finally:
-        db.close()
+    """The record as a database in memory, None where there is none to read; with `write`, kept once the work succeeds."""
+    return tables.opened(record(), TABLES, write)
 
 
 def owned(db, me):
@@ -483,7 +459,7 @@ def chrome_receipts(payload, config, tool="", uses=None):
     given = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     me, agent = paths.session_id(payload), payload.get("agent_id") or ""
     with ledger() as db:
-        waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
+        waiting = db is not None
         rows = db.execute("SELECT call, name, stamp, instance FROM creating WHERE session=? AND agent=?",
                           (me, agent)).fetchall() if waiting else []
         closing = waiting and me and name == CLOSE and not agent and db.execute(
@@ -623,11 +599,8 @@ def review_access(db, scope, tab, *, weekly):
         return "keep", None
     if not closer:
         return "review", None
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
-        row = db.execute("SELECT read_id FROM reservations WHERE scope=? AND tab=?", (scope, tab)).fetchone()
-        if row:
-            return "closing", row[0]
-    return "cancel", None  # interrupted reservation predating the independent read
+    row = db.execute("SELECT read_id FROM reservations WHERE scope=? AND tab=?", (scope, tab)).fetchone()
+    return ("closing", row[0]) if row else ("cancel", None)  # interrupted reservation predating the independent read
 
 
 def inventory(data, profile, *, single=False):

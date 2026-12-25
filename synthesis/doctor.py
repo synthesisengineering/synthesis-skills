@@ -784,6 +784,15 @@ def check_board(home: Path) -> Check:
     return Check("ok", "board", f"{_short(home / 'board')}")
 
 
+def check_links(found: list) -> Check:
+    """`paths.links`: a link where a sandboxed agent may write. Synthesis writes nothing through one, so what belongs there
+    is not kept, whether an agent's shell left it or the person moved a folder and linked it."""
+    if found:
+        return Check("fail", "links", f"a link stands where synthesis keeps a folder or file of its own, and it writes nothing "
+                     f"through one: {', '.join(map(_short, found))}; look at where it leads, then put what it stands for in its place")
+    return Check("ok", "links", "none stands where synthesis keeps its records")
+
+
 def check_approvals_layout(home: Path) -> Check:
     """The sealed records live in approvals/ and install/ since the guard's sandbox (design 4.1): the first hook, or install
     at its switch, moves them once. One left in an old place is named until then, and fails once they are moved, where
@@ -2264,7 +2273,7 @@ def _background(fn, *args):
 def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "", cwd: Path = None) -> list:
     home, cwd, began = home or paths.home(), cwd or Path.cwd(), time.time()
     security = _background(lambda: check_security(paths.account_home()))  # beside the rest: four short questions of macOS
-    checks = [check_runtime(home), check_config(home), check_board(home), check_approvals_layout(home)]
+    checks = [check_runtime(home), check_config(home), check_board(home), check_links(paths.links()), check_approvals_layout(home)]
     from synthesis import sessions
     checks += check_sessions_repos(sessions.repos(), home / "sessions" / ".state")
     if sys.platform == "darwin":

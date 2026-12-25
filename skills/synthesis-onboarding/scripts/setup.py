@@ -632,13 +632,18 @@ def _tense(note: str, dry_run: bool) -> str:
 
 
 def configure_codex(dry_run: bool = False, seal: bool = False) -> list:
+    return _codex_config(lambda text: codex_overlay(text, seal), dry_run)
+
+
+def _codex_config(edit, dry_run: bool) -> list:
+    """Codex's config.toml as `edit` makes it, which gives the new text and its notes for the present one."""
     path = paths.codex_home() / "config.toml"
     raw = path.read_bytes().decode("utf-8") if path.exists() else None
     text = (raw or "").replace("\r\n", "\n")
     problem = _toml_problem(text)
     if problem:  # nothing written into a file Codex cannot read (review round 1 of 5.21.0)
         raise SetupError(f"codex config: {path} does not parse ({problem}), so it was left as it is")
-    new, notes = codex_overlay(text, seal)
+    new, notes = edit(text)
     if not dry_run:
         _places_made("codex config")  # Codex's sandbox may write inside each, never create it
     if new == (text if text.endswith("\n") else text + "\n") or dry_run:
@@ -656,10 +661,21 @@ def _places_made(step: str) -> None:
 
 def codex_places(dry_run: bool = False) -> list:
     """A release's part in Codex's sandbox: where setup let it write the board, it may write each place a session of this
-    release keeps its own records in, or they are refused until someone runs setup again (H1). A config that names no
-    board is the person's own, and is left."""
+    release keeps its own records in, or they are refused until someone runs setup again (H1). Nothing else of the config
+    changes, and one that names no board is the person's own, and is left. A place behind a link is said and nothing is
+    granted, which the doctor names too: the release's hooks are declared all the same."""
     found, unsandboxed = doctor.codex_write_roots(sandbox.codex_config())
-    return configure_codex(dry_run) if not unsandboxed and any(paths.inside(str(paths.board()), r) for r in found) else []
+    if unsandboxed or not any(paths.inside(str(paths.board()), r) for r in found):
+        return []
+
+    def granted(text: str) -> tuple:
+        lines, config = text.splitlines(), doctor.read_toml(text)
+        notes = _seal(lines, config, False) if config.get("sandbox_mode") is None else []
+        return "\n".join(lines).strip("\n") + "\n", notes
+    try:
+        return _codex_config(granted, dry_run)
+    except SetupError as exc:
+        return [str(exc)]
 
 
 # ---- the guard's hooks in Codex's own hooks file, the only copy Codex runs (A47) -------------------------------------

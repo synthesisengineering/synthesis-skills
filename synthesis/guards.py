@@ -6979,12 +6979,12 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one _end_changed alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_asks withdraw_from_prompt"),
+    ("approvals", "_drop _expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one _end_changed alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_asks withdraw_from_prompt"),
     ("guards", "_note_guests _read_whole _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("banner", "_changed _kept look news"), ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
-    ("assignments", "_post_once _transaction deliver expect hold reported"),
+    ("assignments", "_post_once _records deliver expect hold matches reported status turn_notice"), ("tables", "_alone _older opened"),
     ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
-    ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
+    ("checkout", "_append _changes _kept _look _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("decisions", "prepare review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
@@ -6994,7 +6994,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("hook", "_batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
-                "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "_folder _into keep_homes keep_trusted note_wait take_links_off write_json"),
+                "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "_folder _into append keep_homes keep_trusted note_wait remove remove_tree touch within write_bytes write_json"),
     ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation handoff publish_records resume"),
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),

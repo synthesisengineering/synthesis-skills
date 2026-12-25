@@ -10,6 +10,7 @@ reader serves everything); and every config a skill documents as fail-closed shi
 example, because a guard that refuses to run without config blocks a new user.
 """
 
+import ast
 import json
 import os
 import re
@@ -1434,6 +1435,8 @@ NOT_PYTHON = {
     "hook._upgrade_note": ({"read_text": 1}, "the upgrade log"),
     "paths._folder": ({"open": 1}, "a folder synthesis writes in, opened to write in it"),
     "paths._into": ({"open": 2}, "a folder in an open one, never through a link"),
+    "paths.append": ({"open": 2}, "a log or a lock of synthesis's own, opened to add to it"),
+    "paths.remove_tree": ({"open": 1}, "a folder synthesis takes away, opened to empty it"),
     "paths._policy_ledger": ({"open": 1}, "the YAML commit policy, read for the configured ledger path"),
     "paths.codex_root": ({"open": 1}, "a Codex rollout's first line"),
     "paths.config": ({"read_text": 1}, "synthesis's config"),
@@ -1498,3 +1501,83 @@ def test_the_reading_rule_counts_each_way_to_open_a_file_and_spares_writes():
     assert file_openings(source) == {"reads": {"_code_of": 1, "open": 1, "read_text": 1, "_regular": 1, "_marked": 1},
                                      "later": {"_code_of": 1, "open": 2, "fdopen": 1}, "<module>": {"read_bytes": 1},
                                      "others": {"open_code": 1, "FileIO": 1, "getline": 1, "getlines": 1, "mmap": 1, "ZipFile": 1, "open": 1}}
+
+
+# ---- What the core writes in a place an agent's shell writes too goes by paths' functions (H1) ---------------------
+
+# In the places of `paths.places` a sandboxed shell can put a link, and whoever writes there from outside that sandbox, the
+# hook or a person's own command, would write, move or delete what the link names: the approvals, a harness's settings.
+# `paths`' functions go down such a place folder by folder and follow no link (`test_sandbox_links.py`). Any other function
+# of the core that writes, moves or takes away a file is named here with where that file lies, which is none of those
+# places. A new one fails until it uses them, or is named here with a place no sandboxed shell writes.
+ELSEWHERE = {
+    "the approvals folder": "approvals._end_changed approvals._file_request approvals._ledger approvals._row approvals._spend approvals.alone "
+                            "banner._kept guards._note_account guards._note_guests guards._record_deploys guards._swap hook.stop sends._note "
+                            "sends.batch_spend sends.batch_unspend sends.close_window sends.filed sends.log sends.open_batch sends.ticket",
+    "the state, in none of its places a shell writes": "judge._locked judge._log judge._subscription paths.note_wait update._change",
+    "the state, or the board where this process has no more rights than the shell that writes there": "checkout._kept checkout._look checkout._own "
+                                                                                                      "checkout._store",
+    "the audio folder, whose one file a session writes is kept by paths.append": "audio._write audio.main audio.turn_on",
+    "the installed releases, their launchers and install's own records": "install._install_lock install._install_locked install._merge "
+                                                                         "install._spend_release install._stage install._unwritable install._write_exec "
+                                                                         "install.install install.uninstall",
+    "the archive of sessions and the repositories it is synced through": "sessions._Session sessions._commit_archive_files "
+                                                                         "sessions._finish_archive_commit sessions._ritual_history "
+                                                                         "sessions._sync_workspace sessions._write_synced sessions._writer sessions.lost",
+    "a repository, or a temporary folder of the system's": "checkout.index_set commit_check._in_head commit_check.git_bytes "
+                                                           "doctor._version_probe integrate._integrate project._carry_out "
+                                                           "worktree._remove_unpopulated worktree._unregister_empty",
+    "each place named, by the seal check's own probes": "sandbox._append sandbox._create sandbox._delete sandbox._hook sandbox._remove sandbox._rename "
+                                                        "sandbox.probes",
+    "no file: a table in memory, and an older release's file opened read-only": "tables._older tables.opened",
+    "the functions that follow no link": "paths._folder paths._into paths.append paths.remove paths.remove_tree paths.touch paths.write_bytes",
+}
+WRITERS = frozenset("""write_text write_bytes unlink rmdir mkdir makedirs mkfifo mknod rename renames symlink symlink_to link link_to hardlink_to
+                       rmtree copy2 copyfile copyfileobj copytree copymode copystat mkdtemp mkstemp NamedTemporaryFile TemporaryDirectory
+                       TemporaryFile chmod lchmod chown lchown utime touch connect""".split())
+BY_MODULE = {"os": {"replace", "remove", "removedirs", "truncate", "mkdir"}, "shutil": {"move", "copy", "chown"}}  # words that are not a file's alone
+TO_WRITE = {"O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND", "O_TRUNC"}
+
+
+def file_writers(source: str) -> set:
+    """Each function or class at the top level of a module that names a way to write, move or take away a file, other than
+    one of `paths`' and the board's own functions."""
+    found = set()
+    for top in ast.parse(source).body:
+        for node in ast.walk(top):
+            wrote = False
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+                owner = getattr(node.value, "id", "")
+                wrote = owner not in ("paths", "board") and node.attr in WRITERS or node.attr in BY_MODULE.get(owner, ())
+            elif isinstance(node, ast.ImportFrom):
+                wrote = node.module in ("os", "shutil", "tempfile", "sqlite3")  # each is named with its module, so that this reads it
+            elif isinstance(node, ast.Call):
+                name, owner = getattr(node.func, "attr", getattr(node.func, "id", "")), getattr(getattr(node.func, "value", None), "id", "")
+                given = [*node.args, *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
+                if name in ("open", "fdopen"):
+                    modes = [a.value for a in given if isinstance(a, ast.Constant) and isinstance(a.value, str) and re.fullmatch("[rwaxbt+]{1,4}", a.value)]
+                    flags = {n.attr for a in given for n in ast.walk(a) if isinstance(n, ast.Attribute) and n.attr.startswith("O_")}
+                    wrote = any(set(mode) & set("wax+") for mode in modes) or bool(flags & TO_WRITE) or (owner, name, flags) == ("os", "open", set())
+                else:
+                    wrote = name == "replace" and len(node.args) == 1 and not node.keywords  # a path's; a text's takes two words
+            if wrote:
+                found.add(getattr(top, "name", "<module>"))
+    return found
+
+
+def test_what_the_core_writes_where_a_sandboxed_shell_writes_goes_by_the_functions_that_follow_no_link():
+    found = {f"{file.stem}.{name}" for file in (ROOT / "synthesis").glob("*.py") for name in file_writers(file.read_text(encoding="utf-8"))}
+    named = [name for names in ELSEWHERE.values() for name in names.split()]
+    assert sorted(found) == sorted(named), (
+        "a function of the core writes, moves or takes away a file by a way of its own: use paths.write_json, write_bytes, append, touch, "
+        "remove or remove_tree, or name it here with where that file lies, never in a place of paths.places")
+
+
+def test_the_writing_rule_knows_each_way_to_write_a_file_and_spares_the_rest():
+    writes = ["os.replace(a, b)", "a.replace(b)", "open(a, 'w')", "a.open('ab')", "open(a, mode='r+')", "os.open(a, os.O_RDONLY | os.O_CREAT)",
+              "os.open(a, flags)", "a.unlink(missing_ok=True)", "take = os.unlink", "shutil.move(a, b)", "sqlite3.connect(a)", "os.fdopen(a, 'w')",
+              "a.touch()", "tempfile.mkstemp()", "from shutil import rmtree", "os.link(a, b)", "Path(a).write_text(b)"]
+    reads = ["'x'.replace('a', 'b')", "a.replace(tzinfo=b)", "open(a)", "open(a, encoding='utf-8')", "a.open('rb')", "os.open(a, os.O_RDONLY)",
+             "held.remove(a)", "held.copy()", "paths.write_bytes(a, b)", "paths.touch(a)", "board.touch(a)", "touch(a)", "os.fdopen(a)", "a.read_bytes()"]
+    source = "\n".join(f"def f{n}():\n    {line}" for n, line in enumerate(writes + reads))
+    assert file_writers(source) == {f"f{n}" for n in range(len(writes))}

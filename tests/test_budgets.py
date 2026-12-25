@@ -5519,19 +5519,40 @@ PLUGIN_BUDGET += 17 + 15
 
 # 5.78.0 Inside a harness's sandbox a session could not write most of its own records (2026-12-24: sync marks, an unattended
 # run, the ritual history, holds, teardown notes and the audio check's busy times were each refused there, and the commands
-# run again outside it). CORE, 38 more: the one list of those places, in paths.py 6; what both harnesses' rules and setup read
-# from it, in sandbox.py 20 (places 3, make_places 12, their 4 blank lines, the holds folder beside the list 1); in audio.py 5,
-# the busy times written in the file itself, since a sandbox lets a shell write that file and no other beside it; and in
-# doctor.py 7, a place Codex may not write named. setup.py 22: _places_made 5, codex_places 6, a release granting the places
-# it adds, their 4 blank lines, main 3, stage_sandbox 2, _seal 1 and configure_codex 1.
-CORE_BUDGET += 6 + 20 + 5 + 7
-PLUGIN_BUDGET += 6 + 20 + 5 + 7 + 22
+# run again outside it). CORE, 40 more. paths.py 13, the one list of those places: its two names 5, places 4, their 4 blank
+# lines. sandbox.py 16, what both harnesses' rules and setup read from it: make_places 12 with its 2 blank lines, a comment 1,
+# and the snapshots' stores among what is sealed 1. audio.py 4, the busy times written in the file itself, since a sandbox lets
+# a shell write that file and no other beside it. doctor.py 7, a place Codex may not write named: check_codex_board 6 and
+# run_checks 1. setup.py 38, a release granting the places it adds and changing nothing else: codex_places 17, _codex_config
+# 15, less the 11 configure_codex gives up to it, _places_made 5, their 6 blank lines, main 3, stage_sandbox 2 and _seal 1.
+CORE_BUDGET += 13 + 16 + 4 + 7
+PLUGIN_BUDGET += 13 + 16 + 4 + 7 + 38
 
-# 5.78.0 With more places a sandboxed shell may write, a link it puts in one could lead the hook, which has full access, to
-# the approval records. CORE, 53 more, in paths.py: _folder 22 and _into 10, each folder of such a place opened by its own name
-# and never through a link; write_json 5, which writes through that; take_links_off 10; and their 6 blank lines.
-CORE_BUDGET += 53
-PLUGIN_BUDGET += 53
+# 5.78.0 A sandboxed shell can put a link in the place of any folder or file it may write, and what runs outside the sandbox,
+# the hook, a commit and the person's own commands, wrote, marked and deleted wherever it led: the approval records, a harness's
+# settings (2026-12-24, a review). CORE, 144 more. paths.py 125, the one way by which all that is written there goes: _folder 19
+# and _into 11, each folder opened by its own name in the one above and never through a link; within 10, a file's folder held
+# open so; _no_link 7, the refusal with its whole path; write_bytes 18, less the 10 write_json gives up to it; append 15, 6 of
+# them for macOS, which tells one of two that make a file at once that it is not there; touch 4, remove 8 and remove_tree 15; links 7, what stands there named; their 20 blank lines and an import 1. hook.py 17: in
+# session_start 11, the board's record kept where it can be and a link told to the person, in _upgrade_note 3 and
+# user_prompt_submit 3 an event answered though a mark of its own is refused, an import 1, less 1 in _carried_since. doctor.py
+# 9, check_links 7 with its 2 blank lines, and the machine review's run of it 1. board.py 5: touched 9 with 2 blank lines, inbox 4, a
+# file that is no message passed over, woken 1, less 11 in touch, _claim_lock and the marks. checkout.py 3: _look 10 and
+# _journals 4, git reading what no shell writes, less 11 in _journal, _open_log, _store and _own. install.py 2, the approved
+# lines of an older release taken over by an install alone. cli.py 1 fewer: main 5, a refusal said on one line, and
+# cmd_inbox 1, less 7 in _refusal and cmd_tabs. approvals.py 14 fewer: _drop 5 with 2 blank lines and void 1, less 22 in
+# stage_send and put_back. integrate.py 1 and project.py 2 fewer. The scripts 44: sync_watermark.py 23 (_folder 10, _opened 8,
+# save 2, 4 blank lines, less 1 in held), holds_state.py 15, autopilot_cli.py 3, ritual_state.py 3, teardown.py 1, less 1 in
+# lapse.py.
+CORE_BUDGET += 125 + 17 + 9 + 1 + 5 + 3 + 2 - 1 - 14 - 1 - 2
+PLUGIN_BUDGET += 125 + 17 + 9 + 1 + 5 + 3 + 2 - 1 - 14 - 1 - 2 + 44
+
+# 5.78.0 A database in such a place is worse than a file: SQLite 3.45.1 deletes whatever file a journal planted beside one names, as
+# soon as the database is opened to be written (measured 2026-12-24). CORE, 22 more: tables.py 77, the same tables kept as JSON
+# and worked on in memory (opened 24, _alone 16, _older 5, found 3, _names 2, and 27 of its docstring, imports, names and blank
+# lines), less the 28 in assignments.py and the 27 in tab_use.py that opened a database each.
+CORE_BUDGET += 77 - 28 - 27
+PLUGIN_BUDGET += 77 - 28 - 27
 
 # 5.78.0 What the principal typed could not be listed inside a sandbox, which keeps the archive sealed (about 100 refusals in
 # two weeks on one Mac). CORE, 20 more: sessions.py 23 (_gained 41, from export_file's 37 and peek's 7; typed 13; _uncopied 4;

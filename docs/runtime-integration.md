@@ -1986,10 +1986,11 @@ them starts while the guard judges:
   and `status --ignore-submodules=all`. So git reads no configuration, attributes file of the git folder's, hook or
   promisor of the checkout's or the user's, and a filter a `.gitattributes` names has no driver there: the file is
   kept as its bytes. The commit and its journal ref go to a bare repository of synthesis's own for
-  that checkout, which borrows the checkout's objects: the hook's under `~/.synthesis/v5/state/journal/`, which no
-  agent's shell writes, and a command's own under `~/.synthesis/v5/board/journal/`, which the agent's sandbox lets it
-  write. A store is begun anew every 14 days and one more than 28 days old goes, so a snapshot is kept 14 days at
-  least. The
+  that checkout, which borrows the checkout's objects. It lies under `~/.synthesis/v5/state/journal/`, which no
+  agent's shell writes, and so does the temporary git directory: git reads settings there, and a shell that could
+  write them could have git start a program with the hook's rights. Only a command inside a sandbox, which may not
+  write there, uses `~/.synthesis/v5/board/journal/`, and it has no more rights than that shell. A store is begun
+  anew every 14 days and one more than 28 days old goes, so a snapshot is kept 14 days at least. The
   checkout's own index, refs, objects and stash list are untouched; a checkout whose objects are missing gives no
   snapshot and asks no remote. Snapshot refs earlier releases kept in the checkout go once 14 days old, at a command's
   own snapshot.

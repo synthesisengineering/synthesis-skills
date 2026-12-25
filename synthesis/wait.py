@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from synthesis import board, paths
@@ -97,7 +98,8 @@ def live(session_id: str = "") -> list[dict]:
     over: list = []
     found = held(session_id, over)
     for file in over:
-        file.unlink(missing_ok=True)
+        with suppress(OSError):  # one that cannot be taken away counts no more for that: it is over
+            paths.remove(file)
     return found
 
 
@@ -142,7 +144,7 @@ def wake(target, run=subprocess.run) -> str:
         failed = type(exc).__name__
     if failed is None:
         return "woken through its own harness"
-    board._wake(target.session).unlink(missing_ok=True)  # nothing was queued, so the next message tries again
+    paths.remove(board._wake(target.session))  # nothing was queued, so the next message tries again
     return f"it could not be woken ({failed})"
 
 
@@ -214,7 +216,7 @@ def _watch(session_id: str, what: str, until: float, seconds: float, every: floa
             left = until - now
             time.sleep(max(0.05, min(every, left - edge)) if left > edge else min(every, left, 0.05))
     finally:
-        held.unlink(missing_ok=True)
+        paths.remove(held)
 
 
 def main(argv: list[str], session_id: str) -> int:
@@ -238,13 +240,11 @@ def main(argv: list[str], session_id: str) -> int:
             print('say why no answer is awaited, in a sentence of 300 characters at most: synthesis wait none "<why>"', file=sys.stderr)
             return 2
         try:
-            (paths.board() / "waits").mkdir(parents=True, exist_ok=True)
             listed = paths.board() / "waits" / "none.jsonl"
             if listed.is_file() and listed.stat().st_size > 1 << 20:  # the check reads the last 64 KB: older statements are not kept
                 kept = listed.read_bytes()[-65000:]
-                listed.with_suffix(".tmp").write_bytes(kept[kept.find(b"\n") + 1:])
-                os.replace(listed.with_suffix(".tmp"), listed)
-            with open(listed, "a", encoding="utf-8") as log:
+                paths.write_bytes(listed, kept[kept.find(b"\n") + 1:])
+            with paths.append(listed) as log:
                 log.write(json.dumps({"session": session_id, "at": time.time(), "why": why}) + "\n")
         except OSError as exc:
             print(f"{paths.board() / 'waits' / 'none.jsonl'} cannot be written ({exc.strerror or exc}), so nothing is stated", file=sys.stderr)
@@ -254,7 +254,7 @@ def main(argv: list[str], session_id: str) -> int:
     if args.kind == "clear":  # a note has no process whose end takes it down: its own seat does, and a watcher's record is not a note
         gone = [w for w in live(session_id) if w["session"] == session_id and not w.get("pid") and args.target in ("", w["what"])]
         for w in gone:
-            w["record"].unlink(missing_ok=True)
+            paths.remove(w["record"])
         print("\n".join(f"cleared: {w['what']}" for w in gone) or "this session holds no note" + f" {args.target!r}" * bool(args.target))
         return 0
     try:  # `span` refuses a bound it cannot keep and `attempt` a command it cannot start: each says why, and the wait exits 2

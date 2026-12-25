@@ -200,15 +200,25 @@ Setup changes only these keys in `~/.codex/config.toml`, after copying the file 
   nowhere beside them. In `~/.synthesis/v5`: `board`, `outbox`, `state/requests` (the requests
   the principal answers), `state/autopilot` (an unattended run), `sync-watermarks`,
   `rituals/history.jsonl`, `rituals/lapse.lock`, `teardown.jsonl` and `audio/freebusy.json`;
-  beside it, `~/.synthesis/chief-of-staff/holds`. One list names them (`paths.WRITABLE` and
-  `sandbox.WRITABLE_BESIDE`). Setup makes each, since a sandbox lets a session write in a
-  place, never make it, and refuses one that lies behind a link: Codex starts no command at all
-  while a place it may write does. A release that adds a place grants it in the same config
-  itself, where setup had granted the board before. The hook, which runs outside the sandbox,
-  takes off a link it finds in place of a folder it uses there, and writes through none.
-  The archive of transcripts stays sealed: `synthesis sessions prompts` reads what was typed
-  since the last export from each harness's own records and writes nothing. Whether audio is
-  allowed (`synthesis audio on` and `off`) is the principal's to set outside the sandbox.
+  beside it, `~/.synthesis/chief-of-staff/holds`. One list names them (`paths.places`). Setup
+  makes each, since a sandbox lets a session write in a place, never make it, and refuses one
+  that lies behind a link: Codex starts no command at all while a place it may write does. A
+  release that adds a place grants it in the same config itself, where setup had granted the
+  board before, and changes nothing else there. The archive of transcripts stays sealed:
+  `synthesis sessions prompts` reads what was typed since the last export from each harness's
+  own records and writes nothing. Whether audio is allowed (`synthesis audio on` and `off`) is
+  the principal's to set outside the sandbox.
+- Nothing of synthesis's is written through a link in those places. A sandboxed shell can put
+  one where any folder or file there was, and the hook, a commit and the principal's own
+  commands run outside the sandbox: through it they would write, mark or delete what it leads
+  to, the approval records or a harness's settings among them. So each folder there is opened by
+  its own name and a link refused, and no SQLite database is kept there, since SQLite acts on a
+  journal that lies beside one. A planted link cannot be told from one the principal made, such
+  as a board moved to a synced drive: a session's start says in one line that a link stands
+  there, `synthesis doctor` names each on its `links` line, and the guard goes on answering.
+  What this does not cover: a link is still read through; a pipe in the place of a file makes
+  the command that reads it wait (the guard itself then blocks, after 4 seconds); and git or
+  another program run outside the sandbox acts on what a session wrote in a workspace.
 
 Other keys, including feature keys the Codex app writes itself, are never touched. A
 rerun changes nothing.
@@ -238,8 +248,8 @@ Only `setup.py sandbox-pilot --start` opens Claude Code. It repeats both checks 
 the launching terminal and passes this release's managed settings directly as
 `--settings` for that session. It sends no prompt and writes no settings. Neither a
 preflight nor a clean exit proves the sandbox held. Run `synthesis doctor --seal`
-in the session and verify a day's ordinary work. Then check a session in the
-desktop app's Code tab and confirm that Codex runs the guard's hooks inside its sandbox.
+in the session, verify a day's ordinary work, and confirm that Codex runs the guard's
+hooks inside its sandbox.
 Only then run `setup.py sandbox`. It makes the Codex profile in `config.toml` read-only where
 the guard trusts it, and it alone prints the one command that installs each file. Each
 command first checks the staged file's SHA-256 against the bytes setup staged, so a copy
@@ -250,6 +260,16 @@ and again when a release changes a file; setup prints each with its digest in pl
 ```bash
 shasum -a 256 < ~/.synthesis/v5/install/managed-settings.json | grep -qxF '<sha256>  -' && sudo install -d -o root -g wheel -m 755 "/Library/Application Support/ClaudeCode" && sudo install -o root -g wheel -m 644 ~/.synthesis/v5/install/managed-settings.json "/Library/Application Support/ClaudeCode/managed-settings.json"
 shasum -a 256 < ~/.synthesis/v5/install/requirements.toml | grep -qxF '<sha256>  -' && sudo install -d -o root -g wheel -m 755 /etc/codex && sudo install -o root -g wheel -m 644 ~/.synthesis/v5/install/requirements.toml /etc/codex/requirements.toml
+```
+
+Install Claude Code's file first, and check it before Codex's. Only a session started in a
+terminal takes settings of its own, so the desktop app's Code tab, which reads the same
+managed settings, cannot be tried before the file is there. Right after the install, open a
+new session in the Code tab, run `synthesis doctor --seal` in it and do some ordinary work. If
+that fails, the principal takes the file away, and a new session runs as before:
+
+```bash
+sudo rm "/Library/Application Support/ClaudeCode/managed-settings.json"
 ```
 
 - Claude Code's managed settings,

@@ -185,11 +185,10 @@ def keep_busy(answer: dict, read_at: datetime | None = None) -> dict:
     record = {"read_at": (read_at or datetime.now(timezone.utc)).astimezone(zone).isoformat(timespec="seconds"),
               "from": first.isoformat(timespec="seconds"), "through": last.isoformat(timespec="seconds"), "not_read": not_read,
               "busy": [[s.isoformat(timespec="seconds"), e.isoformat(timespec="seconds")] for s, e in busy if s and e and s < e]}
-    # In the file itself, never through a link: a sandboxed session may write this one file (paths.WRITABLE) and none
-    # beside it. Read half written it is no record, and audio stays quiet.
-    folder().mkdir(parents=True, exist_ok=True)
-    kept = os.open(folder() / "freebusy.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o666)
-    with open(kept, "w", encoding="utf-8") as file:
+    # In the file itself: a sandboxed session may write this one file (paths.WRITABLE) and none beside it. Read half
+    # written it is no record, and audio stays quiet.
+    with paths.append(folder() / "freebusy.json") as file:
+        file.truncate(0)
         file.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
     return record
 

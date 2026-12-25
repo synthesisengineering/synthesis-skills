@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import unicodedata
@@ -49,6 +50,22 @@ def requests() -> Path:
 # file. Nothing here grants anything. Whatever else a command writes in the home needs a run outside the sandbox.
 WRITABLE = ("board", "outbox", "state/requests", "state/autopilot", "sync-watermarks", "rituals/history.jsonl", "rituals/lapse.lock",
             "teardown.jsonl", "audio/freebusy.json")
+WRITABLE_BESIDE = ("chief-of-staff/holds",)  # and under ~/.synthesis: the calendar holds, which a session records itself
+
+
+def places() -> list:
+    """Each folder and file of synthesis's own that a sandboxed agent writes. Such a shell can put a link in the place of
+    any of them, at any moment, so synthesis writes, marks and removes there by the functions below alone (`_folder`)."""
+    return [home() / name for name in WRITABLE] + [Path.home() / ".synthesis" / name for name in WRITABLE_BESIDE]
+
+
+def links() -> list:
+    """The links that stand in one of those places, or in the place of one of the board's own folders and files: nothing is
+    written through one, so what belongs there is not kept. A session's start and the doctor name them."""
+    found = places()
+    with contextlib.suppress(OSError):  # no board yet, or one that cannot be listed
+        found += [] if board().is_symlink() else sorted(board().iterdir())
+    return [p for p in found if os.path.islink(p)]
 
 
 # Each sealed record's name in state/, where releases before the sandbox kept it, and its name in approvals/: the
@@ -197,72 +214,134 @@ def read_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _folder(folder: Path) -> int:
-    """The folder a state file goes into, made where it is missing, and open. In a place a sandboxed agent writes
-    (WRITABLE) each folder is opened by its own name, never through a link: such a shell can put a link in a folder's
-    place, and the hook, which has full access, would write wherever it led, the approval records among them."""
-    top = home()
-    below = folder.parts[len(top.parts):] if any(inside(str(folder), str(top / place)) for place in WRITABLE) else ()
-    start = top if below else folder
-    start.mkdir(parents=True, exist_ok=True)
-    held = os.open(start, os.O_RDONLY | os.O_DIRECTORY)
+def _folder(folder: Path, make: bool = True) -> int:
+    """A folder of synthesis's own, open, and made where it is missing. From a place a sandboxed agent writes (`places`) on
+    down, each folder is opened by its own name in the one above, never through a link: whoever writes there has only the
+    sandbox's rights, and the hook, a commit or a person's own command, which has them all, would write, mark or remove
+    wherever the link led, the approval records among them (2026-12-24, a review)."""
+    place = next((p for p in places() if folder.parts[:len(p.parts)] == p.parts), None)
+    where, below = (place.parent, folder.parts[len(place.parts) - 1:]) if place else (folder, ())
+    if make:
+        where.mkdir(parents=True, exist_ok=True)
+    held = os.open(where, os.O_RDONLY | os.O_DIRECTORY)
     for name in below:
-        above = held
+        above, where = held, where / name
         try:
-            held = _into(name, above)
+            held = _into(name, above, make)
         except OSError as exc:
-            import errno  # here alone: every hook call loads this module
-            if exc.errno in (errno.ELOOP, errno.ENOTDIR):  # what the system answers for a link
-                raise OSError(exc.errno, "a link or a file is where synthesis keeps a folder, so nothing was written: take it "
-                              "away", str(folder)) from None
-            raise
+            raise _no_link(exc, where) from None
         finally:
             os.close(above)
     return held
 
 
-def _into(name: str, above: int) -> int:
-    """A folder by its name in an open one, never through a link, made where it is missing."""
+def _into(name: str, above: int, make: bool) -> int:
+    """A folder by its name in an open one, never through a link, made its owner's alone where it is missing."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
+        return os.open(name, flags, dir_fd=above)
     except FileNotFoundError:
-        try:
-            os.mkdir(name, dir_fd=above)
-        except FileExistsError:  # another session made it meanwhile
-            pass
-        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
+        if not make:
+            raise
+        with contextlib.suppress(FileExistsError):  # another session made it meanwhile
+            os.mkdir(name, 0o700, dir_fd=above)
+        return os.open(name, flags, dir_fd=above)
 
 
-def take_links_off() -> None:
-    """Remove each link that stands where the hook reads records and clears old ones in a place a sandboxed agent writes:
-    it would do both, with full access, wherever the link led. Synthesis puts no link there. The board's own place is
-    left: nothing is written through it (`_folder`), and what lies in it then is not the board's."""
+def _no_link(exc: OSError, where: Path) -> OSError:
+    """The refusal by the whole path, which a call in an open folder does not say; for a link, with what to do."""
+    import errno  # here alone: every hook call loads this module
+    if exc.errno in (errno.ELOOP, errno.ENOTDIR):  # what the system answers for a link that is not followed
+        return OSError(exc.errno, "a link or a file is where synthesis keeps a folder or a file of its own, so nothing was "
+                       "written: take it away", str(where))
+    return OSError(exc.errno, exc.strerror, str(where)) if exc.errno else exc
+
+
+@contextlib.contextmanager
+def within(path: Path, make: bool = True):
+    """The folder of a file of synthesis's own, open (`_folder`): what is done to the file there is done by its name."""
+    folder = _folder(path.parent, make)
     try:
-        for place in [state() / "requests", state() / "autopilot"] + ([] if board().is_symlink() or not board().is_dir() else [*board().iterdir()]):
-            if place.is_symlink():
-                place.unlink(missing_ok=True)
-    except OSError:  # one that cannot be taken off stays, and nothing is written through it
-        pass
+        yield folder
+    except OSError as exc:
+        raise _no_link(exc, path) from None
+    finally:
+        os.close(folder)
 
 
 def write_json(path: Path, data: dict, *, compact: bool = False) -> None:
-    """Replace a small state file atomically, so a reader never sees half of it; a write that fails leaves no
-    temporary file beside it. Each call writes a temporary file of its own: named for the process alone, two
-    threads of one process shared it, and a reader could find half a file (2026-11-13, a review)."""
+    """Replace a small state file atomically (`write_bytes`)."""
+    write_bytes(path, json.dumps(data, sort_keys=True, **({"separators": (",", ":")} if compact else {"indent": 1})).encode())
+
+
+def write_bytes(path: Path, data: bytes, mode: int = 0o666, new: bool = False) -> None:
+    """Replace a small file atomically, so a reader never sees half of it; a write that fails leaves no temporary file
+    beside it. Each call writes a temporary file of its own: named for the process alone, two threads of one process
+    shared it, and a reader could find half a file (2026-11-13, a review). With `new` it takes no other file's place:
+    FileExistsError where one is there."""
     mine = object()  # at an address no other call has while this one runs
-    tmp, formatting = f".{path.name}.{os.getpid()}.{id(mine):x}.tmp", {"separators": (",", ":")} if compact else {"indent": 1}
-    body = json.dumps(data, sort_keys=True, **formatting)
-    folder = _folder(path.parent)
-    try:
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=folder), "w", encoding="utf-8") as made:
-            made.write(body)
-        os.replace(tmp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
-    finally:
+    tmp = f".{path.name}.{os.getpid()}.{id(mine):x}.tmp"
+    with within(path) as folder:
         try:
-            os.unlink(tmp, dir_fd=folder)
-        except FileNotFoundError:  # gone already where the replace was made
-            pass
-        os.close(folder)
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode, dir_fd=folder), "wb") as made:
+                made.write(data)
+            if new:  # the name itself, never what a link in its place would lead to
+                os.link(tmp, path.name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+            else:
+                os.replace(tmp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
+        finally:
+            with contextlib.suppress(FileNotFoundError):  # gone already where the replace was made
+                os.unlink(tmp, dir_fd=folder)
+
+
+def append(path: Path, mode: int = 0o666):
+    """A log or a lock of synthesis's own, open to read and add to, and made where it is missing: a regular file in its own
+    place, never what a link there leads to nor a pipe that would keep its opener waiting."""
+    with within(path) as folder:
+        for left in (2, 1, 0):
+            try:
+                held = os.open(path.name, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=folder)
+                break
+            except FileNotFoundError:  # macOS says so to one of two that make a file at once by its name in an open folder
+                if not left:
+                    raise
+        if os.fstat(held).st_mode & 0o170000 != 0o100000:
+            os.close(held)
+            raise OSError(22, "this is no regular file, so nothing was written: take it away")  # EINVAL
+        return open(held, "a+", encoding="utf-8")
+
+
+def touch(path: Path) -> None:
+    """Leave a mark: an empty file whose time is now."""
+    with append(path) as mark:
+        os.utime(mark.fileno())
+
+
+def remove(path: Path) -> bool:
+    """Take away a file of synthesis's own, or a link in its place, never what the link leads to. Whether one was there."""
+    try:
+        with within(path, make=False) as folder:
+            os.unlink(path.name, dir_fd=folder)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def remove_tree(path: Path) -> None:
+    """Take away a folder of synthesis's own with all it holds, each entry by its name in its own open folder."""
+    def empty(name: str, above: int) -> None:
+        held = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
+        try:
+            for entry in os.listdir(held):
+                try:
+                    os.unlink(entry, dir_fd=held)
+                except (IsADirectoryError, PermissionError):  # a folder, as Linux and as macOS say it
+                    empty(entry, held)
+        finally:
+            os.close(held)
+        os.rmdir(name, dir_fd=above)
+    with within(path, make=False) as folder:
+        empty(path.name, folder)
 
 
 WAITS = "harness-approvals.json"  # what was last seen of each harness's hook approval

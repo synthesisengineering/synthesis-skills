@@ -38,13 +38,14 @@ LABELS = {"claude": "Claude Code's managed settings", "codex": "Codex's requirem
 # The sealed set as the design note's 4.1 lays out the synthesis home: the one list the two files, the doctor and the
 # probes read, so the folder move changes it here and nowhere else. A name with a dot is a file.
 APPROVALS = "approvals"
-SEALED = (APPROVALS, "install", "releases", "current", "bin", "git-hooks", "config.json", "sessions")
+SEALED = (APPROVALS, "install", "releases", "current", "bin", "git-hooks", "config.json", "sessions",
+          "state/journal")  # git reads the looks there with every right (checkout._look), and a session in ~ may write the state
 # Files beside the synthesis home, under ~/.synthesis, that a program run with full access reads, each sealed where it
 # lies, there or not (H1-F4): the inbox engine's config, which its scheduled purge reads (the IMAP host, the accounts,
 # the keychain item whose password it sends), and the fallback password beside it. F5b-4 adds its own files here.
 SEALED_FILES = ("inbox-cleanup/config.yaml", "inbox-cleanup/imap.secret")
-WRITABLE = paths.WRITABLE  # what a sandboxed agent writes in the synthesis home: the list the hook's own writes go by too
-WRITABLE_BESIDE = ("chief-of-staff/holds",)  # and under ~/.synthesis: the calendar holds, which a session records itself
+WRITABLE, WRITABLE_BESIDE, places = paths.WRITABLE, paths.WRITABLE_BESIDE, paths.places  # what a sandboxed agent writes of
+# synthesis's own: the one list both harnesses' rules name and synthesis's own writes go by
 STAGED = "install"  # where setup stages the two files: sealed, so no session changes one before it is installed
 WRITE_AREA = ("~/workspaces", "~/.Trash")  # Claude Code's beyond a session's own folders and temp (the ruling on D8)
 PROJECT = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json")  # what any repository sets for Claude Code:
@@ -56,11 +57,6 @@ MATCHER = ("Bash|bash|exec_command|write_stdin|exec|shell|shell_command|local_sh
            "NotebookEdit|write_file|edit_file|apply_patch|mcp__.*")
 
 
-def places() -> list:
-    """Each folder and file of synthesis's own that a sandboxed agent writes: the one list both harnesses' rules name."""
-    return [paths.home() / name for name in WRITABLE] + [Path.home() / ".synthesis" / name for name in WRITABLE_BESIDE]
-
-
 def make_places() -> None:
     """Make each of them (setup): a sandbox lets a session write in the folders and files its rules name, not beside them.
     One behind a link is refused: Codex starts no command at all while a place it may write lies behind one."""
@@ -69,10 +65,10 @@ def make_places() -> None:
         if link:
             raise OSError(f"{tilde(link)} is a link, and {tilde(place)}, where a sandboxed session keeps its records, lies behind it, so "
                           "nothing was set: Codex would then start no command. Put the folder or file itself there, then run this again")
-        folder = place.parent if "." in place.name else place
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if folder != place:
-            place.touch()
+        if "." in place.name:
+            paths.append(place).close()
+        else:
+            os.close(paths._folder(place))
 
 
 def tilde(path) -> str:

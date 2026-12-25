@@ -69,6 +69,10 @@ there with no item here fails:
   defaults, and one that does not parse makes the send and deploy guards block everything;
 - `board`: no board file is left under `state/`, where no session has read one since
   5.1.18;
+- `links`: no link stands in the place of a folder or file where a sandboxed agent may write,
+  nor of one of the board's own. Synthesis writes nothing through one, so what belongs there is
+  not kept, whether an agent's shell left the link or the person moved a folder and linked it
+  (the guard's sandbox);
 - `approvals`: the records an approval rests on are in the sealed `approvals/` and
   `install/` (the guard's sandbox, 5.25.0). One still in `state/`, or the installer's record
   in the synthesis home itself, is named as waiting for the next hook or `synthesis install`

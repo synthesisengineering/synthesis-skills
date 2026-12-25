@@ -373,8 +373,7 @@ def _tell(owner_id: str, sender: str, text: str) -> None:
     if mark.exists() and time.time() - mark.stat().st_mtime < TOLD_SECONDS:
         return
     board.notify(owner_id, sender or "synthesis", text)
-    mark.parent.mkdir(parents=True, exist_ok=True)
-    mark.touch()
+    paths.touch(mark)
 
 
 def label(sid: str) -> str:

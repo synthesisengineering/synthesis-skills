@@ -279,7 +279,7 @@ def cmd_close(args) -> int:
     claimed = os.path.realpath(path)
     board.release(session, [claimed])
     if _read_pointer(session).get("plan") == str(path):
-        _pointer_file(session).unlink()
+        paths.remove(_pointer_file(session))
     print(f"closed as {status}: {path}\nnext: send the completion alert and the completion report")
     return 0
 
@@ -434,7 +434,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--plan", required=True)
     s.set_defaults(fn=cmd_takeover)
     args = p.parse_args(argv)
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except OSError as exc:  # the run's pointer, or its plan
+        return _fail(f"refused: {exc}")
 
 
 if __name__ == "__main__":

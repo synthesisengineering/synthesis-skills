@@ -50,6 +50,7 @@ DESIGN_DENY = [
     "Edit(~/.synthesis/v5/approvals/**)", "Edit(~/.synthesis/v5/install/**)",
     "Edit(~/.synthesis/v5/releases/**)", "Edit(~/.synthesis/v5/current/**)", "Edit(~/.synthesis/v5/bin/**)",
     "Edit(~/.synthesis/v5/git-hooks/**)", "Edit(~/.synthesis/v5/config.json)", "Edit(~/.synthesis/v5/sessions/**)",
+    "Edit(~/.synthesis/v5/state/journal/**)",  # beyond the note: where git, run with every right, reads the snapshots' own settings
     # the inbox engine's config and fallback password, which its scheduled purge reads with full access (H1-F4)
     "Edit(~/.synthesis/inbox-cleanup/config.yaml)", "Edit(~/.synthesis/inbox-cleanup/imap.secret)",
     "Edit(~/.claude/settings.json)", "Edit(~/.claude/settings.local.json)",

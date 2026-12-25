@@ -2407,14 +2407,27 @@ def test_a_release_leaves_a_codex_config_that_setup_gave_no_board(releasing, cap
     assert step() == 0 and capsys.readouterr().out == "codex hooks: declared\n" and config.read_text(encoding="utf-8") == own
 
 
+def test_a_release_changes_nothing_else_of_codexs_settings(releasing, capsys):
+    """What setup would set right is setup's to set: a release grants the places it adds and leaves the rest as it finds it."""
+    config, step = releasing
+    drifted = config.read_text(encoding="utf-8").replace("98304", "1000").replace("[features]\nhooks = true\n", "[features]\nhooks = false\n")
+    config.write_text(drifted, encoding="utf-8")
+    assert step() == 0
+    after = config.read_text(encoding="utf-8")
+    assert "sync-watermarks" in after and all(line in after.splitlines() for line in drifted.splitlines())
+    held = setup.doctor.read_toml(after)
+    assert held["project_doc_max_bytes"] == 1000 and held["features"] == {"hooks": False} and "sandbox_mode" not in held
+
+
 def test_a_release_names_a_place_that_lies_behind_a_link_and_grants_none(releasing, capsys, tmp_path):
-    """The hooks it had declared are still named, then why the places were not granted, on one line."""
+    """The hooks it had declared are named, then why the places were not granted, on one line. It is the person's own
+    arrangement, which the doctor names too, so the release is no less complete for it."""
     config, step = releasing
     before = config.read_text(encoding="utf-8")
     (tmp_path / "synced").mkdir()
     setup.paths.home().mkdir(parents=True, exist_ok=True)
     (setup.paths.home() / "sync-watermarks").symlink_to(tmp_path / "synced")
-    assert step() == 1 and config.read_text(encoding="utf-8") == before
+    assert step() == 0 and config.read_text(encoding="utf-8") == before
     declared, why = capsys.readouterr().out.splitlines()
     assert declared == "codex hooks: declared" and why.startswith("codex config: ") and "sync-watermarks is a link" in why
 

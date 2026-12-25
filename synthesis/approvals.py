@@ -229,25 +229,16 @@ def stage_send(kind: str, subject, batch=None) -> str:
     folder = paths.requests()
     now = time.time()
     for old in folder.glob("*.send-draft"):
-        try:
+        with contextlib.suppress(OSError):
             if old.lstat().st_mtime < now - START_SECONDS:
-                old.unlink()
-        except FileNotFoundError:
-            pass
+                paths.remove(old)
     reference = digest(kind, [me, subject])
     data = {"at": now, "kind": kind, "session": me, "subject": subject}
     if batch is not None:
         data["batch"] = batch
     # A preview can include the complete private message. Only its owner may read the staged copy.
-    import tempfile
-    folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False) as draft:
-        try:
-            json.dump(data, draft, sort_keys=True, separators=(",", ":"), allow_nan=False)
-            draft.flush()
-            os.replace(draft.name, folder / (reference + ".send-draft"))
-        finally:
-            Path(draft.name).unlink(missing_ok=True)
+    text = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    paths.write_bytes(folder / (reference + ".send-draft"), text.encode(), 0o600)
     return reference
 
 
@@ -445,9 +436,9 @@ def _expire() -> None:
             if data and float(data.get("at", 0)) <= now <= _ends(path.stem, data) + START_SECONDS:
                 continue
             unanswered = path.parent in asks and not (spent / path.name).exists()
-            path.unlink()
-            _outcome(path.stem, data if unanswered else {}, "expired")  # no answer came in its time: logged once it is gone
-        except (FileNotFoundError, PermissionError):
+            if paths.remove(path):
+                _outcome(path.stem, data if unanswered else {}, "expired")  # no answer came in its time: logged once it is gone
+        except OSError:
             pass
 
 
@@ -944,7 +935,7 @@ def _withdraw_one(code, me, reject):
         return f"No action is waiting on {code} in this chat. Check the provider receipt if it already started."
     paths.write_json(marker, {"session": me, "withdrawn": True, "rejected": reject, "left": []})
     for file in files:
-        file.unlink(missing_ok=True)
+        paths.remove(file)
     if reject:
         return f"Rejected {code} before dispatch. Do not retry or request the same action again."
     return f"Withdrew approval {code} before dispatch."
@@ -1007,7 +998,7 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         if dsh:  # no record of it can be on time, so the code is spent and its request goes, as an expired one does
             _outcome(code, data, "late", now)
             paths.write_json(answered_file, {"session": me, "left": []})
-            pending_file.unlink(missing_ok=True)
+            _drop(pending_file)
         return []
     shell, said = pending_file.parent == paths.requests(), []
     late, typed = now >= ends, now
@@ -1023,7 +1014,7 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         if reason == EXPIRED:
             _outcome(code, data, "late", now)
             paths.write_json(answered_file, {"session": me, "left": []})
-            pending_file.unlink(missing_ok=True)
+            _drop(pending_file)
             return []
     for entry in _entries(data):
         if prior and entry["digest"] not in prior["left"]:
@@ -1050,8 +1041,15 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         said[-1] += "." + then
     _outcome(code, data, "granted" if verified else "delayed", typed)
     paths.write_json(answered_file, {"left": [], "session": me})
-    pending_file.unlink(missing_ok=True)
+    _drop(pending_file)
     return said
+
+
+def _drop(pending: Path) -> None:
+    """Take an answered request away. Its answer is on record already, so a folder it cannot be taken from (a shell writes
+    there, and can put a link in its place) costs the answer nothing: the code is spent, whatever still lies there."""
+    with contextlib.suppress(OSError):
+        paths.remove(pending)
 
 
 def transcript(session: dict | None) -> str:
@@ -1324,8 +1322,8 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
                     # the ask ends here, and the retry files a new one instead of meeting this one until its day is over.
                     with contextlib.suppress(OSError):
                         first = showing(record, code, float(decision["asked"]), me, session=session, until=time.time())
-                        file.unlink()
-                        _outcome(code, data, "granted", first[0] if first else 0.0)
+                        if paths.remove(file):
+                            _outcome(code, data, "granted", first[0] if first else 0.0)
                 continue
             with alone():
                 if paths.read_json(file) != data or paths.read_json(_dir("answered") / f"{code}.json") != spent or time.time() > shown[0] + START_SECONDS:
@@ -1339,7 +1337,7 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
                     paths.write_json(file, {**rest[0], "also": rest[1:], "session": me, **({"moment": True} if _tied(data) else {}),
                                             **{k: data[k] for k in ("at", "record_end", "read_to", "told", "by", "call", "since") if k in data}})
                 else:
-                    file.unlink(missing_ok=True)
+                    paths.remove(file)
                 _row({**data, "kind": kind, "also": []}, "used", typed=shown[0])
                 return True
         except PermissionError as exc:
@@ -1365,7 +1363,8 @@ def void(kind: str, subject) -> list:
     for path in files:
         try:
             held = path.read_bytes()
-            path.unlink()
+            if not paths.remove(path):
+                continue
         except FileNotFoundError:
             continue
         except PermissionError as exc:
@@ -1415,25 +1414,12 @@ def put_back(items: list) -> None:
     """Put each (file, bytes) back whole, never over a file now in its place: written beside it first, then linked in,
     so an identical call never finds it half written (review round 2 of the spend order, finding 2)."""
     for path, data in items:
-        made = Path(path).with_name(f".{Path(path).name}.{os.getpid()}.back")
         try:
-            handle = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            paths.write_bytes(Path(path), data, 0o600, new=True)
         except OSError:
-            continue  # the folder is gone, or another put-back of it is under way
-        try:
-            try:
-                view = memoryview(data)
-                while view:  # a write may take only part
-                    view = view[os.write(handle, view):]
-            finally:
-                os.close(handle)
-            os.link(made, path)
-            if Path(path).parent == _dir("grants"):
-                _row(paths.read_json(path), "returned")  # the call was held after all: its use is taken back
-        except OSError:
-            pass  # a newer file of the same thing is in place: nothing to put back
-        finally:
-            made.unlink(missing_ok=True)
+            continue  # a newer file of the same thing is in place, or the folder is gone: nothing to put back
+        if Path(path).parent == _dir("grants"):
+            _row(paths.read_json(path), "returned")  # the call was held after all: its use is taken back
 
 
 def _spend(path: Path) -> bytes | None:

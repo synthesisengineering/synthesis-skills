@@ -14,7 +14,7 @@ import base64
 import fnmatch
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import os
 import time
 from dataclasses import asdict, dataclass, field
@@ -132,13 +132,19 @@ def sessions(*, strict: bool = False) -> list[Session]:
 
 def touch(session_id: str, **updates) -> Session:
     """Register or refresh a session; updates only the given fields, and never forgets a known harness."""
+    session = touched(session_id, **updates)
+    save(session)
+    return session
+
+
+def touched(session_id: str, **updates) -> Session:
+    """`touch`'s record before it is kept."""
     now = time.time()
     session = load(session_id) or Session(session=session_id, started=now)
     for key, value in updates.items():
         if value is not None and not (key == "harness" and value == "unknown" and session.harness):
             setattr(session, key, value)
     session.seen = now
-    save(session)
     return session
 
 
@@ -226,9 +232,7 @@ def _claim_lock(name: str = "claims.lock"):
     """One claim decision at a time, so two sessions can't both win the same path (with `wakes.lock`, a seat's one wake)."""
     import fcntl
 
-    path = paths.board() / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as handle:
+    with paths.append(paths.board() / name) as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
             yield
@@ -442,7 +446,8 @@ def woken(session_id: str, prompt: str) -> bool:
     that comes after that read is woken for anew, and one that came before it is in the read."""
     if prompt.strip() != NUDGE:
         return False
-    _wake(session_id).unlink(missing_ok=True)
+    with suppress(OSError):  # a record that cannot be taken away costs a later wake its nudge, never this prompt
+        paths.remove(_wake(session_id))
     return True
 
 
@@ -452,19 +457,23 @@ def _held(session_id: str, box: str, read_too: bool = False):
     return (f for f in sorted(_box(box).glob("*.json")) if read_too or not _read_marker(session_id, f.name).exists())
 
 
-def inbox(session_id: str, project: str = "", *, mark_read: bool = False, recent_hours: float = 0) -> list[dict]:
+def inbox(session_id: str, project: str = "", *, mark_read: bool = False, recent_hours: float = 0, others: list | None = None) -> list[dict]:
     """The session's unread messages, oldest first; with recent_hours, every message from that many hours
     back, read or not, so one that was cut or missed can be read again. Each carries its file name as `id`.
-    mark_read marks exactly the messages returned."""
+    mark_read marks exactly the messages returned. A file that holds no message, which any agent's shell can leave there,
+    goes into `others`: it once ended the hook that reads a prompt, and with it each approval typed in that chat."""
     boxes = [session_id] + ([f"project:{project}"] if project else [])
     since = time.time() - recent_hours * 3600 if recent_hours else None
     found = []
     for box in boxes:
         for file in _held(session_id, box, since is not None):
-            message = {**json.loads(file.read_text(encoding="utf-8")), "id": file.name}
-            if since is None or message.get("at", 0) >= since:
+            message = {**paths.read_json(file), "id": file.name}
+            if type(message.get("at")) not in (int, float) or not all(isinstance(message.get(k), str) for k in ("from", "text")):
+                if others is not None:
+                    others.append(file)
+            elif since is None or message["at"] >= since:
                 found.append(message)
-    found.sort(key=lambda m: m.get("at", 0))
+    found.sort(key=lambda m: m["at"])
     if mark_read:
         mark_read_messages(session_id, found)
     return found
@@ -567,9 +576,8 @@ def carried_ids(project: str, folder) -> list:
 def mark_carried(project: str, ids) -> None:
     """These carried messages have been shown on this Mac: none is shown again here."""
     shown = paths.board() / "carried-shown" / _session_file(project).stem
-    shown.mkdir(parents=True, exist_ok=True)
     for message_id in ids:
-        (shown / message_id).touch()
+        paths.touch(shown / message_id)
 
 
 def _read_marker(session_id: str, name: str) -> Path:
@@ -579,9 +587,7 @@ def _read_marker(session_id: str, name: str) -> Path:
 def mark_read_messages(session_id: str, messages: list) -> None:
     """Mark only these messages read: a message is read once it has been shown, never before."""
     for m in messages:
-        marker = _read_marker(session_id, m["id"])
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.touch()
+        paths.touch(_read_marker(session_id, m["id"]))
 
 
 def marking_refused(session_id: str, carried_for: str = ""):
@@ -592,10 +598,9 @@ def marking_refused(session_id: str, carried_for: str = ""):
     folders += [paths.board() / "carried-shown" / _session_file(carried_for).stem] if carried_for else []
     try:
         for folder in folders:
-            folder.mkdir(parents=True, exist_ok=True)
             probe = folder / f".probe-{os.getpid()}"
-            probe.touch()
-            probe.unlink()
+            paths.touch(probe)
+            paths.remove(probe)
     except OSError as exc:
         return exc
     return None

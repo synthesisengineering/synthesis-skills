@@ -86,7 +86,8 @@ def main(argv=None) -> int:
                 print("nothing a test set up is left in place")
             return 0
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a+b") as log:  # appended to, never written again
+        # Appended to, never written again, and never through a link, which a sandboxed agent's shell could put there.
+        with open(path, "a+b", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o666)) as log:
             fcntl.flock(log, fcntl.LOCK_EX)  # one writer at a time: two sessions may end their tests together
             log.seek(0)
             before = log.read()

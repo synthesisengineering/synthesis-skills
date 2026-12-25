@@ -908,17 +908,19 @@ def move_board(home: Path) -> list:
     return moved
 
 
-def move_approvals(home: Path) -> list:
+def move_approvals(home: Path, take_lines: bool = True) -> list:
     """The sealed records live in approvals/ and install/ since the guard's sandbox (the principal's rulings of
     2026-11-15), where only the hook and the installer write. What a release before kept in state/, and the approved
     commit lines the config placed beside the commit policy, move there once (`paths.moved`): by the first install to switch
-    or hook to find them. After that a file in an old place is a shell's and stays where it is. Nothing is deleted: a
-    name already taken in the new place keeps it, and the old copy goes to the archive. Returns what moved."""
+    or hook to find them. After that a file in an old place is a shell's and stays where it is. The approved lines, which
+    lay where an agent writes, come in with `take_lines` alone, at an install the principal approved: the hook begins their
+    store empty, and each line is asked for again. Nothing is deleted: a name already taken in the new place keeps it, and
+    the old copy goes to the archive. Returns what moved."""
     home = Path(home)
     if paths.moved(home):
         return []
     try:
-        old = paths.old_line_allowances(paths.config())
+        old = paths.old_line_allowances(paths.config()) if take_lines else None
     except (OSError, ValueError):
         old = None
     lines, stamp, moved = paths.read_json(old).get("lines") if old else None, time.strftime("%Y%m%dT%H%M%S"), []
@@ -935,8 +937,8 @@ def move_approvals(home: Path) -> list:
 
 def _merge(old: Path, new: Path, archive: Path) -> None:
     if not os.path.lexists(new):
-        new.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(old, new)
+        with paths.within(new) as folder:
+            os.rename(old, new.name, dst_dir_fd=folder)
         return
     if old.is_dir() and not old.is_symlink():
         for child in sorted(old.iterdir()):
@@ -944,7 +946,7 @@ def _merge(old: Path, new: Path, archive: Path) -> None:
         old.rmdir()
         return
     if old.suffix == ".jsonl":
-        with new.open("a", encoding="utf-8") as log:
+        with paths.append(new) as log:
             log.write(old.read_text(encoding="utf-8"))
     elif old.suffix == ".json" and new.parent.name == "sessions":
         a, b = paths.read_json(old), paths.read_json(new)

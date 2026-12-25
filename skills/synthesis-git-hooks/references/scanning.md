@@ -183,7 +183,9 @@ writes (the guard's sandbox): the check, which runs in the agent's shell, files 
 and never writes it, and the hook adds the line once the session's record shows the
 principal typing its code. A store an older release kept elsewhere (`line_allowances` in
 `config.json`, or beside the commit policy) was merged into it once, by the first install
-or hook after the change. A shell command or a file-edit tool that writes it is refused.
+after the change. A hook that finds that older layout first begins the store empty, and
+each line is approved again: a sandboxed shell may write where the older store lay. A shell
+command or a file-edit tool that writes the store is refused.
 
 A line that leaks is removed: what it discloses, not only the flagged word. Reviewed
 `allowlist_lines` and the ledger stay the principal's tools for whole classes of lines.

@@ -368,9 +368,11 @@ def test_a_snapshot_keeps_its_commit_and_ref_out_of_the_checkout_and_reads_back_
     assert checkout.show(sha + "^2", str(world.repo / "b.txt")) == b"bee\nsting\n"  # what the index held
 
 
-def test_the_hooks_snapshot_is_kept_in_the_state_and_a_commands_in_the_board(world, monkeypatch):
-    """The hook keeps its snapshots where no agent's shell writes (the state); a command's own claim, release or commit,
-    in the agent's own process, keeps them in the board, which it may write. Each reads back."""
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes a folder whatever its mode")
+def test_a_snapshot_is_kept_in_the_state_and_in_the_board_only_by_a_command_that_may_not_write_there(world, monkeypatch):
+    """The hook, and a command run outside a sandbox, keep their snapshots where no agent's shell writes (the state), since
+    git reads settings in the folder a look is made in. An agent's own claim, release or commit inside its sandbox, which
+    keeps the state from it, uses the board. Each reads back."""
     from synthesis import approvals, paths
     _changed(world)
     hooks = checkout.snapshot(str(world.repo), "session start", "S-probe", untracked=False)  # in the hook, as the conftest says
@@ -378,9 +380,17 @@ def test_the_hooks_snapshot_is_kept_in_the_state_and_a_commands_in_the_board(wor
     monkeypatch.setattr(approvals, "IN_HOOK", False)
     (world.repo / "a.txt").write_text("one\ntwo\nthree\n", encoding="utf-8")
     commands = checkout.snapshot(str(world.repo), "claim", "S-probe")
-    assert list((paths.board() / "journal").glob(f"*/*/refs/synthesis/journal/*-{commands[:10]}"))
+    assert list((paths.state() / "journal").glob(f"*/*/refs/synthesis/journal/*-{commands[:10]}")) and not (paths.board() / "journal").exists()
+    (world.repo / "a.txt").write_text("four\n", encoding="utf-8")
+    (paths.state() / "journal").chmod(0o500)  # what a sandbox does
+    try:
+        inside = checkout.snapshot(str(world.repo), "claim", "S-probe")
+    finally:
+        (paths.state() / "journal").chmod(0o700)
+    assert list((paths.board() / "journal").glob(f"*/*/refs/synthesis/journal/*-{inside[:10]}"))
     assert checkout.show(hooks, str(world.repo / "a.txt")) == b"one\ntwo\n"
     assert checkout.show(commands, str(world.repo / "a.txt")) == b"one\ntwo\nthree\n"
+    assert checkout.show(inside, str(world.repo / "a.txt")) == b"four\n"
 
 
 def test_the_refs_earlier_releases_kept_in_the_checkout_go_once_old_by_a_commands_own_git(world, monkeypatch):

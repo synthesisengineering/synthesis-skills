@@ -83,13 +83,13 @@ def _fit(rec: dict) -> dict:
     return rec
 
 
-def tighten(p: Path, want: int = 0o600) -> None:
+def tighten(fd: int, want: int = 0o600) -> None:
     """Keep the ledger private. Hold purposes name meetings, colleagues and
     clients; the mode is enforced on every write because the file outlives the
     umask that made it."""
     try:
-        if os.stat(p).st_mode & 0o777 != want:
-            os.chmod(p, want)
+        if os.fstat(fd).st_mode & 0o777 != want:
+            os.fchmod(fd, want)
     except OSError:
         pass
 
@@ -103,13 +103,25 @@ def append_event(rec: dict) -> dict:
                          "cap even after trimming free text. Shorten the structured fields.")
     p = log_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    # A sandboxed agent's shell writes in this folder: neither it nor the
+    # ledger is opened through a link such a shell could put in its place.
+    folder = os.open(p.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        os.write(fd, blob)          # one write, under PIPE_BUF -> atomic
+        for left in (2, 1, 0):
+            try:
+                fd = os.open(p.name, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+                break
+            except FileNotFoundError:   # macOS says so to one of two that make a file at once by its name in an open folder
+                if not left:
+                    raise
+        try:
+            os.write(fd, blob)      # one write, under PIPE_BUF -> atomic
+            tighten(fd)
+        finally:
+            os.close(fd)
+        tighten(folder, 0o700)
     finally:
-        os.close(fd)
-    tighten(p)
-    tighten(p.parent, 0o700)
+        os.close(folder)
     return rec
 
 
@@ -345,7 +357,10 @@ def main(argv=None) -> int:
             out.setdefault("expires", "end-of-day")
             if a.recurring:
                 out["recurring"] = True
-        written = append_event(out)
+        try:
+            written = append_event(out)
+        except OSError as exc:
+            raise SystemExit(f"holds_state: not recorded, the ledger cannot be written ({exc})") from None
         print("recorded %s %s%s" % (a.event, a.id, " for %s only" % a.instance if a.instance else ""))
         if written.get("purpose", "").endswith("…[trimmed]"):
             print("  note: purpose trimmed to fit the atomic-append bound")

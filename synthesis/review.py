@@ -303,7 +303,8 @@ def installed(report, config, home: Path, fetch: bool) -> None:
         return [doctor.check_codex_features(toml), doctor.check_codex_doc_bytes(toml), doctor.check_codex_board(toml, home / "board",
                 home / "approvals", home / "outbox", sandbox.places()), doctor.check_codex_nested_hooks(paths.codex_home())]
     checks = [("runtime", lambda: doctor.check_runtime(home)), ("config", lambda: doctor.check_config(home)),
-              ("board", lambda: doctor.check_board(home)), ("approvals", lambda: doctor.check_approvals_layout(home))]
+              ("board", lambda: doctor.check_board(home)), ("links", lambda: doctor.check_links(paths.links())),
+              ("approvals", lambda: doctor.check_approvals_layout(home))]
     if (home / "bin" / "synthesis-hook").is_file():  # when it is missing, the runtime's line says so
         checks += [("hook script", lambda: doctor.check_hook_script(home)), ("hook interpreter", lambda: doctor.check_interpreter(home))]
     checks += [("home paths", lambda: doctor.check_home_paths([home / "config.json", *rituals.workspace_files()])), ("outbox", lambda: doctor.check_outbox(

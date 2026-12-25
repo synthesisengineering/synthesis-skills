@@ -276,8 +276,8 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
   own, so no configuration, hook, filter or promisor of the checkout's or the user's starts a program; a file
   whose attributes name a filter is kept as its bytes. The snapshot's commit and its ref, under
   `refs/synthesis/journal/`, are kept outside the checkout, in a bare repository of synthesis's own for that
-  checkout that borrows its objects (the session start's in `~/.synthesis/v5/state/journal/`, a claim's, a
-  release's and a commit's in `~/.synthesis/v5/board/journal/`), at least 14 days, and its journal line as long;
+  checkout that borrows its objects (in `~/.synthesis/v5/state/journal/`, or in `~/.synthesis/v5/board/journal/`
+  for a command inside a sandbox, which may not write the first), at least 14 days, and its journal line as long;
   snapshot refs earlier releases kept in the checkout itself go once 14 days old. `synthesis journal <path>` lists
   the snapshots holding a file or naming it as not kept, and `synthesis journal --show <sha> <path>` writes it back
   byte for byte.

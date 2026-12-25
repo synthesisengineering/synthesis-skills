@@ -271,10 +271,11 @@ def test_helper_holds_are_answerable_by_its_native_parent(call, monkeypatch):
         assert tab_use.owned(db, "CODEX_THREAD_ID-chat") == []
 
 
-def test_unreadable_state_cannot_authorize_a_close(tmp_path):
+@pytest.mark.parametrize("name", ["usage.json", "usage.sqlite3"])  # and the file a release before 5.78.0 kept it in
+def test_unreadable_state_cannot_authorize_a_close(tmp_path, name):
     folder = paths.board() / "browser-tabs"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "usage.sqlite3").write_bytes(b"damaged fixture")
+    (folder / name).write_bytes(b"damaged fixture")
     with pytest.raises(sqlite3.DatabaseError), tab_use.ledger() as db:
         tab_use.status(db, "scope", "run/1")
 
@@ -338,7 +339,7 @@ def test_a_hold_on_a_record_its_own_mode_keeps_read_only_says_the_systems_words(
         record.parent.chmod(0o700)
         record.chmod(0o600)
         unreadable.chmod(0o600)
-    assert said == READ_ONLY.format("the system refused the write: attempt to write a readonly database")
+    assert said == READ_ONLY.format(f"the system refused the write: [Errno 13] Permission denied: '{record}'")
     assert [hold["task"] for hold in mine] == ["r1"] and _rows() == held
     assert "cannot be written" not in other and "Permission denied" in other and str(unreadable) in other
 

@@ -1,15 +1,13 @@
-"""What a session records of its own inside a harness's sandbox, and what the hook does outside it with the folders such a
-session writes (H1).
+"""What a session records of its own inside a harness's sandbox (H1).
 
 2026-12-24: on the first day of the sandbox's pilot, a trial of some sixty everyday commands found that a sandboxed
 session could keep the board and nothing else of its own: no autopilot run, no sync mark, no ritual, no calendar hold, no
 free/busy read, no listing of what was typed that day, no reserved browser tab. The places they write are now one list
-(`paths.WRITABLE`, `sandbox.WRITABLE_BESIDE`) that both harnesses' rules name. The hook runs outside the sandbox and goes
-into the same folders, so a link that a sandboxed shell leaves there must not lead it anywhere else.
+(`paths.places`) that both harnesses' rules name. What the hook and a person's own commands do in them, outside the
+sandbox: `test_sandbox_links.py`.
 """
 
 import hashlib
-import io
 import json
 import os
 import subprocess
@@ -19,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from synthesis import audio, board, cli, hook, install, paths, rituals, sandbox, sessions, tab_use
+from synthesis import audio, board, cli, install, paths, rituals, sandbox, sessions, tab_use
 from test_sandbox_policy import _seatbelt_profile, mac, tree  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,92 +25,13 @@ MAC = pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
 closed_to_us = pytest.mark.skipif(os.geteuid() == 0, reason="root reads and writes a file whatever its mode")
 
 
-# ---- the hook, in folders a sandboxed shell writes ---------------------------------------------------------------------
-
 @pytest.fixture
 def elsewhere(tmp_path):
-    """A folder no session may write, with records named as the hook names its own, each old enough to be cleared."""
+    """A folder no session may write."""
     folder = tmp_path / "elsewhere"
     folder.mkdir()
-    for name in ("S1.json", "abc123.json", "0-1.json", "S1"):
-        (folder / name).write_text('{"session": "S1", "until": 1, "at": 1}', encoding="utf-8")
-        os.utime(folder / name, (1, 1))
+    (folder / "S1.json").write_text('{"session": "S1"}', encoding="utf-8")
     return folder
-
-
-def _plant(place: Path, target: Path) -> Path:
-    place.parent.mkdir(parents=True, exist_ok=True)
-    place.symlink_to(target)
-    return place
-
-
-def _event(monkeypatch, capsys, name: str, **more) -> dict:
-    """The hook's answer to one event, run as the harness runs it."""
-    given = {"session_id": "S1", "cwd": str(Path.home()), "hook_event_name": name, **more}
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(given)))
-    assert hook.main(["synthesis-hook", {"SessionStart": "session-start", "UserPromptSubmit": "user-prompt-submit",
-                                         "PreToolUse": "pre-tool-use", "Stop": "stop"}[name]]) in (0, None)
-    said = capsys.readouterr().out
-    return json.loads(said) if said.strip() else {}
-
-
-def _a_day(monkeypatch, capsys) -> dict:
-    """One turn of a session, every event of it; the guard's answer to the call it made."""
-    _event(monkeypatch, capsys, "SessionStart", source="startup")
-    _event(monkeypatch, capsys, "UserPromptSubmit", prompt="carry on")
-    answer = _event(monkeypatch, capsys, "PreToolUse", tool_name="Bash", tool_input={"command": "ls"})
-    _event(monkeypatch, capsys, "Stop", last_assistant_message="Done.")
-    return answer
-
-
-@pytest.mark.parametrize("place", ["board/sessions", "board/wakes", "board/waits", "board/told", "board/read", "board/messages",
-                                   "board/carried-told", "state/requests", "state/autopilot"])
-def test_a_link_in_the_place_of_a_folder_the_hook_uses_is_taken_off_and_leads_it_nowhere(monkeypatch, capsys, elsewhere, place):
-    planted, before = _plant(paths.home() / place, elsewhere), tree(elsewhere)
-    _a_day(monkeypatch, capsys)
-    assert tree(elsewhere) == before and not planted.is_symlink()
-
-
-@pytest.mark.parametrize("place", ["board", "state/requests", "state/autopilot", "board/sessions", "outbox/s", "sync-watermarks"])
-def test_a_record_is_never_written_through_a_link_in_a_place_a_session_writes(elsewhere, place):
-    """Also where the link came after the hook's first look: the write opens each folder by its own name."""
-    _plant(paths.home() / place, elsewhere)
-    before = tree(elsewhere)
-    with pytest.raises(OSError, match="a link or a file is where synthesis keeps a folder, so nothing was written"):
-        paths.write_json(paths.home() / place / "S1.json", {"session": "S1"})
-    assert tree(elsewhere) == before
-
-
-def test_a_link_among_the_files_is_replaced_and_what_it_named_is_left(elsewhere):
-    _plant(paths.board() / "sessions" / "S1.json", elsewhere / "S1.json")
-    before = tree(elsewhere)
-    paths.write_json(paths.board() / "sessions" / "S1.json", {"session": "S1", "mine": True})
-    assert tree(elsewhere) == before and paths.read_json(paths.board() / "sessions" / "S1.json")["mine"]
-
-
-def test_a_link_in_the_boards_own_place_is_named_and_the_guard_still_guards(monkeypatch, capsys, elsewhere):
-    """A person may have put it there, so it is not taken off: a session's start names it, and nothing the folder holds
-    is written or removed, its own links included."""
-    _plant(paths.board(), elsewhere)
-    (elsewhere / "a-link").symlink_to(elsewhere / "S1.json")
-    before = tree(elsewhere)
-    with pytest.raises(OSError, match="take it away.*" + str(paths.board())):
-        _event(monkeypatch, capsys, "SessionStart", source="startup")
-    _event(monkeypatch, capsys, "UserPromptSubmit", prompt="carry on")
-    for command in ("ls", f"rm -rf {Path.home()}"):
-        answer = _event(monkeypatch, capsys, "PreToolUse", tool_name="Bash", tool_input={"command": command})
-    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
-    _event(monkeypatch, capsys, "Stop", last_assistant_message="Done.")
-    assert tree(elsewhere) == before and paths.board().is_symlink()
-
-
-def test_a_folder_outside_those_places_may_lie_behind_a_link(tmp_path):
-    """A person's own arrangement of the synthesis home, which no sandboxed shell can change, works as it did."""
-    real = tmp_path / "kept-elsewhere"
-    real.mkdir()
-    _plant(paths.home() / "rituals-kept", real)
-    paths.write_json(paths.home() / "rituals-kept" / "deep" / "x.json", {"a": 1})
-    assert paths.read_json(real / "deep" / "x.json") == {"a": 1}
 
 
 # ---- what setup makes --------------------------------------------------------------------------------------------------
@@ -280,7 +199,8 @@ def test_inside_a_sandbox_chromes_lock_names_the_lifetime_a_chat_outside_names(t
     monkeypatch.setattr(tab_use.subprocess, "run", run)
     with pytest.raises(ValueError, match="take a profile hold"):      # no lock: no Chrome of this account's own
         tab_use.browser_instance("chrome")
-    _plant(tmp_path / LOCK, Path("my-mac.local-321"))
+    (tmp_path / LOCK).parent.mkdir(parents=True)
+    (tmp_path / LOCK).symlink_to("my-mac.local-321")
     monkeypatch.setattr(tab_use, "_launched", lambda pid, app: f"{pid} {STARTED}" if (pid, app) == (321, "Google Chrome") else None)
     assert tab_use.browser_instance("chrome") == hashlib.sha256(f"321 {STARTED}".encode()).hexdigest()
     with pytest.raises(ValueError, match="take a profile hold"):      # Safari keeps no such lock

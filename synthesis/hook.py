@@ -10,6 +10,7 @@ reads one JSON payload on stdin and must finish fast (R8.1), so modules load
 only for the event that needs them.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -67,7 +68,10 @@ def _upgrade_note(session_id, me) -> str:
     if me is None or me.version == __version__:
         return ""
     seen = me.version
-    board.touch(session_id, version=__version__)
+    try:
+        board.touch(session_id, version=__version__)
+    except OSError:
+        return ""  # said once, so never where that it was said cannot be kept
     try:
         older = bool(me.started) and me.started < (paths.home() / "current" / "HASH").stat().st_mtime
     except OSError:
@@ -97,10 +101,21 @@ def session_start(payload, plugin=""):
     if not session_id:
         return 0
     known = board.load(session_id)
-    session = board.touch(session_id, harness=paths.harness(payload), cwd=payload.get("cwd") or None,
-                          briefed=known.project if known else "")
+    session = board.touched(session_id, harness=paths.harness(payload), cwd=payload.get("cwd") or None,
+                            briefed=known.project if known else "")
     unbound_dsh = session.harness == "dsh" and not session.project
     notes = [time.strftime("Local time: %A %Y-%m-%d %H:%M %Z (%z), from the session-start hook.")]
+    why = ""
+    try:
+        board.save(session)
+    except OSError as exc:  # it costs the session its record, never its start
+        why = f"synthesis cannot keep this session's record ({exc})"
+    if paths.links():
+        why = ("a link stands where synthesis keeps a folder or file of its own, and it writes nothing through one: "
+               + ", ".join(map(str, paths.links())))
+    if why:
+        notes.append(f"Tell the principal: {why}. Claims, messages and marks kept there are refused until it is put right; "
+                     "`synthesis doctor` names each.")
     notes += [n for n in [_upgrade_note(session_id, known)] if n]
     project_dir = project.find(session.project) if session.project else None
     notes += [project.brief(project_dir, session_id)] if project_dir else []
@@ -363,13 +378,15 @@ def user_prompt_submit(payload):
                               "additionalContext": WOKEN + " Answer this prompt in one short line and run nothing."}}))
             return 0
         if me:
-            board.touch(session_id, prompted=time.time())  # a turn begins: a wake queued from now on waits behind it
+            with contextlib.suppress(OSError):  # a board that takes no write costs a prompt nothing; a session's start names it
+                board.touch(session_id, prompted=time.time())  # a turn begins: a wake queued from now on waits behind it
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
             from synthesis import project
             found = project.find(me.project)
             notes += [project.brief(found, session_id)] if found else []
-            board.touch(session_id, briefed=me.project)
+            with contextlib.suppress(OSError):
+                board.touch(session_id, briefed=me.project)
         if unread and harness == "dsh" and not project_id:
             notes.append(f"{len(unread)} local board message(s) await project selection.")
             unread = []  # leave the messages on the board until this chat is bound
@@ -398,7 +415,8 @@ def user_prompt_submit(payload):
     result = _emit("UserPromptSubmit", context="\n\n".join(notes))
     if shown:
         sys.stdout.flush()
-        board.mark_read_messages(session_id, shown)
+        with contextlib.suppress(OSError):  # shown again at the next prompt, never lost
+            board.mark_read_messages(session_id, shown)
     return result
 
 
@@ -657,7 +675,6 @@ def main(argv):
             pass  # a failed first install must never block a session; doctor reports it
     from synthesis import approvals, paths
     approvals.IN_HOOK = True  # a request this process files is sealed, and named as the hook's
-    paths.take_links_off()
     if paths.old_board():  # seven lstat calls; true only after an older release wrote the board where it used to be
         try:
             from synthesis import install
@@ -667,7 +684,7 @@ def main(argv):
     if paths.old_approvals():  # one lstat once approvals/ is there; true only on the first event after the sandbox's release
         try:
             from synthesis import install
-            install.move_approvals(paths.home())
+            install.move_approvals(paths.home(), take_lines=False)
         except Exception:
             pass  # never blocks a call; doctor names what is left
     handler = {"session-start": session_start, "user-prompt-submit": user_prompt_submit,
