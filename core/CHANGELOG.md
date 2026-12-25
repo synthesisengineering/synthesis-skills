@@ -4,6 +4,18 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.80.0] - 2026-12-25
+
+### Added
+
+- `synthesis wake <session>` nudges an idle chat that has a message it hasn't read. Until now only `synthesis msg … --wake` could, together with a new message. It sends no words of yours, only one fixed line that points the chat at its inbox, and it does nothing for a chat with no unread message.
+
+### Fixed
+
+- A chat inside its app's sandbox can wake a chat in another app. The sandbox keeps a shell out of the other app's folder, where a wake is written. So on a Mac where the sandbox was being tried, a message that Claude Code sent to a Codex chat with `--wake` lay unread until someone typed there. The wake is now left on the board, and synthesis's hook, which runs outside the sandbox, starts it with the same fixed line, at the latest when the turn ends. If the wake fails, the chat that asked for it gets a message that says why.
+- A wake finds Codex where its app keeps it. `synthesis msg … --wake` called `codex` by name. A Mac that has only the Codex app has no such command on its search path, so no Codex chat was ever woken there. The reason a wake failed is also shown to its end now, where it was cut off after 120 characters.
+- The Console's settings are sealed with the other files beside the runtime that a program with full access reads. The Console starts when you sign in and reads `~/.synthesis/console.yaml`, which a sandboxed chat could change where that folder is one of its own. The administrator file that setup stages for Claude Code now closes it to every chat's shell, as Codex's did already, and `synthesis doctor --seal` tries it. If you have installed Claude Code's file, the health check says that it is not what this release stages, and you install it once more.
+
 ## [5.79.0] - 2026-12-25
 
 ### Added

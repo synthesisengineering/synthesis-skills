@@ -129,7 +129,7 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
 ## Ready work
 
 For a software backlog, use the existing checklist. After applying
-[software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.79.0/skills/synthesis-thinking-framework/references/delivery.md),
+[software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.80.0/skills/synthesis-thinking-framework/references/delivery.md),
 mark each open row immediately after the checkbox. Keep the stable number
 after the marker. Use a short name without brackets.
 

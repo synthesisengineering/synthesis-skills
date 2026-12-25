@@ -6985,15 +6985,15 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("guards", "_note_guests _read_whole _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("banner", "_changed _kept look news"), ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _records deliver expect hold matches reported status turn_notice"), ("tables", "_alone _older opened"),
-    ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
+    ("board", "_claim _claim_lock _describe _post ask_wake claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
     ("checkout", "_append _changes _kept _look _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("decisions", "prepare review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
-            "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
+            "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_wake cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check look main offer told"),  # the daily release check's cache (A88)
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
-    ("hook", "_batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
+    ("hook", "_asked_wakes _batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "_folder _into append keep_homes keep_trusted note_wait remove remove_tree touch within write_bytes write_json"),
@@ -7004,7 +7004,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("sends", "_mark _note _put _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed hand_over log open_batch "
               "open_window read_batch review_proposal sender_ticket settle ticket undo upload window_request"),
     ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _gained _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync typed"),
-    ("wait", "_watch live main record unread wake watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
+    ("wait", "_watch live main record unread unwoken wake watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
                                                                     "paths", "decisions"))  # the writers approvals rest on; the board's grant nothing
 SYNTHESIS_DEFS: dict = {}  # a module of synthesis: the names it imports

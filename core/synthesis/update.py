@@ -108,11 +108,15 @@ def line(tag: str, shell: bool = False) -> tuple:
     return f"{shown} --install-only --tag {tag}", [str(launcher), "--install-only", "--tag", tag]
 
 
-def _start():
-    """The check, started from this home's own launcher in a session of its own, with nothing to read and nowhere to
-    print, and not waited for: `synthesis update`, which outside a terminal asks GitHub, keeps the answer and ends."""
+def _start(*words):
+    """This home's own launcher, started in a session of its own, with nothing to read and nowhere to print, and not
+    waited for: `synthesis update`, which outside a terminal asks GitHub, keeps the answer and ends, or a hook's `words`.
+    It runs in the root folder with a PATH of its own: a project's folder may come first on the session's, where a sandboxed
+    shell writes, and a command such as npm's Codex takes the program that runs it from PATH."""
     import subprocess
-    return subprocess.Popen([str(paths.home() / "bin" / "synthesis"), "update"], stdin=subprocess.DEVNULL,
+    path = ":".join([*map(os.path.expanduser, paths.PROGRAM_DIRS), install.SAFE_PATH])
+    return subprocess.Popen([str(paths.home() / "bin" / "synthesis"), *(words or ["update"])], cwd=os.sep,
+                            env={**os.environ, "PATH": path}, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
