@@ -951,11 +951,18 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
 
 # ---- Muse ---------------------------------------------------------------------
 
+def _unseen(otherwise: str = "") -> str:
+    """How a line that could not be told ends: inside a sandbox, that this may be why and what tells it."""
+    from synthesis import sandbox
+    return ("; this ran inside a sandbox, which can hide it: `synthesis doctor` run in Terminal tells" if sandbox.in_sandbox()
+            else otherwise)
+
+
 def check_muse_approval(inspect: dict) -> Check:
     """Require one trust record per hook in this installation, in any order."""
     expected = sorted(f"synthesis-{event}" for event in EVENTS.values())
-    unknown = Check("unknown", "muse hook approval", f"cannot tell whether Muse approved the {len(expected)} hooks. "
-                    "Check the plugin's Runtime panel and run synthesis doctor on this Mac.")
+    unknown = Check("unknown", "muse hook approval", f"cannot tell whether Muse approved the {len(expected)} hooks"
+                    + _unseen(". Check the plugin's Runtime panel and run synthesis doctor on this Mac."))
     try:
         declared = ((inspect.get("plugin") or {}).get("capabilities") or {}).get("hooks") or []
         name = (inspect.get("record") or {}).get("id")
@@ -1313,7 +1320,7 @@ def _context_window(config: dict, codex_home: Path) -> int | None:
 
 def check_codex_catalog(result, error: str, plugin_root: Path | None, config: dict, codex_home: Path) -> Check:
     if result is None:
-        return Check("unknown", "codex skill catalog", f"could not ask Codex for its catalog ({error})")
+        return Check("unknown", "codex skill catalog", f"could not ask Codex for its catalog ({error})" + _unseen())
     rows = [r for r in result.get("data") or [] if isinstance(r, dict)]
     skills = [s for r in rows for s in r.get("skills") or [] if isinstance(s, dict) and s.get("enabled", True)]
     names = {str(s.get("name", "")).split(":")[-1] for s in skills}
@@ -1812,8 +1819,8 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
     """Every Mac keeps its files to its own user (A8, the principal, 2026-11-17): the home folder and ~/.ssh open to no
     other local user, no private key in ~/.ssh readable by one, and on macOS FileVault, the firewall, System Integrity
     Protection and Gatekeeper on. Each problem is a warning naming the one step that fixes it, unknown where nothing of
-    that line could be told; all well is one line."""
-    problems, ssh, open_ssh = [], home / ".ssh", False
+    that line could be told, as inside a sandbox; all well is one line."""
+    problems, hidden, ssh, open_ssh = [], [], home / ".ssh", False
     for folder, name in ((home, "home folder"), (ssh, "~/.ssh")):
         try:
             found = folder.stat()  # where a link leads: a link's own mode is no folder's (the review of 5.24.1)
@@ -1845,18 +1852,22 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=len(PROTECTIONS)) as pool:
             said = list(pool.map(ask, [p[1] for p in PROTECTIONS]))
+        inside = _unseen()
         for (name, _, off, on, fix), out in zip(PROTECTIONS, said):
-            if re.search(off, out) or not re.search(on, out):
-                told = bool(re.search(off, out))
-                problems.append((name, "is off" if told else f"cannot be told ({' '.join(out.split())[:80]})", fix, not told))
-    if not problems:
+            if re.search(off, out) and not (inside and name == "firewall"):  # in any sandbox socketfilterfw says "disabled",
+                problems.append((name, "is off", fix, False))  # whatever is set (2026-12-26: a firewall that was on was called off)
+            elif not re.search(on, out) and inside:
+                hidden.append(Check("unknown", f"security {name}", "cannot be told" + inside))
+            elif not re.search(on, out):
+                problems.append((name, f"cannot be told ({' '.join(out.split())[:80]})", fix, True))
+    if not problems and not hidden:
         return [Check("ok", "machine security", "the home folder and ~/.ssh passed the mode checks" + (
             "; FileVault, the firewall, System Integrity Protection and Gatekeeper are on" if platform == "darwin" else ""))]
     merged = {}
     for name, what, fix, untold in problems:  # one line for each thing, its findings together
         merged.setdefault(name, []).append((what, fix, untold))
-    return [Check("unknown" if all(u for _, _, u in found) else "warn", f"security {name}", "; ".join(w for w, _, _ in found)
-                  + "; to fix it, " + ", and ".join(dict.fromkeys(f for _, f, _ in found))) for name, found in merged.items()]
+    return hidden + [Check("unknown" if all(u for _, _, u in found) else "warn", f"security {name}", "; ".join(
+        w for w, _, _ in found) + "; to fix it, " + ", and ".join(dict.fromkeys(f for _, f, _ in found))) for name, found in merged.items()]
 
 
 # ---- the guard's sandbox (design note 22.9; the principal's rulings of 2026-11-15) -----------------------------------

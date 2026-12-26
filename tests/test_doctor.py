@@ -1384,6 +1384,17 @@ def test_unreadable_muse_trust_state_is_cannot_tell_not_a_failed_approval(tmp_pa
     assert check.status == "unknown" and "cannot tell" in check.detail and "4 hooks" in check.detail
 
 
+@pytest.mark.parametrize("inside", [True, False])
+def test_what_codex_and_muse_do_not_tell_inside_a_sandbox_names_the_run_that_tells(tmp_path, monkeypatch, inside):
+    """2026-12-26: the two lines gave a chat in a sandbox an error of Codex's and the advice to run the doctor, which it had."""
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: inside)
+    muse = doctor.check_muse_approval({**muse_inspect(tmp_path), "runtime_capabilities": []})
+    codex = doctor.check_codex_catalog(None, "Operation not permitted", None, {}, tmp_path)
+    assert muse.status == codex.status == "unknown" and "Operation not permitted" in codex.detail
+    assert [c.detail.endswith("which can hide it: `synthesis doctor` run in Terminal tells") for c in (muse, codex)] == [inside] * 2
+    assert ("Runtime panel" in muse.detail) is not inside
+
+
 def test_muse_manifest_is_wired_to_the_stable_hook(tmp_path):
     plugin = plugin_copy(tmp_path / "plugin")
     assert doctor.check_hooks_wired("muse", doctor.muse_hook_commands(muse_inspect(plugin))).status == "ok"

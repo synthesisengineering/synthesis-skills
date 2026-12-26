@@ -5630,6 +5630,14 @@ PLUGIN_BUDGET += 25 + 26 + 19 + 5 + 4 + 1 + 1
 CORE_BUDGET += 9 + 3
 PLUGIN_BUDGET += 9 + 3
 
+# 5.81.2 In an app's sandbox the health check called a firewall off that was on (2026-12-26): macOS's own tool says so there, whatever
+# is set. CORE, 11 more, all in doctor.py: _unseen 7 with its 2 blank lines, how a line ends that a sandbox may hide, which the lines
+# on Muse's approval, Codex's catalog, FileVault and the firewall share; and check_security 4: that ending asked for once 1, what a
+# sandbox hides told apart from what is off 1 and said without a step to fix it 2. The repository's conftest 10 (no test reads the
+# two files an administrator installs on a Mac: one that runs the CI jobs got them, and seven of the doctor's tests read them).
+CORE_BUDGET += 7 + 4
+PLUGIN_BUDGET += 7 + 4 + 10
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
