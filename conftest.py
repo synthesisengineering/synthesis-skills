@@ -171,6 +171,16 @@ def no_deepseek_harness_of_this_mac(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_administrator_files_of_this_mac(tmp_path, monkeypatch):
+    """No test, a skill's included, reads in its own process the two files an administrator installs for Claude Code and
+    Codex: each stands at one place for the whole Mac, outside every home. A Mac that runs the CI jobs got both on
+    2026-12-26, and seven of the doctor's tests found Codex's hooks managed there. A test that needs one names its own."""
+    from synthesis import sandbox
+    for name in ("CLAUDE_MANAGED", "CODEX_REQUIREMENTS"):
+        monkeypatch.setattr(sandbox, name, tmp_path / "administrator" / getattr(sandbox, name).name)
+
+
+@pytest.fixture(autouse=True)
 def no_synthesis_launcher_of_this_mac(monkeypatch):
     """No test finds the Mac's own synthesis launcher on PATH (`~/.local/bin/synthesis`, a link into its home's `bin/`):
     the guard looks a command up there since 22.32, and that launcher is no test home's own, so a test that judged
