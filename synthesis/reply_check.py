@@ -504,6 +504,26 @@ def unarmed_wait(reply: str, payload: dict, config: dict) -> list[str]:
     return [] if armed or held_by_harness(payload.get("transcript_path")) else sorted(hits)
 
 
+# A retry put to the principal (their ruling of 2026-12-26: "what other answer could I possibly give?"): GitHub's jobs started
+# again, in one sentence with a question to them, an approval, or the word they are to say. A test or a build is GitHub's only
+# where the sentence says so, since one run here can need their code for a reason of its own.
+_JOB = r"\b(?:ci|github|jobs?|runners?|workflows?|checks|(?:failed|failing|cancell?ed|miss(?:ed|ing)|remaining|mac|linux|status) (?:check|tests?|builds?))\b"
+_AGAIN = (rf"(?:\b(?:retr(?:y|ies|ying)|re-?(?:run|start)\w*)\b[^.?!]{{0,60}}?{_JOB}|\b(?:run|start|try|kick)(?:s|ed|ing|ning)?\b"
+          rf"(?:[^.?!]{{0,60}}?{_JOB}[^.?!]{{0,30}}?\bagain\b|[^.?!]{{0,30}}?\bagain\b[^.?!]{{0,30}}?{_JOB}))")
+RETRY = re.compile(
+    rf"(?i)(?:\b(?:(?:should|shall|may|can|could) (?:i|we)|(?:do|would) you (?:want|like|prefer|approve)|want me to|ok(?:ay)? (?:if|to|for me)"
+    rf"|decision i need|say (?:go|yes|the word|retry))\b[^.?!]{{0,80}}?|\bapprov(?:e|ing|al(?! review))\b[^.:?!]{{0,80}}?){_AGAIN}"
+    rf"|{_AGAIN}[^.?!]{{0,60}}?\b(?:let me know|approve|say (?:go|yes|the word)|(?:needs?|await\w*|pending|wait\w* (?:on|for)) your)\b"
+    rf"|^(?:retry|re-?run|restart)\b[^.?!]{{0,60}}?{_JOB}[^.?!]{{0,60}}\?")
+
+
+def asks_retry(reply: str) -> str:
+    """The first sentence of a reply that asks the principal whether to start GitHub's jobs again; "" for none."""
+    plain = re.sub(r"\]\([^)\s]*\)", "]", re.sub(r"[*`]", "", STAGED.sub(" something ", reply)))
+    plain = MARKS.sub("", QUOTED.sub(" something ", plain))
+    return next((part.strip()[:160] for part in EDGE.split(plain) if len(part) < 600 and RETRY.search(part.strip())), "")
+
+
 def _probe(quote: str) -> bytes:
     """A distinctive plain-ASCII run of the quote, which survives JSON escaping in a transcript."""
     return " ".join(re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", quote)[:6]).encode("ascii", "ignore")
@@ -705,6 +725,11 @@ def check(payload: dict, config: dict) -> str | None:
                         "harness wakes on one; `synthesis wait note` for a timer the harness holds) and say what is armed, "
                         "for how long and what wakes the seat; or ask the principal, with a recommendation, where a "
                         "watcher's cost is in doubt; or say plainly that nothing wakes this seat until they prompt it.")
+    retry = asks_retry(reply)
+    if retry:
+        problems.append(f'it asks the principal about a retry ("{retry}"). Their answer is always yes, so never ask: run `synthesis wait '
+                        "checks <the pull request's or the run's address>`, which starts again each job GitHub had no machine for and needs no "
+                        "code, or `gh run rerun <run> -R <owner/repository> --failed`, and tell them only what came of it.")
     files = unlinked_files(reply) if config.get("reply_file_links") else []
     if files:
         problems.append("files named without a clickable link: " + ", ".join(files[:6])

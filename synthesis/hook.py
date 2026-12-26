@@ -315,7 +315,7 @@ WOKEN = "A board wake came after its mail was read, so no turn runs for it."
 def user_prompt_submit(payload):
     """Grant approvals the principal typed, brief a session whose project changed, deliver board messages, and run no turn
     for a wake whose mail was read once it was queued (A91: the harness cannot take a queued prompt back)."""
-    from synthesis import approvals, board, paths
+    from synthesis import approvals, board, finish, paths
 
     prompt, turn, shut = str(payload.get("prompt") or payload.get("user_prompt") or ""), str(payload.get("turn_id") or ""), ""
     if paths.harness(payload) == "dsh":  # what the principal typed among the messages dsh claimed, and why none may grant (C9)
@@ -373,9 +373,11 @@ def user_prompt_submit(payload):
     if session_id:
         woke = board.woken(session_id, prompt)  # a wake being delivered: its record goes before the inbox is read
         unread = board.inbox(session_id, project_id)
-        if woke and not unread and not notes:  # its mail was read after it was queued, so no turn runs for it (A91)
-            print(json.dumps({"decision": "block", "reason": WOKEN, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                              "additionalContext": WOKEN + " Answer this prompt in one short line and run nothing."}}))
+        wakes = prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
+        idle = WOKEN if woke else finish.idle(prompt) if wakes else ""  # its mail was read after it was queued (A91), or its run waits for him
+        if idle and not unread and not notes:
+            print(json.dumps({"decision": "block", "reason": idle, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                              "additionalContext": idle + " Answer this prompt in one short line and run nothing."}}))
             return 0
         if me:
             with contextlib.suppress(OSError):  # a board that takes no write costs a prompt nothing; a session's start names it
@@ -406,6 +408,8 @@ def user_prompt_submit(payload):
         his = (not woke and not prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
                and approvals.typed_text(prompt).replace(approvals.CUT, "").strip())
         notes += [n for n in [his and _elsewhere_note(session_id, told)] if n]
+        if his and (harness == "dsh" or _sits_here(harness, record, turn)):
+            notes += [n for n in [finish.typed(session_id, approvals.typed_text(prompt))] if n]
         if his and _sits_here(harness, record, turn):
             from synthesis import update
             notes += [n for n in [update.offer(session_id)] if n]
@@ -539,19 +543,20 @@ def _answer(allowed):
 
 def stop(payload):
     """Apply what a code typed this turn approved, revise the reply once if it defers work or quotes words with no
-    source (S15), then let an autopilot run that owns a plan continue to its next item (R6)."""
+    source (S15), hold a stopped project to its stop (`finish`), then let an autopilot run that owns a plan continue to
+    its next item (R6). A turn that ends shows the person their project's line where it is news."""
     try:
         apply_effects(payload)
     except Exception:
         pass  # a sealed record that cannot be written now is tried again at the next hook event, until its code expires
     reason = None
     try:
-        from synthesis import autopilot, paths, reply_check
+        from synthesis import autopilot, finish, paths, reply_check
         config = paths.config()
         safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in paths.session_id(payload))
         marker = paths.approvals() / "stop" / f"{safe}.json" if safe else None
         previous = paths.read_json(marker) if marker is not None and payload.get("stop_hook_active") else {}
-        last = previous.get("by", "")
+        last, stopped = previous.get("by", ""), bool(previous.get("finish"))
         watched = previous.get("handoff", {})
         handoff, watch = "", {}
         blockers = []
@@ -574,11 +579,15 @@ def stop(payload):
             reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.reply_problem(reply, payload)
             by = "reply" if reason else ""
         if not reason:
+            reason = finish.turn_end(payload, stopped)
+            by = "finish" if reason else ""
+        if not reason:
             reason, note = autopilot.evaluate(payload, config)
             by = "autopilot" if reason else ""
+        line = "" if reason else finish.shown(paths.session_id(payload))
         if marker is not None and (by or marker.exists()):
             marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text(json.dumps({"by": by, "handoff": watch}), encoding="utf-8")
+            marker.write_text(json.dumps({"by": by, "handoff": watch, "finish": stopped or by == "finish"}), encoding="utf-8")
     except Exception:
         reason = None
         return 0  # fail open: a turn-end check that fails closed loops forever
@@ -593,7 +602,7 @@ def stop(payload):
         except Exception:
             pass  # a note's bookkeeping never costs a turn its end
     result = {"decision": "block", "reason": _defuse(reason)} if reason else {}
-    visible = "\n".join(message for message in (handoff if watched else "", note, _chrome_tabs(payload)) if message)
+    visible = "\n".join(message for message in (handoff if watched else "", note, line, _chrome_tabs(payload)) if message)
     if visible:
         result["systemMessage"] = _defuse(visible)
     if result:

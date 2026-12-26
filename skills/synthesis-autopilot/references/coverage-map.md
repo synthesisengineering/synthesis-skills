@@ -253,7 +253,7 @@ documented runtime paths and runs the check from there.
 **2026-11-16 (4.2.0): the run's own work is counted against the principal's.** Each
 checklist item carries its origin, `principal` or `self`; an item added after
 engagement carries the time it was added, and a checked item the time it closed
-([plan-file.md](plan-file.md#origins-and-the-count), the template and the header
+([plan-file.md](preserved.md#origins-and-the-count), the template and the header
 table, with the new `Principal answer:` line and `## Backlog count` section).
 `cycle` counts, over the last 24 hours, principal items closed and self-generated
 items added, writes the open principal items at each day's first wake, and refuses
@@ -293,17 +293,17 @@ judgement. Two days running means three days in a row; a time more than five min
 ahead, or one that cannot be read, is rejected and named, so a crafted stamp no longer
 ends `cycle` with a traceback or switches the check off; the stop line names every item
 the count could not read, and `cycle` names each such item once. A plan with no origins
-is told once. [plan-file.md](plan-file.md#origins-and-the-count) and
-[procedure.md](procedure.md#when-the-count-stops-the-run) say all of this, including how
+is told once. [plan-file.md](preserved.md#origins-and-the-count) and
+[procedure.md](preserved.md#when-the-count-stops-the-run) say all of this, including how
 a run adopting origins mid-run tags every item. SKILL.md is 7,479 bytes.
 
 **2026-11-16 (4.2.0), review round 2 of the count.** With no answer, the stop lapsed once
 its 24 hours slid past the items that caused it; it now holds while the count's blocker is
 open and alerted with no answer after it, and the stop line says the question is still
-waiting ([plan-file.md](plan-file.md#origins-and-the-count),
+waiting ([plan-file.md](preserved.md#origins-and-the-count),
 [turn-end-check.md](turn-end-check.md#when-it-asks)). A reply that opens with "Yes," was
-quoted whole and read by that word; [plan-file.md](plan-file.md#origins-and-the-count) and
-[procedure.md](procedure.md#when-the-count-stops-the-run) each gain one sentence: quote the
+quoted whole and read by that word; [plan-file.md](preserved.md#origins-and-the-count) and
+[procedure.md](preserved.md#when-the-count-stops-the-run) each gain one sentence: quote the
 reply from the word continue, narrow or stop, keep the whole reply on the checked blocker,
 and ask again only when it holds none of the three. The first-word rule stays. What remains
 is on the open list in `docs/runtime-integration.md`.
@@ -314,6 +314,19 @@ quiet, the evening and weekend windows play only on a fresh free/busy read with 
 that cannot be read is quiet. The banner always posts, and a suppressed audio says why on its outcome line
 ([turn-end-check.md](turn-end-check.md), [delegation.md](delegation.md)). `alert()` takes the decision as `decide`, so
 its test states the hour's answer instead of depending on the clock.
+
+**2026-12-26 (5.0.0), the closed list.** The count by labels goes, whole, to
+[preserved.md](preserved.md#the-count-by-labels-in-use-from-420-to-471), with the reason:
+it stopped no run in its six weeks. A run is held to its project's finish line, or in a
+standing project to its own checklist: three days with no item closed and nothing shipped,
+or the date, stop it, and only the principal's typed words lift that, add an item or move
+the date. Binding rule 14 says so; rule 8 loses its exception; rule 15 loses "When requests
+arrive as fast as they close, change the plan", which a closed list answers.
+[plan-file.md](plan-file.md#the-list-is-closed) has the rule in full,
+[procedure.md](procedure.md#when-the-list-is-stopped) the steps, and
+[turn-end-check.md](turn-end-check.md#when-it-asks) what the check asks. The plan's header
+gains `Due:` and loses `Principal answer:`, and its `## Backlog count` section goes. When
+every item left waits on a person the run ends, where it used to look for other work.
 
 ## The full description
 

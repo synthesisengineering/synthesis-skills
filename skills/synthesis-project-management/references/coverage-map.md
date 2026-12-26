@@ -228,6 +228,17 @@ synthesis-project-resume's; R2 cases belong to the board in `synthesis/`.
   No earlier sentence changed or moved; SKILL.md had room (6,628 bytes before).
 - Review round 1 of plan item 22.37: [backlog.md](backlog.md)'s side-quest test allows an important issue that serves the principal's goals, beside unblocking the current item and the principal's own request, as rule 16 does; it had named only the other two.
 
+## Changes in 4.0.0 (2026-12-26)
+
+The finish line. New: [finish-line.md](finish-line.md), the form a project with an end
+carries at the top of its CONTEXT.md, what `synthesis finish` reads and says, what stops a project and how the
+principal's typed answer lifts the stop. Binding rule 14 becomes one closed list per project, rule 15 the stop after
+three days or at the date, and rule 16 ends every item as shipped or as not done with its reason.
+[backlog.md](backlog.md) loses the two kinds of item, the count at every checkpoint, the daily count and the
+side-quest test, and gains the closed list and what to do with what turns up;
+[records-and-conventions.md](records-and-conventions.md) loses the passage on dated instances of a standing role. All
+of it is kept word for word, with the reason, in [preserved.md](preserved.md).
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

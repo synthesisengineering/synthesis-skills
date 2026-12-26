@@ -5637,6 +5637,27 @@ PLUGIN_BUDGET += 9 + 3
 # two files an administrator installs on a Mac: one that runs the CI jobs got them, and seven of the doctor's tests read them).
 CORE_BUDGET += 7 + 4
 PLUGIN_BUDGET += 7 + 4 + 10
+# 5.82.0 A project is held to its finish line, and nobody is asked about a retry (2026-12-26): projects had run for days and weeks on
+# work they gave themselves and shipped nothing, and the count that was to stop such a run rested on labels the run wrote itself.
+# CORE, 541 more. finish.py, new, 521: its docstring, imports and constants 44 (the question that ends a stop and its three answers 2, the
+# test before each piece of work 2, what marks a step, a wait, a first use and an answer already given 5, the days and the words kept 3);
+# the reading of a finish line 107 (_date 10, day 6, Line 28, _steps 4, read 17, entries 15, of 11, of_run 8 and _contributes 9, less the
+# one line they share); what this Mac saw of it 60 (_file 8, _change 16, look 36: the open steps' new low, what shipped, the question put);
+# what a chat is told 86 (sentence 21, form 7, missing 8, stopped 13, grown 9, brief 17, _mine 11); the principal's answer 39 (typed 16: the
+# words typed in the project's own chats; _plain 4, accept 19: no step, later date or lifted stop without them); the turn's end 45 (turn_end
+# 31, shown 14: the line they see once a day); an unattended run 38 (refusal 9, held 10, idle 19: a wake that finds nothing to do starts no
+# turn); what shipped, read from public addresses by the command alone 54 (places 13, _published 25, refresh 16); the command 52 (_one 28,
+# command 24); less 4 of rounding between these groups' blank lines. autopilot.py 128 fewer: the count by labels is gone (tally 50, _held
+# 26, stop_line 17, _answered 14, _label 8, _asked 7, brief 7, turn_end_reason 2, Plan 2, its eleven constants 11 and one more in the
+# docstring), and two come (ALL_WAIT 7 and owned 7: every open step waits on someone). wait.py 83: `wait checks`, which starts again by
+# itself what GitHub had no machine for (checks 49, _gh 12, main 16, its two patterns 4, the usage 2). reply_check.py 25: a reply that
+# asks about a retry (three patterns 13, asks_retry 7, check 5). integrate.py 16: a landing that would change a file a guard reads where it
+# stands (guarded_file 12, land 4). cli.py 11 (`synthesis finish`: cmd_finish 5, its words 6). hook.py 9 (stop 5, user_prompt_submit 4).
+# guards.py 2 (the new writers' names 1, one delivery takes one code 1). decisions.py 1 (the same, in the guide) and project.py 1 (the
+# finish line first). PLUGIN, those less 30 in autopilot_cli.py: cmd_cycle 31 and two constants of the count, less three lines that name
+# the stop.
+CORE_BUDGET += 521 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1
+PLUGIN_BUDGET += 521 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1 - 30
 
 
 def test_core_stays_within_its_budget():

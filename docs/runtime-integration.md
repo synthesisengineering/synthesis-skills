@@ -78,9 +78,9 @@ the session start says so once, naming both versions and the launcher's line, an
 | Harness event | Argument | Timeout | Registered for |
 |---|---|---|---|
 | SessionStart | `session-start` | 10 s | every start, with no matcher, so it also fires after compaction where the harness supports that |
-| UserPromptSubmit | `user-prompt-submit` | 5 s | every prompt; it also briefs a session whose project changed since its last brief, and after a pause of ten minutes or more says when the last turn ended, and names the other chats where an approval ask is waiting for the person |
+| UserPromptSubmit | `user-prompt-submit` | 5 s | every prompt; it also briefs a session whose project changed since its last brief, and after a pause of ten minutes or more says when the last turn ended, names the other chats where an approval ask is waiting for the person, and keeps what the person types in a chat held to a [finish line](#the-finish-line) |
 | PreToolUse | `pre-tool-use` | 5 s | shell tools, the file tools (Write, Edit, MultiEdit, NotebookEdit, `write_file`, `edit_file`, `apply_patch`) and every MCP tool (`mcp__.*`) |
-| Stop | `stop` | 5 s | every turn end, which it records for the next prompt |
+| Stop | `stop` | 5 s | every turn end, which it records for the next prompt; it holds a stopped project to its stop, and shows the person their project's line where it is news ([the finish line](#the-finish-line)) |
 
 The PreToolUse matcher is the regular expression in `hooks/hooks.json`;
 `tests/test_hooks_registration.py` checks that every guarded tool reaches it and
@@ -1400,21 +1400,18 @@ stay open, and no hook running as that same user can close them:
   connector puts a message's text there; the strict expected failure
   `test_a_footer_nested_under_an_addressing_key_is_refused` names it (review round 1 of
   22.31; crafted).
-- The autopilot count reads only the plan file, which the run writes itself. A run that
-  means to slip the count can mark an item of its own `origin: principal`, stamp a
-  principal item's close again at a later time, or split one of the principal's items
-  into several so that each close counts. A time stamped in an extreme year, such as the
-  year 9999, cannot be converted: the count rejects it and names the item, and the check
-  stays on (before this, such a stamp ended `cycle` with a traceback and switched the
-  turn-end check off). Review round 1 of 22.37; crafted.
-- During a stop, the turn-end check names work only when its item is stamped: an item
-  added or checked after the count blocker's alert without its time goes unseen. A
-  principal request recorded during a stop counts as work after the alert, like any
-  other item. The count names an item by its leading number, so dotted numbers collapse:
-  it names items 1.1 and 1.2 both as 1. On a plan adopting origins, old checked items
-  with no close time are named among those the count could not read, though they closed
-  long before. An answer dated up to five minutes ahead of a later alert releases the
-  run, inside the tolerance the clock is given (crafted). Review round 2 of 22.37.
+- A project's finish line is read from the record its own chat writes. A chat that means to
+  slip it can close a step it did not finish, widen a step's words, put new work under one,
+  indented, where the list does not count it, or name in `Ships to` a page that was there
+  already, which counts as shipped from the look that first finds it. The line the principal
+  sees at a turn's end and in the day start gives the steps closed and what shipped by name,
+  so they judge those. Crafted.
+- `synthesis finish --said` looks for the quoted words among what the principal typed in that
+  project's chats on that Mac. It cannot tell what those words were about: outside a stop, a
+  chat that means to could quote a yes given to another question. While the list is stopped,
+  only words typed after the question was put count, or earlier ones that name an answer. An
+  answer typed on one Mac lifts the stop on another only once its `**Accepted:**` line has
+  traveled with the record.
 - A deploy CLI copied or linked under another name is not read as that CLI. The guard knows
   a CLI's own entry script, run by an interpreter, by the package it sits in under
   `node_modules` (`node_modules/wrangler/bin/wrangler.js`), a `.bin` shim's name and the
@@ -1498,10 +1495,40 @@ Neither runs a test or asks GitHub about one, and neither needs `gh` or a GitHub
 before it is published. Through 5.81.0 the launcher read them again and refused a published release whose second run was
 cut off at its time limit (2026-12-25).
 
+## The finish line
+
+A project with an end says at the top of its `CONTEXT.md` what a person can do once it ships, where it
+ships, its date and the closed list of steps. `synthesis/finish.py` reads it and holds the project's chats
+to it; the form and the working rules are in the project management skill's
+[finish-line.md](../skills/synthesis-project-management/references/finish-line.md). A project its index
+marks `bounded: false`, or lists as not active, is held to nothing, and an unattended run in a standing
+project is held to its own checklist.
+
+- **What stops a project:** three days in which no step closed (the number of open steps reached no new
+  low) and nothing shipped, or its date. Who suggested a step is never asked. Tests, commits and reviews
+  count for nothing.
+- **SessionStart** puts the line first in the brief: the day, the steps closed, what shipped, the next
+  step, and the question to answer before each piece of work. A project with an end and no finish line is
+  told to write one before anything else, with the form.
+- **UserPromptSubmit** keeps the last 12 prompts the person typed in the project's chats on that Mac,
+  approval codes left out, for 14 days; a stopped project's chat is told what to do with the answer. A run's scheduled
+  wake starts no turn while the run waits for the person's answer, unless mail waits for the session.
+- **Stop** sends a stopped project's reply back once when it does not bring the person the one message,
+  which ends *Ship that, extend it, or end it?*; and once when the list grew or the date moved with no
+  word of theirs. It shows the person the project's line once a day, and when a step closed, something
+  shipped or the project stopped.
+- **`synthesis finish [<project>]`** prints the line for one project or for every active one, the stopped
+  first, and is the only part that reads the network: the App Store, a GitHub release, a page. An address
+  it cannot read is said, never taken for nothing shipped. `--said "<their words>"` lifts a stop, adds a
+  step or moves the date, and only on words the person typed in that project's chats on that Mac.
+- **What it keeps** is one small file for each project in the board's `finish` folder. It grants nothing.
+
+What a chat could still do to slip it is in [the open list](#what-remains-open).
+
 ## Compaction
 
 The SessionStart output is the project brief: local time, the active project's
-`PRIME-DIRECTIVE.md` and current-state block, the session's autopilot run, one
+finish line, `PRIME-DIRECTIVE.md` and current-state block, the session's autopilot run, one
 ritual line, the unread-message count and, while GitHub has a release newer than
 the runtime, one line about it ([a newer release](#a-newer-release)). Re-injecting it after compaction is
 what lets a long session keep its directive. Claude Code and Codex rerun
@@ -2059,7 +2086,9 @@ them starts while the guard judges:
 - **Stop fails open**, because a turn-end check that fails closed loops
   forever. The reply check sends a reply back at most once in a row, and an
   autopilot run is asked to continue at most `autopilot.max_continuations`
-  times in a row (3 by default) before the session is allowed to stop.
+  times in a row (3 by default) before the session is allowed to stop. A stopped
+  project's reply goes back once in a chain, and a finish line that cannot be read
+  holds nothing at a turn's end or a start.
 - **SessionStart never blocks a session.** It installs only a first runtime, and a
   refused bootstrap says why on stderr; a runtime older than the plugin the harness
   loaded is named once and reported by the doctor, never replaced there; a ritual

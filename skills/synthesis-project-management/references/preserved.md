@@ -10,10 +10,107 @@ procedure.
 
 ## Contents
 
+- [The count of self-generated items](#the-count-of-self-generated-items-in-use-to-3121)
 - [Why the machinery was cut](#why-the-machinery-was-cut)
 - [Rules that lived only in code](#rules-that-lived-only-in-code)
 - [Incidents and lessons behind the carried rules](#incidents-and-lessons-behind-the-carried-rules)
 - [The 2.21.6 SKILL.md](#the-2216-skillmd)
+
+## The count of self-generated items, in use to 3.12.1
+
+Each item carried its origin, and a daily count of the principal's open items had to
+fall. The labels were the agent's own, and the count stopped no project in its six
+weeks, while projects ran for days and weeks on work they gave themselves. Version 4.0.0
+goes by facts: the finish line's open steps, what shipped, the date, and the principal's
+typed words ([finish-line.md](finish-line.md)). The passage on dated instances of a
+standing role goes with it, by the same ruling of December 26, 2026: homes stay, and
+builds end. The retired text follows word for word; nothing in it is current procedure.
+
+Binding rules 14, 15 and 16 of SKILL.md:
+
+> 14. **One ordered backlog per project.** One checklist, in the plan CONTEXT.md names on `**Plan:**`, each item marked `origin: principal` (the principal's request or backlog, a build their ruling ordered, or another session's request) or `origin: self` (it only fixes, reviews or re-reviews what the work produced).
+
+> 15. **The backlog must shrink.** Write its count of open principal items at each day's first session; when it rises two days running, stop and re-plan with the principal. At every checkpoint count principal items closed and self items added since the last checkpoint; when, over a day, the second outnumbers the first, stop new work and ask the principal one line: continue, narrow or stop.
+
+> 16. **Finish together.** Prioritize critical fixes and prerequisites. Group all compatible software across the list, then finish, ship and install it. A side quest is fine only when it serves the principal's goals.
+
+From backlog.md:
+
+**The backlog**
+
+One ordered list per project, and it must shrink. The principal's rulings of
+2026-11-16 set it, so that a project's own follow-on work cannot quietly outgrow
+what the principal asked for: a review of the work's own fixes can always find
+one more thing, and each thing found becomes an item.
+
+### Two kinds of item
+
+- **Principal:** the item delivers the principal's request, their backlog, or a
+  build their ruling ordered. A request from another session counts, since the
+  principal added that scope.
+- **Self:** the item only fixes, reviews or re-reviews what the work itself
+  produced: a review round's findings, a fix to a fix, another look at the
+  project's own change.
+
+When unsure, ask whether the item would exist had the work not produced the thing
+it fixes or reviews. If not, it is self-generated.
+
+Mark each item in its text, as synthesis-autopilot's plan file does, so one
+convention serves supervised work and autopilot runs alike. An item added after
+the plan was written carries `added <time>`, and a checked item carries
+`closed <time>`, ISO times with the offset:
+
+```text
+- [x] 1. Migrate /users (origin: principal, closed 2026-11-16T11:02-05:00) — 42 tests pass
+- [ ] 2. Migrate /orders (origin: principal)
+- [ ] 3. Close the gap the second review found (origin: self, added 2026-11-16T09:30-05:00)
+```
+
+### The count at every checkpoint
+
+At every checkpoint (synthesis-checkpoint, a phase boundary, a session's end),
+count the principal items closed and the self-generated items added since the
+last checkpoint. When, over a day, the second outnumbers the first, stop all new
+work and ask the principal one line: continue, narrow or stop. Leave the work in
+flight at a safe point (committed, nothing half-written) and start nothing else
+until they answer. In an autopilot run, `cycle` makes this count at every wake
+and refuses the advance (synthesis-autopilot, `references/plan-file.md`,
+"Origins and the count").
+
+### The daily count must fall
+
+At each day's first session (an autopilot run's first wake), write the count of
+open principal items under the plan's `## Backlog count`, one line a day:
+
+```text
+## Backlog count
+
+- 2026-11-15: 9 open principal item(s)
+- 2026-11-16: 7 open principal item(s)
+```
+
+It must fall day by day. When it rises two days running, stop and re-plan with
+the principal: bring the same one line, continue, narrow or stop, with the three
+counts. The principal's own new requests can raise it; re-planning is how the
+principal chooses what waits.
+
+
+### The side-quest test
+
+A side quest is anything other than the current item: a tool to build, a cleanup
+noticed in passing, a second problem. It is fine only when it serves the
+principal's goals: it unblocks the current item, it is an important issue that
+serves those goals, or the principal asked for it. Name the goal it serves before
+starting it. If none can be named, it is an item:
+it goes on the list at its place, `origin: self` when it only fixes or reviews
+the work's own output, and waits its turn.
+
+> When the list stays flat or grows, identify the constraint and change the next cut or
+> operator visit. Keep the previous stop rules.
+
+From records-and-conventions.md, on standing projects:
+
+> Time-boxed instances of a standing role (`platform-2026-q3`) already carry their end in the date suffix; wrapping them in a generic verb (`do-platform-2026-q3-work`) adds ceremony, not information.
 
 ## Why the machinery was cut
 

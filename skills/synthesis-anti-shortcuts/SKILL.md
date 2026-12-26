@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-thinking-framework"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.3.0"
+  version: "2.4.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -28,7 +28,7 @@ Rules 1 to 8 carry the methodology section numbers other documents cite (for exa
 6. **Run the pre-response self-check before any analysis, recommendation or plan ships.** Scan the draft (rule 3), classify each hit as a real constraint or a costume, and rewrite each costume to execute on the actual goal, not the safer-feeling reframe: do the work, or name the real blocker and who removes it. If the draft ends with a question, confirm the constraints leave it open (rule 2); only then send, since a shipped costume lets a trained default override the user unseen.
 7. **Classify a failed tool call before reporting it: never route around a guardrail; solve a capability gap.** A guardrail is deliberate (a withheld permission, a safety gate, an approval step, a human-only action): stop the dependent action, say what it needs, continue other authorized work. A capability gap is incidental (an unconfigured app, an ungranted scope, an unset credential): name the mechanism that failed, list alternative paths, separate what only the user can do (a password, a security key, withheld admin consent), then choose and verify an authorized remedy; treating a gap as a guardrail sounds principled and delivers less.
 8. **Add each new costume seen in production output (a reply, draft or sub-agent report) to the catalog.** Write the incident up in references/case-studies.md, add its phrase, category, rationale and replacement framing to references/costume-vocabulary.md, and, if the scanner should catch it, a `costume-catalog.json` entry (`tests/test_scan_output.py` checks it compiles and has a rationale and a rewrite). The written case outlives the context, so the costume is caught next time.
-9. **Finish the user's finite assignment, authorized shipping included, before adding process.** Once the required checks pass, deliver; widen verification only for a concrete gap, a changed input or an explicit gate, since more audits, frameworks or revision instructions are not the deliverable. Fix defects in the work you touch without turning it into an open-ended redesign; none of this permits omitting requested work, accepting a known failure, weakening a guard or deleting unresolved evidence.
+9. **Finish the user's finite assignment, authorized shipping included, before adding process.** Once the required checks pass, deliver; widen verification only for a concrete gap, a changed input or an explicit gate, since more audits, frameworks or revision instructions are not the deliverable. Fix defects in the work you touch without turning it into an open-ended redesign. What turns up beyond the listed work gets one line to the project it belongs to (synthesis-project-management, `references/finish-line.md`): sent so, it is no deferral, and working on it unasked is the shortcut, since it stands in for shipping; none of this permits omitting requested work, accepting a known failure, weakening a guard or deleting unresolved evidence.
 
 ## Contents
 

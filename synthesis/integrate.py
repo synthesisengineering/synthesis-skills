@@ -389,6 +389,18 @@ def reserved_setting(changed: set) -> str:
     return next((p for p in sorted(changed) if ("/" + p.casefold()).endswith(reserved)), "")
 
 
+def guarded_file(repo, changed: set) -> str:
+    """The first of these paths that is a file a guard reads where it stands (H9), which waits for the principal's code
+    whoever writes it: the retirement of a finished work copy moved a checkout past one that was held (2026-12-26)."""
+    listed = paths.trusted_kept()
+    try:
+        listed.update(paths.trusted_files(paths.config()))
+    except (OSError, ValueError):
+        pass  # a config that cannot be read: what the hook last kept of it holds
+    real, held = paths.real(repo), {paths.real(path) for path in listed}
+    return next((path for path in sorted(changed) if os.path.join(real, path) in held), "")
+
+
 def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
     """(at `target` now, one line): the checkout `where` at `repo` moves to `target` (named `name`) only when every commit
     it holds is there already by content: by a fast-forward, by moving the branch alone where both hold the same files,
@@ -423,6 +435,10 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
         if path:
             return False, (f"Not landed: {name} changes reserved project settings at {path!r}. "
                            f"Review the change with the project owner. Left {where} at {head[:12]}.")
+        path = guarded_file(repo, changed)
+        if path:
+            return False, (f"Not landed: {name} changes {path!r}, which a guard reads where it stands, so {where} moves on the "
+                           f"principal's code alone. Left it at {head[:12]}. Prepare `git -C {repo} merge --ff-only {name}` and ask once.")
         real, root, files = paths.real(repo), paths.codex_root(session), sorted(changed)
         try:
             for seat in board.sessions(strict=True):

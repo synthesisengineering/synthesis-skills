@@ -765,7 +765,7 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_group
         assert only["run"] == "python -m pytest -q tests/ skills/"  # every part goes to the Mac, and each lies under one of the two
         assert only["env"] == {"SYNTHESIS_REQUIRE_SANDBOX": "1", "SYNTHESIS_SANDBOX_TESTS": "only"}
     assert all(part.startswith(("tests/", "skills/")) for part in matrix["part"])
-    assert extra["runs-on"] == "macos-latest" and extra["timeout-minutes"] == 10  # never a Mac whose sandbox holds the run
+    assert extra["runs-on"] == "macos-26-intel" and extra["timeout-minutes"] == 10  # never a Mac whose sandbox holds the run, nor a kind GitHub runs out of
     assert sum("SYNTHESIS_SANDBOX_TESTS" in str(step) for job in jobs.values() for step in job["steps"]) == 3
     for why, run in (("on the Mac", dict(event="push", head=None)), ("on GitHub's machines", dict(event="push", head=None, listed="[]"))):
         runs = sandbox_job_runs(**run)

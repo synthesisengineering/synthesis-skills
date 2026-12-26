@@ -4,6 +4,27 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.82.0] - 2026-12-26
+
+Agents could work on a project for weeks, finding things to fix in their own work and fixing them, and ship nothing. The check that was to stop this counted labels that the agent wrote itself, and it never stopped one. From this release on a project has a finish line, and a program holds every chat to it.
+
+### Added
+
+- A project with an end now has a finish line, at the top of its `CONTEXT.md`: what a person can do once it ships, where it ships, its date, and a closed list of steps. Every chat gets that line first, when it starts and after each restart, with the question to answer before each piece of work: is this something a person who uses the product will notice and value, or busywork? A project with an end and no finish line is told to write one before anything else. A standing project has none, and works its one list to the end.
+- A project stops when three days pass with no step closed and nothing shipped, or when its date comes. Then no unattended run starts or goes on, and the chat brings you one message: what people can use now, what is in the way, the shortest way to ship, and the question whether to ship that, extend it or end it. Only words that you typed lift a stop, add a step or move the date.
+- `synthesis finish` prints a line for each project: the day it is, the steps closed, what last shipped and the next step. It reads what shipped from the App Store, a GitHub release, a page or a file, and an address it cannot read is said. You see your project's line at the end of a turn once a day, and whenever a step closed or something shipped. The day start puts one line for each project in your plan.
+- `synthesis wait checks <address>` waits for the checks of a pull request or a run on GitHub, and starts again by itself each job that GitHub had no machine for. A reply that asks you whether to retry such a job is sent back once: the answer is always yes, so an agent does it and tells you what came of it.
+
+### Changed
+
+- An unattended run no longer looks for other work to fill a wait. When every open step waits on someone, it puts what you owe in one ask and stops, and while it waits for your answer its scheduled wakes start no turn. What turns up on the way gets one line to the project it belongs to, and becomes work when you pick it. The rules for project management, unattended runs, checkpoints, reviews, waiting and shortcuts say the same. The old count and its words are kept, with the reason they went, in each skill's page of retired text.
+- When a send in a browser or an app waits for your code, the agent is told that each call takes a code of its own and to put every step of one delivery in one call. A delivery made one click at a time had asked for a code at each click.
+- This repository's one check that needs a GitHub Mac asks for an Intel one. GitHub runs short of its Apple silicon Macs, and releases waited on it.
+
+### Fixed
+
+- Tidying up a merged work copy no longer changes a file that a guard reads where it stands. `synthesis worktree retire` and `land` bring the main checkout up to date by themselves, and so they could put a new disclosure ledger or commit policy in place while that very change waited for your code. They now leave such a change alone and name the line that your code allows.
+
 ## [5.81.2] - 2026-12-26
 
 ### Fixed
