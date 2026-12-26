@@ -141,9 +141,9 @@ def test_ci_state_reads_github_runs():
 
 def test_install_only_needs_a_tag_github_serves():
     """Since 5.24.0 an install names its tag and comes from a fresh clone of it (test_skills_manager_release_runtime)."""
-    assert release.install_preflight("v5.1.0", ci=green, github=lambda v: {"main": "a" * 40, "tag": ""},
+    assert release.install_preflight("v5.1.0", github=lambda v: {"main": "a" * 40, "tag": ""},
                                      floor=no_floor)[2] == ["synthesisengineering/synthesis-skills serves no v5.1.0"]
-    assert release.install_preflight("v5.1.0", ci=green, github=lambda v: {"main": "a" * 40, "tag": "b" * 40},
+    assert release.install_preflight("v5.1.0", github=lambda v: {"main": "a" * 40, "tag": "b" * 40},
                                      floor=no_floor) == ("5.1.0", "b" * 40, [])
 
 
@@ -710,7 +710,7 @@ def test_a_release_declares_codexs_hooks_once_the_runtime_they_run_is_installed(
     sha, order, ran, how = git(repo, "rev-parse", "HEAD"), [], tmp_path / "ran.txt", tmp_path / "how.txt"
     monkeypatch.setattr(release, "install_preflight", lambda tag, **k: ("5.1.0", sha, []))
     monkeypatch.setattr(release, "fresh_clone", lambda wanted: repo)
-    monkeypatch.setattr(release, "on_main", lambda clone, wanted: True)
+    monkeypatch.setattr(release, "released", lambda clone, wanted: True)
     monkeypatch.setattr(release.doctor, "find_client", lambda name: name if name == "codex" else None)
     monkeypatch.setattr(setup, "install_plugin", lambda client, binary, **k: order.append("plugin") or f"{client}: updated")
     monkeypatch.setattr(release, "installed_root", lambda client, binary: (good, "5.1.0"))

@@ -91,17 +91,14 @@ def check(fetch=None, now=None) -> dict:
     return kept or {**paths.read_json(cache()), "asked": now, **found}
 
 
-def line(tag: str, shell: bool = False) -> tuple:
+def line(tag: str) -> tuple:
     """(the documented line that installs the release `tag` on this Mac, its words where it is the release launcher's).
     The launcher's `--install-only --tag` installs a tag in every harness and the runtime from a fresh clone, and the
-    guard lets an agent run it alone with no code. It is the line wherever it can run: the launcher is installed, this
-    Mac holds the whole set (collections are updated by setup alone) and, asked from the shell that would run it
-    (`shell`), `gh` is on PATH for the launcher's reading of CI. Elsewhere it is the onboarding skill's update line, which
-    the person runs in their own terminal: it has no words here, so nothing in this module starts it."""
+    guard lets an agent run it alone with no code. It is the line wherever it can run: the launcher is installed and this
+    Mac holds the whole set (collections are updated by setup alone). Elsewhere it is the onboarding skill's update line,
+    which the person runs in their own terminal: it has no words here, so nothing in this module starts it."""
     launcher = paths.home() / "bin" / "synthesis-release"
-    found = (os.path.join(folder, "gh") for folder in os.environ.get("PATH", "").split(os.pathsep))
-    gh = not shell or any(os.path.isfile(tool) and os.access(tool, os.X_OK) for tool in found)
-    if not (os.access(launcher, os.X_OK) and gh) or (paths.install_dir() / "collections.json").is_file():
+    if not os.access(launcher, os.X_OK) or (paths.install_dir() / "collections.json").is_file():
         return ONBOARD, None
     home = os.path.expanduser("~")
     shown = "~" + str(launcher)[len(home):] if str(launcher).startswith(home + os.sep) else str(launcher)
@@ -181,13 +178,12 @@ def main(fetch=None, tty=None, read=input, run=None) -> int:
     if not behind:
         print("Nothing to install: this Mac is not behind the latest release.")
         return 0
-    text, words = line("v" + newest, shell=True)
+    text, words = line("v" + newest)
     if not words:
         print(f"to update, run this line in your own terminal: {text}\nThe release launcher's line is for a Mac with the "
-              "runtime installed, `gh` on PATH and the whole set, not collections. This one is the onboarding skill's update.")
+              "runtime installed and the whole set, not collections. This one is the onboarding skill's update.")
         return 0
-    print(f"to update, run this line alone: {text}\nif it refuses (it reads CI with `gh`, signed in to GitHub), run this "
-          f"one in your own terminal: {ONBOARD}")
+    print(f"to update, run this line alone: {text}\nif it refuses, run this one in your own terminal: {ONBOARD}")
     if not ((sys.stdin.isatty() and sys.stdout.isatty()) if tty is None else tty):
         return 0
     try:

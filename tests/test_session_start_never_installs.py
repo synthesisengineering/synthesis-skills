@@ -4,7 +4,7 @@ The session-start hook installed the runtime from the plugin folder the harness 
 newer release. That folder is the harness's own plugin cache, which the guard does not protect, so an agent that wrote
 a higher version into it had its code made the runtime at the next session start (open item 1 of review round 1,
 live in 5.23.0). The principal's sandbox rulings of 2026-11-15 settle it: seal everything the guard trusts, and install
-only from the protected release tool, which verifies the tag on GitHub's main and that it is newer. So a session start
+only from the protected release tool, which verifies that GitHub serves the release and that it is no older. So a session start
 installs from the harness's folder only where no runtime exists at all (the first install); otherwise it says once
 that a newer plugin is loaded and names the line that installs it, and the doctor warns while the two differ.
 """

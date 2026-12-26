@@ -7441,8 +7441,8 @@ def _module_path_is_synthesis(line: str, where: str, code: str, written: set | f
 # through the launcher install writes in the protected bin/ (review round 1 of 5.23.1, A4): the interpreter pinned at
 # install, isolated, with a fixed environment. Exactly that launcher passes with no code: alone on the line in plain
 # words, by its absolute path, with only the options the tool documents, on the canonical checkout (`release_checkout`)
-# or naming a tag to install. What it publishes and installs then comes from a fresh clone of what GitHub serves, which
-# its own preflight requires to be the tip of main with CI passed. The tool by its own path, a copy of it or of the
+# or naming a tag to install. What it publishes and installs then comes from a fresh clone of what GitHub serves: the tip
+# of main with CI passed, or a tag that is on main and stable. The tool by its own path, a copy of it or of the
 # launcher, the scripts the runtime carries for it and every other way of running them are judged as any other program:
 # `RELEASE_KIT` is never the plugin's own (`_shipped`).
 RELEASE_REPOSITORY = "synthesisengineering/synthesis-skills"

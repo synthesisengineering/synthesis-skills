@@ -55,8 +55,8 @@ def _newer_plugin_note(plugin: str) -> str:
     paths.write_json(seen, {"version": tag, "at": time.time()})
     return (f"The harness loaded synthesis {tag[1:]}, newer than the installed runtime {'.'.join(map(str, have))}, and a "
             f"session start never installs it. To install it, run `~/.synthesis/v5/bin/synthesis-release --install-only "
-            f"--tag {tag}`, which verifies the tag is on GitHub's main and newer than the runtime, then installs it from a "
-            "fresh clone.")
+            f"--tag {tag}`, which verifies the tag is on GitHub's main and stable and no older than the runtime, then "
+            "installs it from a fresh clone.")
 
 
 def _upgrade_note(session_id, me) -> str:

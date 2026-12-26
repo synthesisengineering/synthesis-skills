@@ -33,7 +33,7 @@ OFFER = f'{SAID} Offer the person the update once: end this reply with "{SAID} W
 THEN = "`synthesis update`: it asks GitHub again and names the line that installs the newest release. If it cannot ask, "
 ASK = f"{OFFER}{THEN}run this line alone, with nothing else on it: `{LAUNCHER_LINE}`. Install nothing without their yes."
 PRINTED = (f"installed: {HERE}\nlatest release: {NEWER}\nto update, run this line alone: {LAUNCHER_LINE}\n"
-           f"if it refuses (it reads CI with `gh`, signed in to GitHub), run this one in your own terminal: {update.ONBOARD}\n")
+           f"if it refuses, run this one in your own terminal: {update.ONBOARD}\n")
 
 
 @pytest.fixture(autouse=True)
@@ -51,17 +51,16 @@ def this_runtime(monkeypatch):
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """A synthesis home with a runtime's launchers in it, in an account folder of the test's own, and `gh` on PATH. The
-    three are stand-ins that write down the words they were started with."""
-    account, tools = tmp_path / "me", tmp_path / "tools"
+    """A synthesis home with a runtime's launchers in it, in an account folder of the test's own. The two are stand-ins
+    that write down the words they were started with."""
+    account = tmp_path / "me"
     home = account / ".synthesis" / "v5"
     monkeypatch.setenv("HOME", str(account))
     monkeypatch.setenv("SYNTHESIS_HOME", str(home))
-    for tool in (home / "bin" / "synthesis", home / "bin" / "synthesis-release", tools / "gh"):
+    for tool in (home / "bin" / "synthesis", home / "bin" / "synthesis-release"):
         tool.parent.mkdir(parents=True, exist_ok=True)
         tool.write_text('#!/bin/sh\necho "$@" > "$0.ran"\n', encoding="utf-8")
         tool.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
     assert paths.home() == home
     return home
 
@@ -306,21 +305,26 @@ def test_a_chat_that_made_the_offer_does_not_lose_it_by_its_next_reply(home):
 
 def test_the_line_is_the_one_the_project_documents_for_a_released_tag(home, tmp_path, monkeypatch):
     words = [str(home / "bin" / "synthesis-release"), "--install-only", "--tag", "v5.66.0"]
-    assert update.line("v5.66.0") == update.line("v5.66.0", shell=True) == (LAUNCHER_LINE, words)
+    assert update.line("v5.66.0") == (LAUNCHER_LINE, words)
     assert LAUNCHER_LINE.replace("v5.66.0", "v<version>") in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     monkeypatch.setenv("HOME", str(tmp_path / "another"))  # a synthesis home outside the account folder is named whole
     assert update.line("v5.66.0") == (f"{home}/bin/synthesis-release --install-only --tag v5.66.0", words)
 
 
-def test_a_mac_with_collections_is_given_the_onboarding_skills_update_line(home):
+def test_a_mac_with_collections_is_given_the_onboarding_skills_update_line(home, capsys):
     paths.install_dir().mkdir(parents=True, exist_ok=True)
     (paths.install_dir() / "collections.json").write_text("{}", encoding="utf-8")
     keep(asked=T, checked=T, latest=NEWER, error="")
     offer = OFFER.replace("Want me to update it?", "Want the line that updates it?")
     assert update.offer("S", now=T + 1) == (f"{offer}{THEN}give them this line to run in their own terminal: `{update.ONBOARD}`. "
                                             "Install nothing without their yes.")
-    assert update.line("v5.66.0", shell=True) == (update.ONBOARD, None)
+    assert update.line("v5.66.0") == (update.ONBOARD, None)
     assert update.ONBOARD in (ROOT / "skills/synthesis-onboarding/SKILL.md").read_text(encoding="utf-8")
+    assert update.main(github("v5.66.0"), tty=True, read=never, run=never) == 0
+    assert capsys.readouterr().out == (
+        f"installed: {HERE}\nlatest release: {NEWER}\nto update, run this line in your own terminal: {update.ONBOARD}\n"
+        "The release launcher's line is for a Mac with the runtime installed and the whole set, not collections. This one "
+        "is the onboarding skill's update.\n")
 
 
 def session_start(capsys, where, session):
@@ -511,14 +515,12 @@ def test_only_a_terminal_on_both_stdin_and_stdout_is_asked(home, monkeypatch, st
     assert bool(asked) is asks and out.getvalue() == PRINTED + "Nothing was installed.\n" * asks
 
 
-def test_without_gh_on_path_update_prints_the_onboarding_line_and_asks_nothing(home, tmp_path, monkeypatch, capsys):
+def test_an_update_needs_no_github_tool(home, tmp_path, monkeypatch, capsys):
+    """Through 5.81.0 the launcher read the release's tests with `gh`, so a Mac without it, or not signed in, was sent to
+    another line. A release passed its tests before it was published, and an install asks nothing about them."""
     monkeypatch.setenv("PATH", str(tmp_path / "nothing-here"))
-    assert update.main(github("v5.66.0"), tty=True, read=never, run=never) == 0
-    assert capsys.readouterr().out == (
-        f"installed: {HERE}\nlatest release: {NEWER}\nto update, run this line in your own terminal: {update.ONBOARD}\n"
-        "The release launcher's line is for a Mac with the runtime installed, `gh` on PATH and the whole set, not "
-        "collections. This one is the onboarding skill's update.\n")
-    assert update.line("v5.66.0")[1]  # a session start does not look for gh: the agent's shell has a PATH of its own
+    assert update.main(github("v5.66.0"), tty=True, read=lambda prompt: "n", run=never) == 0
+    assert capsys.readouterr().out == PRINTED + "Nothing was installed.\n"
 
 
 def test_the_cli_runs_it_and_the_guard_asks_nothing_of_it(home, tmp_path, monkeypatch, capsys):
