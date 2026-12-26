@@ -58,10 +58,10 @@ def day(when) -> str:
 class Line:
     """A closed list of steps, its date and where it ships: a project's, or an unattended run's own checklist."""
 
-    def __init__(self, where, name: str, steps=(), outcome="", ships="", started=None, due=None, accepted=""):
+    def __init__(self, where, name: str, steps=(), outcome="", ships="", started=None, due=None, accepted="", written=True):
         from synthesis.autopilot import _moment
         self.where, self.name, self.steps, self.outcome, self.ships = Path(where), name, list(steps), outcome, ships
-        self.started, self.due, self.runs = started, due, not Path(where).is_dir()
+        self.started, self.due, self.written, self.runs = started, due, written, not Path(where).is_dir()
         self.call = str(where) if self.runs else name  # what `synthesis finish` finds it by
         said = ACCEPTED.match(accepted)
         when = _moment(said[1]) if said and _date(said[3]) else None
@@ -94,7 +94,8 @@ def read(project_dir) -> Line | None:
         text = (Path(project_dir) / "CONTEXT.md").read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return None
-    lines = autopilot.Plan(project_dir, text).sections.get("finish line") if HEADING.search(text) else None
+    found = autopilot.Plan(project_dir, text).sections if HEADING.search(text) else {}
+    lines = next((lines for name, lines in found.items() if re.match(r"finish line\b", name)), None)  # its heading may give the date too
     if lines is None:
         return None
     said: dict = {}
@@ -127,7 +128,7 @@ def of(project_dir) -> Line | None:
     line = read(folder) if status in ("", "active") else None
     if line and not line.lacks:
         return line
-    return (line or Line(folder, folder.name)) if status == "active" and bounded else None
+    return (line or Line(folder, folder.name, written=False)) if status == "active" and bounded else None
 
 
 def of_run(plan) -> Line:
@@ -247,7 +248,7 @@ def _contributes(line, session_id: str) -> bool:
 
 
 def missing(line, session_id: str = "") -> str:
-    what = "has an end and no finish line" if len(line.lacks) == 4 else f"has a finish line the program can't read yet: it lacks {', '.join(line.lacks)}"
+    what = f"has a finish line the program can't read yet: it lacks {', '.join(line.lacks)}" if line.written else "has an end and no finish line"
     if session_id and _contributes(line, session_id):
         return f"{line.name} {what}. The chat that writes its records owes it: do only what that chat or the principal asked you for."
     return (f"{line.name} {what}. Before anything else, write it at the top of its CONTEXT.md, from what the principal asked for: the "
@@ -511,7 +512,7 @@ def command(name: str = "", said: str = "", fetch=None) -> int:
     rows = []
     for line in lines:
         if line.lacks:
-            rows.append((2, "", f"{line.name}: " + ("no finish line yet" if len(line.lacks) == 4 else f"its finish line lacks {', '.join(line.lacks)}")))
+            rows.append((2, "", f"{line.name}: " + (f"its finish line lacks {', '.join(line.lacks)}" if line.written else "no finish line yet")))
         else:
             facts = look(line)
             rows.append((0 if facts["why"] else 1, str(facts["due"]), sentence(line, facts)))

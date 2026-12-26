@@ -118,6 +118,15 @@ def test_a_project_with_an_end_is_held_and_a_standing_or_resting_one_is_not(home
     assert {None: line is None, "held": bool(line and not line.lacks), "lacks": bool(line and len(line.lacks) == 4)}[held]
 
 
+@pytest.mark.parametrize("heading", ["## Finish line · December 28, 2026, Eastern", "## Finish line • December 26, 2026", "## Finish line: 1.0"])
+def test_a_heading_that_says_more_is_the_finish_line_still(home, heading):
+    """Two of the first three chats that wrote one put its date in the heading (2026-12-26), and were told they had none."""
+    line = finish.of(make(home, text=section().replace("## Finish line", heading)))
+    assert not line.lacks and line.steps
+    prose = finish.of(make(home, "beta", f"{heading}\n\nThis is a delivery target.\n\n1. Submit the update.\n"))
+    assert "beta has a finish line the program can't read yet: it lacks Outcome, Ships to, Due" in finish.missing(prose)
+
+
 def test_a_section_the_program_cannot_read_says_what_it_lacks(home):
     prose = ("## Finish line\n\n**Outcome:** An editor reads a story's review in the assistant.\n**Next date:** December 30.\n\n"
              "- **1. The listing.** Waits for the store.\n")
