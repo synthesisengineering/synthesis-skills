@@ -348,6 +348,7 @@ administrator file installed before 5.81.0 opens none of the three until it is r
 | `uv`, and any tool whose cache lies outside the write area | Point the cache into `$TMPDIR`: `UV_CACHE_DIR="$TMPDIR/uv"`. |
 | A program that listens on a port, or talks to one on this computer | Refused, a test that starts a local server among them. A connector may answer on a local port with no sign-in, and would then act for the shell with full access. |
 | `open`, an `osascript` that controls another app, a job started through `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. `launchctl list` fails too, and `launchctl print gui/$UID` lists the jobs. |
+| `synthesis doctor` | It works. From 5.81.2 FileVault, the firewall, Muse's approval of the hooks and Codex's skill catalog read as `unknown` there, since the sandbox can hide them. That is no fault, and no reason to ask for a code: a run in Terminal tells, and so does each update. |
 | `mdfind` | It finds nothing and reports no error. Use `find`, or `git ls-files` in a repository. |
 | `gcloud`, `aws`, `az` | They can say that nobody is signed in, or fail to start: the sandbox hides their saved sign-ins. No way inside. |
 | `/usr/bin/log`, `fileproviderctl`, `brctl`, `dscl` | They refuse to run in a sandbox. No way inside. |

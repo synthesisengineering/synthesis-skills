@@ -194,7 +194,8 @@ there with no item here fails:
   or the proof is from an older Codex than the newest one that ran a script, and says
   nothing where no rollout read holds a code-mode script; records that cannot be listed make it `unknown`;
 - `muse hook approval`, `<harness> shell guard`: for Muse, hooks approved, and its shell
-  tool name treated as a shell by the guard; a trust state Muse reports none of is `unknown`. A hook that waits for the person's approval
+  tool name treated as a shell by the guard; a trust state Muse reports none of is `unknown`. Inside a sandbox Muse
+  reports none and Codex does not start for its catalog, so both lines name a run in Terminal there (5.81.2). A hook that waits for the person's approval
   (Codex's hook trust, Muse's hook approval) does not run, and neither does one a harness
   cannot register, so each run of the doctor writes down what it saw of the four hooks in
   each of the two harnesses (`<synthesis home>/state/harness-approvals.json`; each
@@ -299,7 +300,10 @@ there with no item here fails:
   one, and on macOS FileVault, the firewall, System Integrity Protection and Gatekeeper on
   (`fdesetup`, `socketfilterfw`, `csrutil` and `spctl`, asked at once). All well is one
   line; each problem is a warning, never a failure, that names the one step that fixes it, and one
-  that cannot be told is `unknown`.
+  that cannot be told is `unknown`. Inside an app's sandbox macOS keeps two of the four from its own
+  tools: `fdesetup` ends with an error, and `socketfilterfw` says `disabled` whatever is set. Both
+  are `unknown` there and name a run in Terminal, which tells (5.81.2; before it, a chat in a sandbox
+  read that a firewall that was on was off).
   The doctor runs at each day's start and after every install, so a new Mac's first setup
   runs it too (5.24.1);
 - `sandbox`: the guard's sandbox in one line, for the administrator file of each harness
