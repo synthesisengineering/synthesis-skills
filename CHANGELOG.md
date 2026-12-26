@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.81.2] - 2026-12-26
+
+### Fixed
+
+- The health check no longer says that a Mac's firewall is off when it cannot tell. Inside an app's sandbox, where a Codex chat's commands run, and a Claude chat's once you have turned its sandbox on, macOS's own tool says `disabled` whatever is set. `synthesis doctor` passed that on as a warning and sent you to System Settings, on a Mac whose firewall was on. It now says that this cannot be told from inside a sandbox and that a run in Terminal tells. The lines on FileVault, on Muse's approval of the hooks and on Codex's skill catalog say the same there, since a sandbox hides those too.
+
 ## [5.81.1] - 2026-12-25
 
 ### Fixed

@@ -6,16 +6,29 @@ every Mac he adds: the doctor runs at each day's start and after every install, 
 Each problem is a warning that names the one step that fixes it, never a failure: a setting is the person's to change.
 """
 
+import json
 import subprocess
+import sys
 from pathlib import Path
 
-from synthesis import doctor
+import pytest
+
+from synthesis import doctor, sandbox
+
+ROOT = Path(__file__).resolve().parents[1]
+FIREWALL = "/usr/libexec/ApplicationFirewall/socketfilterfw"
+
+
+@pytest.fixture(autouse=True)
+def outside_any_sandbox(monkeypatch):
+    """Each test says where the doctor runs: a self-hosted CI job itself runs inside a sandbox."""
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: False)
 
 
 def _mac(off=()):
     """The four macOS answers, each switched off where named."""
     said = {"fdesetup": ("FileVault is On.", "FileVault is Off."),
-            "/usr/libexec/ApplicationFirewall/socketfilterfw": ("Firewall is enabled. (State = 1)", "Firewall is disabled. (State = 0)"),
+            FIREWALL: ("Firewall is enabled. (State = 1)", "Firewall is disabled. (State = 0)"),
             "csrutil": ("System Integrity Protection status: enabled.", "System Integrity Protection status: disabled."),
             "spctl": ("assessments enabled", "assessments disabled")}
     asked = []
@@ -44,7 +57,7 @@ def test_a_mac_that_keeps_its_files_to_its_user_says_so_in_one_line(tmp_path):
     checks = doctor.check_security(_home(tmp_path), run=run, platform="darwin")
     assert [(c.status, c.name) for c in checks] == [("ok", "machine security")]
     assert "FileVault" in checks[0].detail and sorted(run.asked) == sorted(
-        ["fdesetup", "/usr/libexec/ApplicationFirewall/socketfilterfw", "csrutil", "spctl"])
+        ["fdesetup", FIREWALL, "csrutil", "spctl"])
 
 
 def test_a_home_folder_other_users_can_open_warns_and_names_the_fix(tmp_path):
@@ -83,7 +96,7 @@ def test_a_mac_with_no_ssh_folder_is_fine(tmp_path):
 
 
 def test_each_macos_protection_that_is_off_warns_with_the_one_step_that_turns_it_on(tmp_path):
-    off = ("fdesetup", "/usr/libexec/ApplicationFirewall/socketfilterfw", "csrutil", "spctl")
+    off = ("fdesetup", FIREWALL, "csrutil", "spctl")
     checks = doctor.check_security(_home(tmp_path), run=_mac(off=off), platform="darwin")
     assert [c.name for c in checks] == ["security FileVault", "security firewall", "security System Integrity Protection",
                                         "security Gatekeeper"]
@@ -102,6 +115,45 @@ def test_an_answer_that_cannot_be_read_is_unknown_rather_than_passing(tmp_path):
     checks = doctor.check_security(_home(tmp_path), run=run, platform="darwin")
     assert [(c.status, c.name) for c in checks] == [("unknown", "security Gatekeeper")]
     assert "cannot be told" in checks[0].detail
+
+
+def test_inside_a_sandbox_a_firewall_called_off_is_unknown_and_so_is_a_filevault_that_does_not_answer(tmp_path, monkeypatch):
+    """2026-12-26, on a Mac whose firewall was on: from a chat in its app's sandbox the doctor said it was off and named
+    System Settings. In any sandbox socketfilterfw says "disabled", and fdesetup ends with an error."""
+    def run(argv, **kwargs):
+        if argv[0] == "fdesetup":
+            return subprocess.CompletedProcess(argv, 15, stdout="", stderr="Error: Unknown volume or device specifier: '/'.\n")
+        return _mac(off=(FIREWALL,))(argv, **kwargs)
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: True)
+    checks = doctor.check_security(_home(tmp_path), run=run, platform="darwin")
+    assert [(c.status, c.name) for c in checks] == [("unknown", "security FileVault"), ("unknown", "security firewall")]
+    for check in checks:
+        assert "inside a sandbox" in check.detail and "`synthesis doctor` run in Terminal" in check.detail
+        assert not [word for word in ("is off", "to fix it", "System Settings") if word in check.detail]
+
+
+def test_inside_a_sandbox_every_other_answer_counts_as_it_does_outside(tmp_path, monkeypatch):
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: True)
+    assert [c.status for c in doctor.check_security(_home(tmp_path), run=_mac(), platform="darwin")] == ["ok"]
+    home = _home(tmp_path / "other", home_mode=0o755)
+    checks = doctor.check_security(home, run=_mac(off=("fdesetup", FIREWALL, "csrutil", "spctl")), platform="darwin")
+    assert [(c.status, c.name) for c in checks] == [
+        ("unknown", "security firewall"), ("warn", "security home folder"), ("warn", "security FileVault"),
+        ("warn", "security System Integrity Protection"), ("warn", "security Gatekeeper")]
+    assert all("to fix it" in c.detail for c in checks[1:])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own tools")
+def test_in_a_real_sandbox_the_systems_own_tools_make_neither_protection_look_off(need_sandbox, tmp_path):
+    """The four tools as they are, whatever this Mac's settings, in a sandbox that shuts the services they ask."""
+    code = ("import json, sys\nfrom pathlib import Path\nfrom synthesis import doctor\n"
+            "print(json.dumps([[c.status, c.name, c.detail] for c in doctor.check_security(Path(sys.argv[1]))]))")
+    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny mach-lookup)", sys.executable, "-c",
+                           code, str(_home(tmp_path))], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    found = {name: (status, detail) for status, name, detail in json.loads(done.stdout)}
+    assert found["security firewall"][0] == found["security FileVault"][0] == "unknown", found
+    assert "inside a sandbox" in found["security firewall"][1], found
 
 
 def test_off_macos_only_the_folders_are_checked(tmp_path):
