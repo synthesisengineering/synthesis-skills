@@ -14,6 +14,7 @@ or [preserved-release-protocol.md](preserved-release-protocol.md).
 - [Scripts by verdict](#scripts-by-verdict)
 - [Edge cases and the tests that hold them](#edge-cases-and-the-tests-that-hold-them)
 - [Changed in the final v5 sweep](#changed-in-the-final-v5-sweep)
+- [Replaced on 2026-12-25](#replaced-on-2026-12-25)
 - [The full description](#the-full-description)
 
 ## Coverage check result
@@ -120,6 +121,19 @@ From the install-release evaluation, section 3:
 
 The old sentence is verbatim in [preserved.md](preserved.md) (the 2.9.3 Implementation Notes). The `install.sh update` lines in [source-update-protocol.md](source-update-protocol.md) stay: that section is the 2.9.3 protocol verbatim, its "In v5" preface routes public skills to `release.py`, and private and shared repositories still run their own `install.sh update`. SKILL.md is unchanged.
 
+
+## Replaced on 2026-12-25
+
+An install asks nothing about CI since 5.81.1, and its tag must be on GitHub's `stable` as well as its `main`. The two
+parts of release.md's list of refusals that said otherwise, verbatim:
+
+```text
+  `--install-only`, GitHub serves no such tag, or its commit is not on `main` in the fresh
+  clone;
+
+An install by
+  tag follows the same rule;
+```
 
 ## The full description
 

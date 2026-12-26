@@ -55,7 +55,7 @@ Evidence must answer the question asked. A restriction on forwarding or a confid
 | A reviewer cites “Please keep this inside the team” as the reason the team received the post. | That line says who may see it. Record a revision unless the opening says why these readers. |
 | A reply in a shared thread reads “The short crate by the loading door.” Someone added to the thread later never saw the question. | For the person who asked, it is complete. For the new participant it is a first contact: say what the crate holds before saying where it is. |
 
-The correspondence tools check these answers against the words the sender says the opening gives: [a reader new to the context](https://github.com/synthesisengineering/synthesis-skills/blob/v5.81.0/skills/synthesis-agent-correspondence/references/gates-and-sending.md#a-reader-new-to-the-context).
+The correspondence tools check these answers against the words the sender says the opening gives: [a reader new to the context](https://github.com/synthesisengineering/synthesis-skills/blob/v5.81.1/skills/synthesis-agent-correspondence/references/gates-and-sending.md#a-reader-new-to-the-context).
 
 ## A term the reader already knows
 

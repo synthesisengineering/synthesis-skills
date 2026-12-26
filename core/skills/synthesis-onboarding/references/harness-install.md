@@ -696,7 +696,7 @@ installs it:
 installed: 5.65.0
 latest release: 5.66.0
 to update, run this line alone: ~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.66.0
-if it refuses (it reads CI with `gh`, signed in to GitHub), run this one in your own terminal: curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
+if it refuses, run this one in your own terminal: curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
 ```
 
 In a terminal it then asks `Install 5.66.0 now? [y/N]` and on yes runs that line; anywhere else, an agent's shell
@@ -705,9 +705,14 @@ from a fresh clone of the tag. An agent that runs it alone on its line in a sess
 way, from `synthesis update` in a terminal included, its runtime step waits for the person's code, typed in a session;
 the launcher says what to type, and the same line run again then finishes.
 
-The launcher reads CI with `gh`, and it installs the whole set. Where `gh` is not on PATH, where collections are
-installed, or where no launcher is installed, the line is the onboarding update instead, for the person to run in
-their own terminal:
+An update runs no tests on your Mac and asks GitHub nothing about them, so it needs neither `gh` nor a GitHub account.
+A release passes its tests before it is published, and the line installs what the repository's `main` and `stable`
+branches hold, as a first install does. What it checks is your Mac: that each harness's files are the release's, and
+that `synthesis doctor` finds nothing wrong. A Mac on 5.81.0 or older still updates with its own older launcher, which
+asks about the tests with `gh` one last time; if it refuses, run the second line that `synthesis update` prints.
+
+The launcher installs the whole set. Where collections are installed, or where no launcher is, the line is the
+onboarding update instead, for the person to run in their own terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
@@ -715,10 +720,8 @@ curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skil
 
 It fetches the release into `~/.synthesis/v5/source` and leaves that checkout detached, so `git pull` there fails;
 rerun `onboard.sh` to update a clean source checkout. `synthesis doctor --latest` says whether a newer release exists.
-The offer does not look for `gh`, since the agent's shell has a PATH of its own: for a `synthesis update` that cannot
-reach GitHub, it names the launcher's line wherever the launcher is installed and no collections are. `synthesis
-update`, run in that shell, names the line for the Mac. Under the launcher's line it always prints the onboarding one,
-for a launcher that refuses because `gh` is not signed in to GitHub.
+The offer names the same line as `synthesis update`, for when that cannot reach GitHub. Under the launcher's line
+`synthesis update` always prints the onboarding one, in case the launcher refuses.
 
 `"update_check": false` in `~/.synthesis/v5/config.json` turns the daily check and the offer off;
 `synthesis update` still asks when it is run. In an organization's workspace, rerunning the organization install stays

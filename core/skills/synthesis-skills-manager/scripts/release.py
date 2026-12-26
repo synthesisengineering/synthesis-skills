@@ -23,11 +23,12 @@ Stages, each gating the next:
      on main, its own git config running nothing); a clean tree; the three plugin manifests agree; the CHANGELOG's
      newest entry is this version; HEAD the tip of GitHub's main, read with git's own config left out, and the
      version's tag there (if any) HEAD; nothing older than the running runtime or GitHub's latest release; CI passed
-     for HEAD on that repository. An install names a tag GitHub serves, CI passed for it, no older than either.
-     While the commit's own run has not ended, the run of the pull request whose merge it is stands for it, only
-     where GitHub and a fresh clone show that it tested exactly these files and passed every job (`pull_request_run`).
+     for HEAD on that repository. While its own run has not ended, the run of the pull request whose merge it is
+     stands for it, only where GitHub and a fresh clone show that it tested exactly these files and passed every job
+     (`pull_request_run`). An install names a tag GitHub serves, no older than either, and asks nothing of CI: the
+     tests ran before the release was published.
   2. A fresh clone of the repository from GitHub at that commit, in the protected releases folder. An install's tag
-     must be on its main there.
+     must be on its main and its stable there, where a release puts it.
   3. Release train: a board claim on the main checkout's CHANGELOG.md. Another live session
      holding it means another release is under way: refuse and name it.
   4. Publish from the clone: build the five collections from its commit and check them with its own build script
@@ -357,15 +358,14 @@ def preflight(repo: Path, ci=None, github=None, floor=None) -> tuple:
     return version, head, problems + ([] if passed else [detail])
 
 
-def install_preflight(tag: str, ci=None, github=None, floor=None) -> tuple:
-    """(version, commit, problems) for installing `tag`: GitHub serves it, CI passed for its commit there, and it is no
-    older than the running runtime or GitHub's latest release. That it is on main is read in the fresh clone."""
-    ci, github, floor = ci or ci_state, github or github_state, floor or floor_problems
+def install_preflight(tag: str, github=None, floor=None) -> tuple:
+    """(version, commit, problems) for installing `tag`: GitHub serves it, and it is no older than the running runtime or
+    GitHub's latest release. That it is released is read in the fresh clone (`released`). It asks nothing of CI, so it
+    needs no `gh` and no GitHub account: the release passed its tests before it was published. Until 5.81.1 it read them
+    again, and a second run of files that had passed, cut off at its time limit on a busy Mac, refused the release."""
     version = tag[1:]
-    sha = github(version).get("tag", "")
-    problems = ([] if sha else [f"{CANONICAL} serves no {tag}"]) + floor(version)
-    passed, detail = ci(Path.home(), sha) if sha else (True, "")
-    return version, sha, problems + ([] if passed else [detail])
+    sha = (github or github_state)(version).get("tag", "")
+    return version, sha, ([] if sha else [f"{CANONICAL} serves no {tag}"]) + (floor or floor_problems)(version)
 
 
 def fresh_clone(sha: str) -> Path:
@@ -404,8 +404,11 @@ def remove_clone(where: Path) -> None:
         shutil.rmtree(where, ignore_errors=True)
 
 
-def on_main(clone: Path, sha: str) -> bool:
-    return git(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/main", clean=True).returncode == 0
+def released(clone: Path, sha: str) -> bool:
+    """Whether GitHub's main and stable both hold `sha`. A release moves stable once its tests have passed, and a first
+    install reads that branch too; a tag alone is one that anybody who may push can make."""
+    return all(git(clone, "merge-base", "--is-ancestor", sha, f"refs/remotes/origin/{branch}", clean=True).returncode == 0
+               for branch in ("main", "stable"))
 
 
 def runtime_listing(clone: Path, ref: str) -> dict:
@@ -985,8 +988,8 @@ def main(argv=None) -> int:
         if condition:
             check_approved_start(clone, *condition)
             lines.append(f"approved tree {args.approved_tree}, latest start {args.start_by}, CI passed for main at {sha}")
-        if args.install_only and not on_main(clone, sha):
-            raise setup.SetupError(f"{args.tag} is not on {CANONICAL} main; install only a release of what is merged there")
+        if args.install_only and not released(clone, sha):
+            raise setup.SetupError(f"{args.tag} is not on {CANONICAL} main and stable; install only what is released there")
         if manifest_version(clone)[0] != version:
             raise setup.SetupError(f"GitHub's {sha[:12]} does not hold v{version}")
         listing = runtime_listing(clone, sha)  # read before any harness command runs, from the commit verified (C8)
