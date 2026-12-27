@@ -5655,9 +5655,11 @@ PLUGIN_BUDGET += 7 + 4 + 10
 # stands (guarded_file 12, land 4). cli.py 11 (`synthesis finish`: cmd_finish 5, its words 6). hook.py 9 (stop 5, user_prompt_submit 4).
 # guards.py 2 (the new writers' names 1, one delivery takes one code 1). decisions.py 1 (the same, in the guide) and project.py 1 (the
 # finish line first). PLUGIN, those less 30 in autopilot_cli.py: cmd_cycle 31 and two constants of the count, less three lines that name
-# the stop.
+# the stop. The repository's conftest 13: the job that runs only the sandbox tests loads the files that name need_sandbox and no
+# others, since loading every test took it to its limit on GitHub's Intel Mac (the_sandbox_job_loads 8 with its 2 blank lines, and
+# its import 1), and a run that would leave out a test which that job does not load stops and names it 4.
 CORE_BUDGET += 522 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1
-PLUGIN_BUDGET += 522 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1 - 30
+PLUGIN_BUDGET += 522 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1 - 30 + 13
 
 
 def test_core_stays_within_its_budget():
