@@ -193,9 +193,11 @@ jobs:
   need-sandbox:
     # Only when the macOS groups go to a self-hosted Mac, by the same three conditions as their runs-on (a lint
     # test holds that the two agree): the tests those jobs leave out, on GitHub's Mac, where no sandbox holds the run.
-    # It collects all of tests/ and skills/, since every group goes to the Mac, and runs the tests that ask for
-    # need_sandbox: 66 of them on 2026-12-22 (50 under skills/ and 16 under tests/), 32 seconds on a
-    # maintainer's Mac. It needs no Chrome and no connector packages: it runs no test that does.
+    # It loads the files that name need_sandbox, and a skill that does whole, and runs the tests that ask for it: 71 on
+    # December 27, 2026. A job on the Mac stops where it would leave out a test this one does not load (the root
+    # conftest.py). Until that day it loaded all of tests/ and skills/, over 20,000 tests: 67 to 83 of the 160 to 200
+    # seconds each half took on GitHub's Intel Mac, where one run then ended at the limit. It needs no Chrome and no
+    # connector packages: it runs no test that does.
     # One job holds both Pythons, one after the other, so a run needs one of GitHub's Macs and not two. From December
     # 21 to 23, 2026 GitHub gave 31 of 85 such jobs no Mac within fifteen minutes and cancelled them, and each such run
     # failed with no test failing. While each Python had a job of its own, a job took 64 to 99 seconds there.
@@ -218,7 +220,7 @@ jobs:
       - name: The test runner, with a floor
         run: python -m pip install "pytest>=9; python_version >= '3.10'" "pytest>=8.4; python_version < '3.10'"
       - name: Run the tests that need a sandbox of their own
-        run: python -m pytest -q tests/ skills/
+        run: python -m pytest -q $(grep -rl --include='*.py' need_sandbox tests skills | sed -E 's|^(skills/[^/]+)/.*|\1|' | sort -u)
         env:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # a sandbox that cannot start fails the test instead of skipping it
           SYNTHESIS_SANDBOX_TESTS: only
@@ -237,7 +239,7 @@ jobs:
         run: python -m pip install "pytest>=9; python_version >= '3.10'" "pytest>=8.4; python_version < '3.10'"
       - name: Run the tests that need a sandbox of their own on Apple's Python
         if: ${{ !cancelled() && steps.apple.outcome == 'success' }}
-        run: python -m pytest -q tests/ skills/
+        run: python -m pytest -q $(grep -rl --include='*.py' need_sandbox tests skills | sed -E 's|^(skills/[^/]+)/.*|\1|' | sort -u)
         env:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # a sandbox that cannot start fails the test instead of skipping it
           SYNTHESIS_SANDBOX_TESTS: only

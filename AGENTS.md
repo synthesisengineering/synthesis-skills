@@ -131,7 +131,9 @@ second sandbox inside it. Two kinds of test therefore run differently when the g
   unless its profile exempts it, ask for `need_sandbox`. A job on the Mac
   leaves them out (`SYNTHESIS_SANDBOX_TESTS=elsewhere`), and the `need-sandbox` job runs only
   them on GitHub's Mac in the same run, on each Python the groups run on, one after the other in
-  one job. Where the groups run
+  one job. That job loads only the files that name `need_sandbox`, and a skill that does whole, so
+  a test names it in its own file; a run that would leave out one the job does not load stops and
+  says which. Where the groups run
   on GitHub's machines, their own jobs run every test and that job is skipped. Either way each
   test runs once for each system and Python: lint tests count it, and hold that the job's
   condition agrees with the groups' routing.

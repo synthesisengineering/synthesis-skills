@@ -463,7 +463,7 @@ def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
     assert core and skills and len(core) + len(skills) == len(parts) == len(set(parts))
     assert "run: python -m pytest -q ${{ matrix.part }}\n" in workflow
     # Named by the job that runs only the sandbox tests, once for each of its Pythons.
-    assert workflow.count("run: python -m pytest -q tests/ skills/\n") == len(sandbox_job_pythons()) == 2
+    assert workflow.count(f"run: {SANDBOX_RUN}\n") == len(sandbox_job_pythons()) == 2
     assert list((ROOT / "tests").glob("test_*.py")) and unrun_core_tests(ROOT, core) == []
     assert unrun_skill_tests(ROOT, skills) == []
     from fnmatch import fnmatchcase
@@ -745,6 +745,23 @@ def sandbox_job_pythons() -> list:
     return ran
 
 
+# What that job runs, once for each of its Pythons: the files that name the fixture, and a skill that does whole.
+SANDBOX_FILES = r"grep -rl --include='*.py' need_sandbox tests skills | sed -E 's|^(skills/[^/]+)/.*|\1|' | sort -u"
+SANDBOX_RUN = f"python -m pytest -q $({SANDBOX_FILES})"
+
+
+def test_the_sandbox_jobs_line_finds_each_file_that_names_the_fixture_and_a_skill_whole(tmp_path):
+    """It loaded every test there is to run 71: over a third of its time on GitHub's Intel Mac, where one run then ended at
+    the job's limit (2026-12-26). A skill is loaded whole, since its conftest.py can ask for its tests."""
+    for name, text in {"tests/test_one.py": "def test_a(need_sandbox): pass", "tests/test_two.py": "def test_b(): pass",
+                       "skills/x/tests/conftest.py": "def worker(need_sandbox): pass", "skills/x/tests/test_x.py": "def test_c(worker): pass",
+                       "skills/y/test_y.py": "def test_d(): pass", "tests/notes.md": "need_sandbox"}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    found = subprocess.run(["/bin/sh", "-c", SANDBOX_FILES], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert found.stdout.split() == ["skills/x", "tests/test_one.py"], found
+
+
 def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_groups_run():
     """A self-hosted Mac's runner is inside the operating system's sandbox, and the system starts no second sandbox
     inside a first (2026-12-20, the three groups run inside it: 46 tests that ask for `need_sandbox` could not start and
@@ -752,7 +769,7 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_group
     need-sandbox job runs only them (=only) on GitHub's Mac, on each Python the macOS groups run on. Counted here for
     every system, Python and part, with the groups on the Mac and on GitHub's machines: a test that needs a sandbox
     of its own runs once, as every other test does in its part's job. Since 2026-12-22 the core's groups go to the
-    Mac with the skills', so the job collects tests/ as well as skills/."""
+    Mac with the skills', so the job looks in tests/ as well as skills/."""
     jobs = ci_workflow()["jobs"]
     matrix, extra = jobs["test"]["strategy"]["matrix"], jobs["need-sandbox"]
     left_out = {(entry["os"], entry["python"]) for entry in matrix["exclude"]}
@@ -762,7 +779,7 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_group
             for where in ("self-hosted", "github-hosted")}
     assert said == {"self-hosted": "elsewhere", "github-hosted": ""}
     for only in (step for step in extra["steps"] if "-m pytest" in step.get("run", "")):
-        assert only["run"] == "python -m pytest -q tests/ skills/"  # every part goes to the Mac, and each lies under one of the two
+        assert only["run"] == SANDBOX_RUN
         assert only["env"] == {"SYNTHESIS_REQUIRE_SANDBOX": "1", "SYNTHESIS_SANDBOX_TESTS": "only"}
     assert all(part.startswith(("tests/", "skills/")) for part in matrix["part"])
     assert extra["runs-on"] == "macos-26-intel" and extra["timeout-minutes"] == 10  # never a Mac whose sandbox holds the run, nor a kind GitHub runs out of
@@ -896,6 +913,22 @@ def test_a_run_that_leaves_tests_to_another_job_says_how_many_and_what_the_kerne
     assert ("4 skipped, 2 deselected" if sandbox.in_sandbox() is True else "4 passed, 2 deselected") in said
     said, code = split_suite(tmp_path)
     assert code == 0 and "sandbox tests:" not in said and "deselected" not in said, said
+
+
+def test_a_test_the_other_job_would_not_load_stops_the_run_that_would_leave_it_out(tmp_path):
+    """That job finds its files by the fixture's name. A test that takes it through a fixture of another file would run in
+    neither job, with nothing said. In a skill it is loaded: a skill that names the fixture is loaded whole."""
+    borrows = "from test_split import worker  # noqa: F401\n\n\ndef test_borrowed(worker%s):\n    pass\n"
+    (tmp_path / "test_borrows.py").write_text(borrows % "", encoding="utf-8")
+    said, code = split_suite(tmp_path, SYNTHESIS_SANDBOX_TESTS="elsewhere")
+    assert code == 4 and "no job would run test_borrows.py::test_borrowed" in said and "passed" not in said, said
+    (tmp_path / "test_borrows.py").write_text(borrows % ", need_sandbox", encoding="utf-8")
+    tests = tmp_path / "skills" / "example" / "tests"
+    tests.mkdir(parents=True)
+    (tests / "conftest.py").write_text("import pytest\n\n\n@pytest.fixture\ndef cell(need_sandbox):\n    pass\n", encoding="utf-8")
+    (tests / "test_example.py").write_text("def test_in_a_cell(cell):\n    pass\n", encoding="utf-8")
+    said, code = split_suite(tmp_path, SYNTHESIS_SANDBOX_TESTS="elsewhere")
+    assert code == 0 and "sandbox tests: 6 left to the job that runs only them" in said and "2 passed, 6 deselected" in said, said
 
 
 def test_a_setting_the_split_does_not_know_stops_the_run_before_any_test(tmp_path):

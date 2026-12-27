@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.82.0] - 2026-12-26
+## [5.82.0] - 2026-12-27
 
 Agents could work on a project for weeks, finding things to fix in their own work and fixing them, and ship nothing. The check that was to stop this counted labels that the agent wrote itself, and it never stopped one. From this release on a project has a finish line, and a program holds every chat to it.
 
