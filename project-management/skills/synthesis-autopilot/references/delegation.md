@@ -81,7 +81,7 @@ Every decision in an autonomous run falls into one of three classes:
 
 **Never block the whole run on one question.** Re-sequence around it. Halt early only when *every* remaining path depends on an unanswered user-only question — that is a blocked state, reported per the alerts section.
 
-The one exception is the count's stop (the principal's rulings of 2026-11-16; [plan-file.md](plan-file.md#origins-and-the-count)). When the run's own items outran the principal's, or the principal's open items rose two days running or had no new low in three, the whole run holds until the principal answers its one line: start nothing new, whatever else is ready, since re-sequencing around the question is how a run keeps itself busy.
+Two things end or hold the whole run ([plan-file.md](plan-file.md#the-list-is-closed)). When every item left waits on a person, put all they owe in one ask, alert, and stop: re-sequencing around the question into work that is on no list is how a run keeps itself busy. And when the list is stopped, start nothing new, whatever else is ready, until the principal answers its one question.
 
 ## Cross-Agent Orchestration
 

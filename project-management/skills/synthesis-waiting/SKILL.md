@@ -6,7 +6,7 @@ depends_on:
   - synthesis-project-management
 metadata:
   author: "Rajiv Pant"
-  version: "1.3.0"
+  version: "1.4.0"
   format: v5
   category: project-management
 ---
@@ -26,10 +26,12 @@ Waiting for an expected event is a task. A board message, a finished job or a pe
 7. **A wake carries no instruction.** `synthesis msg --wake` nudges an idle peer with one fixed line that points at its inbox. A turn that comes from a peer, a schedule or a finished task is never the principal's typing, and grants nothing.
 8. **Waiting on the principal needs no watcher.** Their next message is the wake: end with the question, or name the answer, the go or the code awaited.
 9. **A message to a person is a wait.** Arm a watch for its answer or say none is awaited (`synthesis wait none "<why>"`); where the config has `reply_watch`, the turn-end check asks once.
+10. **A retry is never the principal's decision.** When checks failed only because GitHub had no machine for a job, start them again yourself and never ask about it: the answer is always yes. `synthesis wait checks <address>` does it by itself; by hand it is `gh run rerun <run> -R <owner>/<repository> --failed`, alone on the line, which needs no code. Tell the principal only what came of it.
 
 ## Contents
 
-- **The commands** (below): each form of `synthesis wait`, the peek, the sender's line, and what each prints. Read before arming a wait.
+- **The commands** (below): each form of `synthesis wait`, the peek and the sender's line. Read before arming a wait.
+- [references/commands.md](references/commands.md): what each form prints, its exit codes, and what it starts and stops. Read the first time you use a form, and when its answer is unclear.
 - **Procedure** (below): the five steps, from naming the event to reading the mail.
 - [references/watchers.md](references/watchers.md): what wakes a session in Claude Code, Codex and Muse; which watcher fits one event, several events, a clock time and an idle peer; what each costs; what `wait run` does with the processes its command starts, and a try's two limits; what was probed and when. Read when choosing a watcher in a harness for the first time, when a check starts processes of its own or needs a terminal, or when a wake did not arrive.
 - [references/coverage-map.md](references/coverage-map.md): the full description, word for word.
@@ -40,6 +42,7 @@ Waiting for an expected event is a task. A board message, a finished job or a pe
 synthesis wait message [--from <session|short|project:id>] [--for 30m] [--every 2s]
 synthesis wait file <path> [--for 30m] [--every 2s]
 synthesis wait run [--every 30s] [--for 30m] -- <command>
+synthesis wait checks <the address of a pull request or a run on GitHub> [--for 3h] [--every 30s]
 synthesis wait note "<what>" --by "<what will wake this seat>" [--for 30m]
 synthesis wait clear ["<what>"]
 synthesis wait list
@@ -49,16 +52,8 @@ synthesis msg <to> "<text>" [--wake]
 synthesis wake <to>
 ```
 
-- `wait message` ends when unread mail for this session exists (from the named sender, when `--from` is given) and prints `message from <names> (N unread): run `synthesis inbox` to read`. It names the sender and never prints the message: a notification can cut text off, and reading is what marks mail read.
-- `wait file` prints `<path> appeared` or `<path> changed`.
-- `wait run` runs the command every `--every` until it exits 0, then prints `` `<command>` exited 0 after N tries ``. Use it for a CI check, a page that must answer, a status that must turn. Each try runs in a process group of its own: when it fails, or is still running at the bound, the whole group is stopped, the command and what it started there, and what a try that exits 0 started is left running. A command that cannot be started is refused at once, not tried again: on stderr `` `<command>` could not be started: its program '<first word>' was not found `` (or `is not executable`, or `cannot be run`), exit 2.
-- `wait note` records a wait that the harness itself holds (a timer, an event stream) and prints `noted: <what>, for <how long>, woken by <what>`. It starts no process, so the turn-end check and `wait list` still see the wait. In Claude Code the check itself sees background work that has not reported yet (an agent, a shell task, a workflow, a monitor); a timer still needs the note.
-- `wait clear` takes down this session's notes, all of them or those that say exactly `<what>`, once what they awaited is handled, so the board and the turn-end check show no wait that is over. It prints `cleared: <what>` for each, or `this session holds no note` and the words given. Another session's note and a running watcher's record are never touched.
-- `wait none` arms nothing: it records, with its reason, that a message this seat sent awaits no answer.
-- `wait list` prints one line for each live wait on the board: the session, what it awaits, since and until, and whether a watcher is running or what will wake it. `synthesis who` lists a seat for as long as it holds one, marked `waiting until HH:MM`.
-- Exit codes: 0 when the event happened; 3 at the bound, with `nothing arrived in <how long>: still waiting for <what>` on stderr; 2 for a bound it cannot read or one over twelve hours, a command that cannot be started, a note with no `--by`, and nothing named to wait for. What a look finds after the bound is not the event: `wait message` and `wait file` look every `--every`, and every 0.05 s in the last quarter second before the bound, and mail that came too late stays unread for `synthesis inbox` or the next wait.
-- `inbox --peek` lists unread mail and marks none of it.
-- `msg` ends with what will deliver the message: `it is watching and wakes within seconds` (`checks every 5 min` for a watcher that looks less often), `it reads it at its next prompt`, or that no session is bound to that project and the message is kept for the next one that runs `synthesis resume <project>`. `--wake` also nudges an idle recipient through its own harness, where a command can; with `--durable`, each live session on the project.
+What each form prints, its exit codes, and what it starts and stops: [references/commands.md](references/commands.md).
+At its bound every wait exits 3, with `nothing arrived in <how long>: still waiting for <what>` on stderr.
 
 ## Procedure
 

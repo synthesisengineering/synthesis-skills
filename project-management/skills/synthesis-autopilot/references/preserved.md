@@ -31,11 +31,235 @@ they pointed originally.
 
 ## Contents
 
+- [The count by labels](#the-count-by-labels-in-use-from-420-to-471): what stopped a run before 5.0.0, and why it went
 - [Why the run engine was cut](#why-the-run-engine-was-cut)
 - [The 3.6.7 reference files](#the-367-reference-files): where each went and why
 - [The 2.4.0 and 3.6.7 scripts](#the-240-and-367-scripts)
 - [2.4.0 sections changed in v5, verbatim](#240-sections-changed-in-v5-verbatim)
 - [The 3.6.7 SKILL.md, verbatim](#the-367-skillmd-verbatim)
+
+## The count by labels, in use from 4.2.0 to 4.7.1
+
+The count weighed the items a run labeled as its own against the principal's. It
+rested on labels the run wrote itself, and it never stopped one: between
+November 16 and December 26, 2026 it stopped no run, while projects went on for
+days and weeks, filled their own lists and shipped nothing. Version 5.0.0 goes by
+facts instead: the open steps' new low, what has shipped, the date, and the
+principal's typed answer ([plan-file.md](plan-file.md#the-list-is-closed)). The
+retired text follows word for word; nothing in it is current procedure.
+
+Binding rules 8, 14 and 15 of SKILL.md:
+
+> 8. **Decide by class.** Constraint-determined: execute. Open and important: thinking framework, record, proceed. User-only: batch it and keep working. Never block the whole run on one question. The count's stop (rule 14) is the one exception: it holds the whole run until the principal answers.
+
+> 14. **Stop when the run's own work outruns the principal's.** Every checklist item carries its origin (`principal` or `self`), one added after engagement its added time, a checked one its close time. When, over 24 hours, the run added more self-generated items than it closed principal ones, or open principal items rose two days running or had no new low in three, `cycle` refuses: start nothing new and bring the principal its one line, continue, narrow or stop.
+
+> 15. **Plan software by outcomes.** Before a multi-item run and at each release cut, apply [software delivery](../synthesis-thinking-framework/references/delivery.md). Mark the whole [checklist](references/plan-file.md#ready-work). Start with critical fixes and prerequisites. Combine all compatible groups across the backlog. Run the candidate check before spending hosted capacity. Advance field checks while CI runs. When requests arrive as fast as they close, change the plan.
+
+### Origins and the count
+
+A run can keep itself busy: each review of its own fix finds something, each
+finding becomes an item, and the plan grows while the principal's own work waits.
+The count stops that, and it reads only the plan file.
+
+**Each checklist item carries its origin.**
+
+- `origin: principal`: the item delivers the principal's request, their backlog,
+  or a build their ruling ordered. A request from another session counts, since
+  the principal added that scope. The items a plan starts with are the delegated
+  task, so the template marks them principal.
+- `origin: self`: the item only fixes, reviews or re-reviews what the run itself
+  produced: a review round's findings, a fix to a fix, another look at its own
+  change.
+
+An item added after engagement also carries `added <time>`, and checking any
+item adds `closed <time>`: ISO times with the offset, in the same parentheses,
+before the evidence dash.
+
+```text
+- [x] 1. Migrate /users (origin: principal, closed 2026-11-16T11:02-05:00) — 42 tests pass
+- [ ] 2. Migrate /orders (origin: principal)
+- [ ] 3. Close the gap the second review found (origin: self, added 2026-11-16T09:30-05:00)
+```
+
+**What `cycle` counts.** At every wake, over the last 24 hours: principal items
+closed, by their `closed <time>`, and self-generated items added, by their
+`added <time>`. It prints both and writes them on the wake's ledger line. At each
+day's first wake it also writes the open principal items under `## Backlog count`,
+one line a day; that count must fall day by day. Work that is released and waits only
+for the principal's first real use (`[wait: first real use, back <date>]`) is written
+beside them, as `5 open principal item(s), 2 released and waiting for first real use`,
+so that shipping lowers the count and nothing drops out of sight. From its date, or with
+no date the count can read or one more than 31 days ahead, it is an open item like any
+other.
+
+**When it stops the run.** When the run added more self-generated items than it
+closed principal ones in the last 24 hours, or the open principal items rose two
+days running (the counts of the day before yesterday, yesterday and today, each
+higher than the one before, with no day missing), the count stops the run until the
+principal answers. So it does when the run stands still: it has an item it could work on,
+and on none of its last three days did the open items get below the lowest count it had
+reached before them. Those are the days the count was written, today among them, so days
+the run did not work do not count, and they start again from the principal's last answer.
+A run whose every open item waits on something outside it is not asked. This rule reads
+what the other two miss: new requests that arrive as fast as others close, with nothing
+of the run's own added and no two days rising. It holds past its 24 hours: while the count's blocker is open and
+alerted with no answer after it, the run stays stopped, and the line says the
+question is still waiting for an answer. `cycle --advanced` refuses to record the
+advance and prints the one line to bring the principal, which ends "Continue,
+narrow, or stop?"; the day's count is still written. A cycle that only names a wait
+is recorded, and its first line says to start nothing new until the principal
+answers. The turn-end check asks for the line instead of the next item, and the
+session-start brief, after compaction too, says the run waits for the principal's
+answer and gives the line. The stop holds the whole run, the one exception to never
+blocking a run on one question: once the count's blocker is alerted, the turn-end
+check names any item added or closed after that alert, in any open status but
+paused, until the principal is told what was done and alerted again.
+[procedure.md](#when-the-count-stops-the-run) says how to ask and what
+each answer means.
+
+**The principal's answer.** It goes on the one `Principal answer:` header line,
+updated in place: their reply in quotes, word for word, then where they gave it and
+when, as `Principal answer: "Continue, but drop the re-reviews." — chat,
+2026-11-16T10:40-05:00`. The count reads only the first word of the quote: continue
+or narrow lets the run go on, stop holds it. So quote the reply from the word
+continue, narrow or stop that they used ("Yes, continue, but skip X" becomes
+"continue, but skip X"), keep their whole reply on the checked blocker, and ask
+again only when the reply holds none of the three words. It counts only when dated
+after the count blocker's alert, inside the last 24 hours and not in the future, and
+then holds for 24 hours from when it was given. The line is never written from the
+agent's own judgement: the count's question is a checkpoint the principal reserved,
+and only their own reply answers it.
+
+**Times the count rejects.** A time more than five minutes ahead of the clock (UTC
+written without its `Z` is read as local time, so it can land there), or one that
+cannot be read (a date that does not exist, or a year such as 9999 that cannot be
+converted), is rejected and named. An item of the run's own whose added time was
+rejected counts as added now; one of the principal's whose close time was rejected
+does not count as closed. Neither check is switched off by such a time.
+
+**Items the count cannot place.** An item with no origin is unknown, and so is a
+checked principal item with no close time, a self item with no added time, and an
+item whose time was rejected. The count leaves them out, except as just said, and
+the stop line names them. A plan with no origins at all, such as one written before
+this convention, counts nothing and never stops; `cycle` says so once, in its output
+and on its ledger line. In a plan that counts, `cycle` names each item it could not
+read once, on the wake that first finds it. A run that adopts origins mid-run tags
+every item, open and checked, and stamps `closed <time>` on each item closed in the
+last 24 hours and `added <time>` on each of its own added in that time, so the count
+starts true.
+
+The header line and the section it used, from plan-file.md:
+
+| `Principal answer:` | After the count stops the run: the principal's reply in quotes, word for word, then where they gave it and when; one line, updated in place, never written from the agent's own judgement | `cycle` and the turn-end check: a quote whose first word is `continue` or `narrow`, dated after the count blocker's alert and inside the last 24 hours, lets the run go on (see [Origins and the count](#origins-and-the-count)) |
+
+- **Backlog count**: the open principal items, one line a day
+  (`- 2026-11-16: 7 open principal item(s)`), which `cycle` writes at each day's
+  first wake (see [Origins and the count](#origins-and-the-count)). Released work that
+  waits for its first real use follows on the same line.
+
+### When the count stops the run
+
+`cycle --advanced` refuses to record an advance when the run's own items outran
+the principal's, or the principal's open items rose two days running or had no new
+low in three ([plan-file.md](#origins-and-the-count)), and the
+turn-end check asks for the same thing instead of the next item. Start nothing
+new until the principal answers: the stop holds the whole run, the one exception
+to rule 8, and a wake that finds it does no work. Bring the principal the one line
+`cycle` printed, as it printed it, and record it under `## Blockers` with its
+alert (`alert --kind blocked --count 1`); set `Status: blocked`. If anything was
+added or closed after that alert, the turn-end check names it: tell the principal
+what was done, alert them again, and add the new alert to the blocker.
+
+When the principal answers, write their reply on the `Principal answer:` line, in
+quotes and word for word, then where they gave it and when; check the blocker
+with their words, and set `Status: running`. Quote the reply from the word
+continue, narrow or stop that they used ("Yes, continue, but skip X" becomes
+"continue, but skip X"), keep their whole reply on the checked blocker, and ask
+again only when the reply holds none of the three words. Never write the line from
+your own judgement: the count's question is a checkpoint the principal reserved.
+The count reads the quote's first word:
+
+- **continue**: go on with the next open item.
+- **narrow**: first narrow the plan as they said: take the items they dropped off
+  the checklist and record them, with their words, in the decisions log. Then go on.
+- **stop**: close the run with their words as the reason
+  (`close --incomplete "<reason>"` or `--cancelled "<reason>"`), or, if they asked
+  to pause, set `Status: paused — <who asked and when>`.
+
+An answer of continue or narrow holds for 24 hours from the time it was given.
+After that the count asks again if the run's own work still outruns the
+principal's. A run that stood still is asked again only after three more days
+without a new low.
+
+From turn-end-check.md, the check and the helper's output:
+
+**The count comes first.** While a plan that is running, waiting or blocked has
+open items, the check reads the count from the same plan
+([plan-file.md](#origins-and-the-count)). When the run added more of its
+own items than it closed of the principal's in the last 24 hours, or the
+principal's open items rose two days running or had no new low in three days while
+the run had one it could work on, or the count's blocker is open and
+alerted (so the stop outlasts its 24 hours), and no answer of the principal's
+counts, the stop holds the whole run, whatever its status:
+
+- With no open blocker carrying the count's line and an alert, it asks for the one
+  line to bring the principal: "Your autopilot plan <plan> stops for its count:
+  start nothing new until the principal answers. Bring them this one line: <the
+  line> Record it under ## Blockers, alert them (autopilot_cli.py alert --kind
+  blocked) and set Status: blocked; their answer goes on the Principal answer:
+  line, their reply quoted, with where and when they gave it."
+- With that blocker alerted, it names every item added or closed after the latest
+  alert, and asks the run to tell the principal what was done and alert them
+  again; a new alert on the blocker clears it.
+- With nothing moved since, a run still marked running is asked to set
+  `Status: blocked`; a blocked or waiting run may end its turn as before.
+
+It reads nothing the plan does not hold, so the bounds below are unchanged.
+
+That plan's items carry no origin, so the count counts nothing and says so once.
+A plan written from the template is counted. Here the run has closed one of
+the principal's items and added two of its own in the last 24 hours, so `cycle`
+refuses the advance, writes the day's count of open principal items, and prints
+the one line to bring the principal (exit 1):
+
+```text
+$ python3 -S "$AP" cycle --plan <plan> --advanced "re-reviewed the guard fix"
+refused: the count stops this run. Start nothing new until the principal answers: bring them this one line, record it under ## Blockers with its alert, and set Status: blocked. Only their own reply lets the run go on: quoted on the Principal answer: line with where and when they gave it, its first word continue or narrow, dated after the blocker's alert and after 2026-11-15T09:40-05:00.
+migrate endpoints: in the last 24 hours this run added 2 item(s) of its own and closed 1 of yours. Continue, narrow, or stop?
+```
+
+Once that line is under `## Blockers` with its alert, and the principal's reply is
+written as `Principal answer: "Continue." — chat, 2026-11-16T09:52-05:00`, the same
+advance is recorded, with the count on the wake's ledger line:
+
+```text
+$ python3 -S "$AP" cycle --plan <plan> --advanced "re-reviewed the guard fix"
+cycle recorded (1 in the ledger)
+last 24 hours: 1 principal item(s) closed, 2 self-generated item(s) added; 1 principal item(s) open
+```
+
+A cycle with only `--waiting-on` is recorded while the count stops the run. Its
+output opens with "the count stops this run: start nothing new until the principal
+answers. The one line:" and the line, before its own. In a plan that counts,
+`cycle` names each item whose origin or time it could not read, once, the first
+time it finds it.
+
+From continuation.md, on runaway control:
+
+A run can also spin while every cycle records an advance: each review of its own
+fix finds something new, and each finding becomes an item. The count bounds that
+([plan-file.md](#origins-and-the-count)). When, over 24 hours, the run
+added more self-generated items than it closed principal ones, or the principal's
+open items rose two days running or had no new low in three, `cycle --advanced` refuses until the principal
+answers continue or narrow, and the turn-end check asks for the one line to bring
+them instead of the next item. The stop holds the whole run: once its blocker is
+alerted, the check names anything added or closed after the alert, whatever the
+run's status.
+
+From delegation.md, after the decision protocol:
+
+The one exception is the count's stop (the principal's rulings of 2026-11-16; [plan-file.md](#origins-and-the-count)). When the run's own items outran the principal's, or the principal's open items rose two days running or had no new low in three, the whole run holds until the principal answers its one line: start nothing new, whatever else is ready, since re-sequencing around the question is how a run keeps itself busy.
 
 ## Why the run engine was cut
 

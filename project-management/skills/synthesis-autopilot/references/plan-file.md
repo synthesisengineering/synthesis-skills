@@ -15,7 +15,7 @@ spellings, described here.
 - [Status values](#status-values): what each status asks of the agent
 - [Sections](#sections): the checklists and how evidence is written
 - [Ready work](#ready-work) covers software groups, independent work and waits.
-- [Origins and the count](#origins-and-the-count): each item's origin and times, what `cycle` counts, when it stops the run, and the principal's answer
+- [The list is closed](#the-list-is-closed): who may add an item, what stops the run, and when it ends
 - [Default standing checklist](#default-standing-checklist)
 - [Template](#template): copy this to start a run
 - [Cadence](#cadence)
@@ -62,7 +62,7 @@ carry guidance.
 | `Waiting on:` | The external event and when it is due | Required while `Status: waiting` |
 | `Silent after:` | Minutes (default 480, the board's eight-hour stale rule) | How long the plan may sit unchanged before another session may take it over |
 | `Harness:` | `claude-code`, `codex` or `muse` | Information for whoever resumes the run |
-| `Principal answer:` | After the count stops the run: the principal's reply in quotes, word for word, then where they gave it and when; one line, updated in place, never written from the agent's own judgement | `cycle` and the turn-end check: a quote whose first word is `continue` or `narrow`, dated after the count blocker's alert and inside the last 24 hours, lets the run go on (see [Origins and the count](#origins-and-the-count)) |
+| `Due:` | The date the list is to be done, `YYYY-MM-DD` | What a run in a standing project is held to; a project with an end has the date in its finish line (see [The list is closed](#the-list-is-closed)) |
 
 ## Status values
 
@@ -95,7 +95,9 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
 ` — ` (an em or en dash, or `--`) after the item text.
 
 - **Checklist** holds the deliverables in priority order. Give each a stable
-  number, its [origin and times](#origins-and-the-count) and a next action.
+  number and a next action, at the margin. An item's own parts go under it,
+  indented; the count of the list leaves them out. An item given up reads
+  `- [-] 3. <item> — not done: <reason>`.
   For a software backlog use [ready work](#ready-work).
 - **Completion criteria**: what "done" means, each checked as
   `- [x] <criterion> — <command or observation and its result>`. A criterion
@@ -117,10 +119,6 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
   `status --all` shows the open ones, so the principal sees them even when a
   harness pane is blank.
 - **Cycle ledger**: one line per wake, appended with the `cycle` helper.
-- **Backlog count**: the open principal items, one line a day
-  (`- 2026-11-16: 7 open principal item(s)`), which `cycle` writes at each day's
-  first wake (see [Origins and the count](#origins-and-the-count)). Released work that
-  waits for its first real use follows on the same line.
 - **Mission, Principal outcome, Standing instructions, Constraints and decisions
   already made, Coordination, Proportionality, Cross-agent orchestration and
   round-trip budget, Budget, Decisions log, Sufficiency checkpoint**: as in the
@@ -129,7 +127,7 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
 ## Ready work
 
 For a software backlog, use the existing checklist. After applying
-[software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.81.2/skills/synthesis-thinking-framework/references/delivery.md),
+[software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.82.0/skills/synthesis-thinking-framework/references/delivery.md),
 mark each open row immediately after the checkbox. Keep the stable number
 after the marker. Use a short name without brackets.
 
@@ -143,8 +141,8 @@ after the marker. Use a short name without brackets.
 - `[wait: first real use, back 2026-12-16]` is the wait of work that is released and
   installed, and that nothing can finish until the principal uses it once in their own
   work. Name the release in the row, who will see that first use, and the date the item
-  comes back to the principal if it has not happened, at most a month ahead. The
-  [day's count](#origins-and-the-count) writes it beside the open items until then.
+  comes back to the principal if it has not happened, at most a month ahead. Until
+  that day it is no open item: `synthesis finish` counts it beside them.
   Never stage a use to close one.
 
 After the marker, put `[critical]` on work needed to prevent harm or meet a
@@ -153,13 +151,13 @@ the task. Prioritize those actions in that order, even on a device or another
 release. No priority tag clears a wait or grants permission.
 
 ```text
-- [ ] [wait: CI run 27] 1. Verify the frozen release (origin: principal)
-- [ ] [ready: import] 2. Resume an interrupted upload (origin: principal)
-- [ ] [wait: operator] 3. Confirm the install on the device (origin: principal)
-- [ ] [ready: import] 4. Prevent duplicates on retry (origin: principal)
-- [ ] [ready: guides] 5. Show how to recover the upload (origin: principal)
-- [ ] [field: device] [unblocks] 6. Verify the installed reader before rollout (origin: principal)
-- [ ] [separate: private repository] 7. Prepare its internal policy (origin: principal)
+- [ ] [wait: CI run 27] 1. Verify the frozen release
+- [ ] [ready: import] 2. Resume an interrupted upload
+- [ ] [wait: operator] 3. Confirm the install on the device
+- [ ] [ready: import] 4. Prevent duplicates on retry
+- [ ] [ready: guides] 5. Show how to recover the upload
+- [ ] [field: device] [unblocks] 6. Verify the installed reader before rollout
+- [ ] [separate: private repository] 7. Prepare its internal policy
 ```
 
 The next action highlights row 6 and proposes rows 2, 4 and 5 together. Row 7
@@ -167,7 +165,7 @@ can advance separately. Hook rows count checkbox positions starting at one,
 including completed rows. Group names match exactly.
 Reconcile any unmarked or malformed open row before proceeding. Plans without
 these markers follow checklist order. Update marks at a real change, keeping
-origins, timestamps, evidence and all open promises. The marks guide attention.
+evidence and all open promises. The marks guide attention.
 Recheck access and all required approvals at the action itself.
 
 Review dependencies on a wake. If every row waits, name the event and arrange
@@ -220,98 +218,45 @@ priorities with the owner before any emergency exception. A paused, stopped or
 blocked run holds regardless of count. `independent`, `wait` and `empty` have
 no combined build. The result guides planning and never authorizes a release.
 
-## Origins and the count
+## The list is closed
 
 A run can keep itself busy: each review of its own fix finds something, each
 finding becomes an item, and the plan grows while the principal's own work waits.
-The count stops that, and it reads only the plan file.
+So the list is closed when the run starts, and only facts are read about it. Who
+suggested an item is never asked.
 
-**Each checklist item carries its origin.**
+**Only the principal's own words add an item.** The plan starts with the task they
+delegated. A request that another session passes on counts only where it quotes
+them. What turns up on the way gets one line, not work. Fix it now only if it stops
+a listed item, could lose data, exposes something private or breaks what people
+already use. Send the rest, gathered once a day, to the project it belongs to or to
+the workspace's operations project
+(`synthesis msg --durable project:<id> "<one line>"`), and go back to the list.
 
-- `origin: principal`: the item delivers the principal's request, their backlog,
-  or a build their ruling ordered. A request from another session counts, since
-  the principal added that scope. The items a plan starts with are the delegated
-  task, so the template marks them principal.
-- `origin: self`: the item only fixes, reviews or re-reviews what the run itself
-  produced: a review round's findings, a fix to a fix, another look at its own
-  change.
+**What the run is held to.** The finish line of its project
+(synthesis-project-management, `references/finish-line.md`). A standing project has
+none, so there it is this checklist, with the date on the plan's `Due:` line where
+it has one. `engage` refuses to start a run in a project with an end that has no
+finish line.
 
-An item added after engagement also carries `added <time>`, and checking any
-item adds `closed <time>`: ISO times with the offset, in the same parentheses,
-before the evidence dash.
+**What stops it.** Three days in which no item closed and nothing shipped, or the
+date. A list that fills as fast as it empties reaches no new low, and the three days
+run from the last new low. A list whose every open item carries `[wait: ...]` is
+brought up once. While it is stopped, `engage` starts no run, `cycle --advanced`
+records no advance, and the turn-end check asks for the one message.
+[procedure.md](procedure.md#when-the-list-is-stopped) says how to ask and what each
+answer means.
 
-```text
-- [x] 1. Migrate /users (origin: principal, closed 2026-11-16T11:02-05:00) — 42 tests pass
-- [ ] 2. Migrate /orders (origin: principal)
-- [ ] 3. Close the gap the second review found (origin: self, added 2026-11-16T09:30-05:00)
-```
+**A list that grew.** A list settles in its first hour. From then on, one item more
+than the principal accepted, or a later date, is refused at `engage` and at
+`cycle --advanced`: either the item goes back out, or
+`synthesis finish <project, or the plan's path> --said "<their words>"` finds the
+principal's words for it among what they typed in this project's chats on this Mac.
+A shorter list or an earlier date needs nobody's word.
 
-**What `cycle` counts.** At every wake, over the last 24 hours: principal items
-closed, by their `closed <time>`, and self-generated items added, by their
-`added <time>`. It prints both and writes them on the wake's ledger line. At each
-day's first wake it also writes the open principal items under `## Backlog count`,
-one line a day; that count must fall day by day. Work that is released and waits only
-for the principal's first real use (`[wait: first real use, back <date>]`) is written
-beside them, as `5 open principal item(s), 2 released and waiting for first real use`,
-so that shipping lowers the count and nothing drops out of sight. From its date, or with
-no date the count can read or one more than 31 days ahead, it is an open item like any
-other.
-
-**When it stops the run.** When the run added more self-generated items than it
-closed principal ones in the last 24 hours, or the open principal items rose two
-days running (the counts of the day before yesterday, yesterday and today, each
-higher than the one before, with no day missing), the count stops the run until the
-principal answers. So it does when the run stands still: it has an item it could work on,
-and on none of its last three days did the open items get below the lowest count it had
-reached before them. Those are the days the count was written, today among them, so days
-the run did not work do not count, and they start again from the principal's last answer.
-A run whose every open item waits on something outside it is not asked. This rule reads
-what the other two miss: new requests that arrive as fast as others close, with nothing
-of the run's own added and no two days rising. It holds past its 24 hours: while the count's blocker is open and
-alerted with no answer after it, the run stays stopped, and the line says the
-question is still waiting for an answer. `cycle --advanced` refuses to record the
-advance and prints the one line to bring the principal, which ends "Continue,
-narrow, or stop?"; the day's count is still written. A cycle that only names a wait
-is recorded, and its first line says to start nothing new until the principal
-answers. The turn-end check asks for the line instead of the next item, and the
-session-start brief, after compaction too, says the run waits for the principal's
-answer and gives the line. The stop holds the whole run, the one exception to never
-blocking a run on one question: once the count's blocker is alerted, the turn-end
-check names any item added or closed after that alert, in any open status but
-paused, until the principal is told what was done and alerted again.
-[procedure.md](procedure.md#when-the-count-stops-the-run) says how to ask and what
-each answer means.
-
-**The principal's answer.** It goes on the one `Principal answer:` header line,
-updated in place: their reply in quotes, word for word, then where they gave it and
-when, as `Principal answer: "Continue, but drop the re-reviews." — chat,
-2026-11-16T10:40-05:00`. The count reads only the first word of the quote: continue
-or narrow lets the run go on, stop holds it. So quote the reply from the word
-continue, narrow or stop that they used ("Yes, continue, but skip X" becomes
-"continue, but skip X"), keep their whole reply on the checked blocker, and ask
-again only when the reply holds none of the three words. It counts only when dated
-after the count blocker's alert, inside the last 24 hours and not in the future, and
-then holds for 24 hours from when it was given. The line is never written from the
-agent's own judgement: the count's question is a checkpoint the principal reserved,
-and only their own reply answers it.
-
-**Times the count rejects.** A time more than five minutes ahead of the clock (UTC
-written without its `Z` is read as local time, so it can land there), or one that
-cannot be read (a date that does not exist, or a year such as 9999 that cannot be
-converted), is rejected and named. An item of the run's own whose added time was
-rejected counts as added now; one of the principal's whose close time was rejected
-does not count as closed. Neither check is switched off by such a time.
-
-**Items the count cannot place.** An item with no origin is unknown, and so is a
-checked principal item with no close time, a self item with no added time, and an
-item whose time was rejected. The count leaves them out, except as just said, and
-the stop line names them. A plan with no origins at all, such as one written before
-this convention, counts nothing and never stops; `cycle` says so once, in its output
-and on its ledger line. In a plan that counts, `cycle` names each item it could not
-read once, on the wake that first finds it. A run that adopts origins mid-run tags
-every item, open and checked, and stamps `closed <time>` on each item closed in the
-last 24 hours and `added <time>` on each of its own added in that time, so the count
-starts true.
+**When every item left waits on a person, the run ends there.** Put all they owe in
+one ask, alert, set `Status: blocked` and stop. Other work to fill the wait is how a
+run starts to feed itself.
 
 ## Default standing checklist
 
@@ -354,7 +299,7 @@ First wake: not yet
 Backstop: none (horizon is this sitting) <!-- overnight or days: scheduler job id — stop: <how to stop it> -->
 Waiting on: <only while Status is waiting: the external event and when it is due>
 Silent after: 480 <!-- minutes unchanged before another session may take the run over -->
-Principal answer: <only after the count stops the run: "their reply, word for word" — where they gave it, when>
+Due: <in a standing project: the date this list is to be done; a project with an end has its own>
 
 ## Mission
 What "done" means, in the user's terms.
@@ -372,11 +317,9 @@ Everything the user has decided; never re-litigate these.
 
 ## Checklist
 <!-- For software, classify every task as ready, field, separate or wait as in Ready work. -->
-<!-- each item's origin: principal (the principal's request, their backlog, or a build their ruling ordered; another
-session's request counts) or self (it only fixes, reviews or re-reviews what this run produced). An item added after
-engagement also carries "added <time>", and a checked one "closed <time>": see Origins and the count. -->
-- [ ] 1. <first deliverable, written as the next action> (origin: principal)
-- [ ] 2. <next deliverable> (origin: principal)
+<!-- The list is closed: only the principal's own words add an item. An item's parts go under it, indented. -->
+- [ ] 1. <first deliverable, written as the next action>
+- [ ] 2. <next deliverable>
 
 ## Completion criteria
 - [ ] <criterion> <!-- when checked: — <command or observation and its result> -->
@@ -411,9 +354,6 @@ updated each cycle. Stop conditions: goals met · blocker + alert ·
 budget exhausted + alert.
 
 ## Cycle ledger
-
-## Backlog count
-<!-- cycle writes the open principal items at each day's first wake: - YYYY-MM-DD: N open principal item(s) -->
 
 ## Decisions log
 Dated entries: decision, thinking-framework mode used, rationale.

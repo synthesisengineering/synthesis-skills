@@ -1,20 +1,22 @@
 # The backlog
 
-One ordered list per project, and it must shrink. The principal's rulings of
-2026-11-16 set it, so that a project's own follow-on work cannot quietly outgrow
-what the principal asked for: a review of the work's own fixes can always find
-one more thing, and each thing found becomes an item.
+One closed list per project, worked to its end. The principal's ruling of December 26,
+2026 set it: projects had run for days and weeks on work they gave themselves, and
+shipped nothing. A review of the work's own fixes can always find one more thing, so
+what is found becomes no item by itself.
 
 ## One list, in order
 
-A project keeps one ordered list: the checklist of the plan its CONTEXT.md names
-on `**Plan:**` (`resources/artifacts/<date>-<slug>-plan.md`; an autopilot run's
-plan file is that plan). For software, order by urgent harm and dependencies.
+A project with an end keeps its list in its finish line, at the top of CONTEXT.md
+([finish-line.md](finish-line.md)). A standing project keeps one ordered list: its
+`BACKLOG.md`, or the checklist of the plan its CONTEXT.md names on `**Plan:**`
+(`resources/artifacts/<date>-<slug>-plan.md`; an autopilot run's plan file is that
+plan). For software, order by urgent harm and dependencies.
 Scan the entire list for outcomes that can ship together, regardless of when
 they arrived. CONTEXT.md names that work and the independent acceptance checks.
 Findings files, decision packets, action sheets, peer messages and
-chat feed the list: what they ask for becomes an item at its place, or is
-declined, and none of them holds open work of its own.
+chat hold no open work of their own: what they ask for is one of the listed items, or
+goes the way of [what turns up](#what-turns-up-on-the-way).
 
 An explicit project resume summarizes open groups in the project's
 `BACKLOG.md` or, when it has none, its declared local Markdown plan with
@@ -22,77 +24,65 @@ marked delivery rows. This includes an already bound chat. Review any missing
 classification before choosing a release. The summary reports local evidence.
 Check the board, changed work and hosted runs before acting.
 
-## Two kinds of item
+## The list is closed
 
-- **Principal:** the item delivers the principal's request, their backlog, or a
-  build their ruling ordered. A request from another session counts, since the
-  principal added that scope.
-- **Self:** the item only fixes, reviews or re-reviews what the work itself
-  produced: a review round's findings, a fix to a fix, another look at the
-  project's own change.
+Only the principal's own words add an item: what they typed, or their words quoted by
+the session that passes the request on. A suggestion of yours that they accepted adds
+none unless they named the new outcome. A request from another session with no words of
+theirs is an offer, not an item.
 
-When unsure, ask whether the item would exist had the work not produced the thing
-it fixes or reviews. If not, it is self-generated.
-
-Mark each item in its text, as synthesis-autopilot's plan file does, so one
-convention serves supervised work and autopilot runs alike. An item added after
-the plan was written carries `added <time>`, and a checked item carries
-`closed <time>`, ISO times with the offset:
+Each item ends one of two ways, and the list keeps both:
 
 ```text
-- [x] 1. Migrate /users (origin: principal, closed 2026-11-16T11:02-05:00) — 42 tests pass
-- [ ] 2. Migrate /orders (origin: principal)
-- [ ] 3. Close the gap the second review found (origin: self, added 2026-11-16T09:30-05:00)
+- [x] 1. Migrate /users — 42 tests pass, live since 11:02
+- [ ] 2. Migrate /orders
+- [-] 3. Keep the v1 route — not done: nobody has called it since October
 ```
 
-## The count at every checkpoint
+An item's own parts go under it, indented. They are worked and checked with it, and
+are not counted.
 
-At every checkpoint (synthesis-checkpoint, a phase boundary, a session's end),
-count the principal items closed and the self-generated items added since the
-last checkpoint. When, over a day, the second outnumbers the first, stop all new
-work and ask the principal one line: continue, narrow or stop. Leave the work in
-flight at a safe point (committed, nothing half-written) and start nothing else
-until they answer. In an autopilot run, `cycle` makes this count at every wake
-and refuses the advance (synthesis-autopilot, `references/plan-file.md`,
-"Origins and the count").
+A standing project never ends, and its list does: work it to the end, one way or the
+other, and take new work from the principal alone. A piece of it that a person will
+get as one thing, a new product or a large release, is a project of its own with a
+finish line, and the home keeps one line that points at it.
 
-## The daily count must fall
+## What turns up on the way
 
-At each day's first session (an autopilot run's first wake), write the count of
-open principal items under the plan's `## Backlog count`, one line a day:
+Fix it now only if it stops a listed item, could lose data, exposes something private or
+breaks what people already use. In the lines being changed, fix what is wrong there too:
+that is the item done well. Anything else gets one line, not work. Gather those lines
+and send them once a day to the project they belong to, or to the workspace's operations
+project:
 
-```text
-## Backlog count
-
-- 2026-11-15: 9 open principal item(s)
-- 2026-11-16: 7 open principal item(s)
+```bash
+synthesis msg --durable project:<id> "<one line for each>"
 ```
 
-It must fall day by day. When it rises two days running, stop and re-plan with
-the principal: bring the same one line, continue, narrow or stop, with the three
-counts. The principal's own new requests can raise it; re-planning is how the
-principal chooses what waits.
+Then go back to the list. Such a line becomes work when the principal picks it. A side
+quest, such as helping another project, is a listed step or the principal's request, and
+it ends back at the list.
+
+## At every checkpoint
+
+At a checkpoint (synthesis-checkpoint, a phase boundary, a session's end), name the
+listed item that the work since the last one closed, or brought nearer, and what a
+person will notice of it. Where there is none, stop that work and go back to the list.
+Tests, commits, reviews and handoffs are not progress; what people can use now is.
+
+When every item left waits on someone, put all the principal owes in one ask, say what
+ships once they answer, and stop. Other work to fill the wait is how a project starts to
+feed itself.
 
 ## Finish, ship and install before anything new
 
 For software, finish, ship and install the widest compatible set together.
 Before each build, use the [delivery method](../../synthesis-thinking-framework/references/delivery.md)
-and the [candidate check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.81.2/skills/synthesis-autopilot/references/plan-file.md#ready-work)
+and the [candidate check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.82.0/skills/synthesis-autopilot/references/plan-file.md#ready-work)
 on the whole list. Bring the board, open work and installed results into the
-same decision. Advance independent acceptance during waits. Account for new
-requests and reopenings alongside verified closures. When the list stays flat
-or grows, identify the constraint and change the next cut or operator visit.
-Keep the previous stop rules. An item is finished when it is shipped and in place where it is
+same decision. Advance independent acceptance during waits. Account for
+requests the principal added and items reopened alongside verified closures. An
+item is finished when it is shipped and in place where it is
 used: merged and released, published, or delivered by the project's own route,
 then installed in every harness for a skill, deployed for a site, read back for a
 record. Done on a branch, or waiting on another review round, is not finished.
-
-## The side-quest test
-
-A side quest is anything other than the current item: a tool to build, a cleanup
-noticed in passing, a second problem. It is fine only when it serves the
-principal's goals: it unblocks the current item, it is an important issue that
-serves those goals, or the principal asked for it. Name the goal it serves before
-starting it. If none can be named, it is an item:
-it goes on the list at its place, `origin: self` when it only fixes or reviews
-the work's own output, and waits its turn.

@@ -11,38 +11,32 @@ in 4.2.0, to make room there for binding rule 14. Helpers run as
 5. **Verify.** Run synthesis-implementation-integrity or the domain's equivalent and fix what it finds.
 6. **Close.** Delete every scheduled job and read the deletion back; `close --done`, or `--incomplete "<reason>"`; release claims; write the completion report; `alert --kind done`.
 
-For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.81.2/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. At step 3 refresh [all ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. Compare the proposed IDs and tree with the project backlog using `candidate` before each full build. Work critical fixes and prerequisites first. Advance independent checks during a wait. At step 5 check each result against its own promise.
+For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.82.0/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. At step 3 refresh [all ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. Compare the proposed IDs and tree with the project backlog using `candidate` before each full build. Work critical fixes and prerequisites first. Advance independent checks during a wait. At step 5 check each result against its own promise.
 
-## When the count stops the run
+## When the list is stopped
 
-`cycle --advanced` refuses to record an advance when the run's own items outran
-the principal's, or the principal's open items rose two days running or had no new
-low in three ([plan-file.md](plan-file.md#origins-and-the-count)), and the
-turn-end check asks for the same thing instead of the next item. Start nothing
-new until the principal answers: the stop holds the whole run, the one exception
-to rule 8, and a wake that finds it does no work. Bring the principal the one line
-`cycle` printed, as it printed it, and record it under `## Blockers` with its
-alert (`alert --kind blocked --count 1`); set `Status: blocked`. If anything was
-added or closed after that alert, the turn-end check names it: tell the principal
-what was done, alert them again, and add the new alert to the blocker.
+A run is held to its project's finish line (synthesis-project-management,
+`references/finish-line.md`), and in a standing project, which has none, to its own
+checklist. Three days with no item closed and nothing shipped stop it, and so does
+its date. `engage` then starts no run, `cycle --advanced` records no advance, and
+the turn-end check asks for one message instead of the next item.
 
-When the principal answers, write their reply on the `Principal answer:` line, in
-quotes and word for word, then where they gave it and when; check the blocker
-with their words, and set `Status: running`. Quote the reply from the word
-continue, narrow or stop that they used ("Yes, continue, but skip X" becomes
-"continue, but skip X"), keep their whole reply on the checked blocker, and ask
-again only when the reply holds none of the three words. Never write the line from
-your own judgement: the count's question is a checkpoint the principal reserved.
-The count reads the quote's first word:
+1. Run `synthesis finish <project, or the plan's path>`. It reads what the public
+   address shows, and something newly shipped lifts the stop by itself.
+2. If it is stopped still, end the reply with one message: what people can use now,
+   what is in the way, the shortest way to ship, and the question in the program's
+   words, as a paragraph of its own: "Ship that, extend it, or end it?" Record it
+   under `## Blockers` with its alert (`alert --kind blocked --count 1`) and set
+   `Status: blocked`. Do nothing else. The run's scheduled wakes start no turn while
+   the question is with the principal.
+3. The principal answers in their own typed words:
+   - **ship**: take what they dropped off the list, and finish what ships it;
+   - **extend**: write the new date on the `**Due:**` line (`Due:` in a standing
+     project's plan);
+   - **end**: close the run with their words as the reason
+     (`close --incomplete "<reason>"` or `--cancelled "<reason>"`).
 
-- **continue**: go on with the next open item.
-- **narrow**: first narrow the plan as they said: take the items they dropped off
-  the checklist and record them, with their words, in the decisions log. Then go on.
-- **stop**: close the run with their words as the reason
-  (`close --incomplete "<reason>"` or `--cancelled "<reason>"`), or, if they asked
-  to pause, set `Status: paused — <who asked and when>`.
-
-An answer of continue or narrow holds for 24 hours from the time it was given.
-After that the count asks again if the run's own work still outruns the
-principal's. A run that stood still is asked again only after three more days
-without a new low.
+   To go on, run `synthesis finish <project, or the plan's path> --said "<their
+   words>"`. It looks for those words among what they typed in this project's chats on
+   this Mac, and refuses words it does not find. Check the blocker with their answer
+   and set `Status: running`. Never answer for them.

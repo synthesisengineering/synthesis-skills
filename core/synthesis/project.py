@@ -228,8 +228,9 @@ def writer_conflict(changed, session_id: str, base: str, head: str | None, read)
 
 
 def brief(project_dir: Path, session_id: str = "") -> str:
-    """What a session must have in context to continue: the directive, then current state."""
-    parts = []
+    """What a session must have in context to continue: the finish line it is held to, the directive, then current state."""
+    from synthesis import finish
+    first, parts = finish.brief(project_dir, session_id), []
     directive = project_dir / "PRIME-DIRECTIVE.md"
     if directive.is_file():
         parts.append(directive.read_text(encoding="utf-8").strip())
@@ -242,7 +243,7 @@ def brief(project_dir: Path, session_id: str = "") -> str:
         block = STATE_BLOCK.search(text)
         parts.append("Current state (CONTEXT.md):\n" + (block.group(1).strip() if block else "\n".join(text.splitlines()[:60])))
         parts.append(plan(project_dir, text)[1])
-    text = f"Active project: {project_dir.name} ({project_dir})\n\n" + "\n\n".join(parts)
+    text = f"Active project: {project_dir.name} ({project_dir})\n\n" + "\n\n".join([first] * bool(first) + parts)
     return text if len(text) <= BRIEF_LIMIT else text[: BRIEF_LIMIT - 40] + "\n[... read the files for the rest]"
 
 

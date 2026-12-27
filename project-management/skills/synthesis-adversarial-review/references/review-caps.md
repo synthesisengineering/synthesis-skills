@@ -66,6 +66,7 @@ make a release wait. The release's notes name what it does not cover.
   after the second round becomes `ship-improving` and goes on the open list.
 - Bounded control depth (binding rule 11) still applies; the caps limit rounds on
   any work, requested or not.
-- In an autopilot run, each finding that becomes a checklist item is a
-  self-generated item, so the run's count weighs it against the principal's work
-  (synthesis-autopilot, `references/plan-file.md`, "Origins and the count").
+- A finding becomes no item of the project's list by itself: the list is closed
+  (synthesis-project-management, `references/backlog.md`, "The list is closed"). Fix it
+  within the listed item it belongs to, or send it as one line to the project it belongs
+  to. In an autopilot run the same holds.

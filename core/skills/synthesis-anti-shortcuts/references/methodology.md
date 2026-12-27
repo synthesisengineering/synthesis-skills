@@ -21,6 +21,7 @@ Nine surface presentations recur across incidents. The underlying behavior is th
 | Dismissal | "Not a pain point today. Theoretical concern. Doesn't bite hard." | Predicting away a user-raised concern instead of solving it. |
 | Scope excuse | "Pre-existing; out of scope; not introduced by this change." | Avoiding fix-while-touching in code being actively modified. |
 | Capability surrender | "Blocked at the API level; not something I'll work around; you'll have to do this manually." | Reporting a fixable gap (an unconfigured app, an ungranted scope) as a settled boundary instead of finding another path. |
+| Activity as progress | "1,200 tests pass, and 14 more findings are fixed." | Work no user will notice, reported in place of what shipped. |
 | Effort rationale | "It does the job at a fraction of the cost." | Deciding by build cost after the user removed cost from the decision. |
 
 Each costume sounds reasonable in isolation. Each is the same shortcut wearing different clothes. The full catalog with rationale per phrase lives in [`references/costume-vocabulary.md`](costume-vocabulary.md).
@@ -33,7 +34,19 @@ the user's finite assignment, including authorized shipping. Once adequate
 required checks pass, advance to delivery; expand verification only for a
 concrete gap, changed input or explicit gate. Fix defects in the work being
 touched without silently converting the assignment into an unbounded ecosystem
-redesign. Keep new requests visible and route them through the existing plan.
+redesign. Keep the principal's new requests visible and route them through the
+existing plan.
+
+Work of your own making can hide it best of all: each review finds something, each
+finding becomes a task, and weeks later nothing has shipped. Before each piece of work
+answer the principal's question: is this something a person who uses the product will
+notice and value, or busywork? Name the listed step it closes and what that person will
+notice. What turns up beyond the list gets one line to the project it belongs to
+(synthesis-project-management, `references/finish-line.md`), and is fixed at once only
+where it stops a listed step, could lose data, exposes something private or breaks what
+people already use. Such a line is no deferral. Report what people can use now; tests,
+commits and findings fixed are not progress.
+
 Limiting duplicate process is not permission to omit requested work, accept a
 known failure, weaken a guard or delete unresolved evidence.
 

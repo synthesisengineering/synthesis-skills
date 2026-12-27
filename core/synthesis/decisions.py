@@ -16,7 +16,8 @@ GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approval
          "(tool, input, recommend, why, if_approved, if_rejected), then its review command. Show the exact action "
          "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
          "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
-         "action to find out whether it needs a code. Withdraw an ask as soon as it no longer applies: run its review "
+         "action to find out whether it needs a code. One delivery takes one code: put every step of it in one call (one "
+         "browser batch, one script), and show the whole. Withdraw an ask as soon as it no longer applies: run its review "
          "command with withdraw in place of review.")
 # In a DeepSeek chat, whose sandbox refuses the write a preparation makes, the guard's hold is the ask (C9), and the call
 # comes first: told to run no command first, a model made no call and wrote a hold of its own (2026-12-21).
