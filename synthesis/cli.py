@@ -376,6 +376,11 @@ def cmd_use(args) -> int:
     return 0
 
 
+def cmd_finish(args) -> int:
+    from synthesis import finish
+    return finish.command(args.project, args.said)
+
+
 def cmd_brief(args) -> int:
     session = board.load(_session(args)) if not args.project else None
     name = args.project or (session.project if session else "")
@@ -909,6 +914,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("project", nargs="?", default="")
     s.set_defaults(late="project")
     s.set_defaults(fn=cmd_brief)
+    s = sub.add_parser("finish", help="a line for each project with an end: its day, steps closed, what shipped, what is next, whether it is stopped")
+    s.add_argument("project", nargs="?", default="", help="one project's id, its folder or an unattended run's plan file: also what to do about it")
+    s.add_argument("--said", default="", metavar="WORDS", help="the principal's own words, as they typed them in a chat of the project, that "
+                   "lift its stop, add a step or move its date")
+    s.set_defaults(late="project")
+    s.set_defaults(fn=cmd_finish)
     s = sub.add_parser("resume", help="pick up a project: directive, state, next actions and warnings, or the question to ask first")
     s.add_argument("project", help="project id, or the project folder's absolute path")
     s.add_argument("--switch", action="store_true", help="switch this session to the project after the principal agreed")

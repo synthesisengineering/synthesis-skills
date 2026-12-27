@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.12.1"
+  version: "4.0.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -35,9 +35,9 @@ board (one small file per session).
 10. **Re-derive scope before dispatch.** A count in a record is a claim from when it was written; recount from live files and fix the record in the same pass.
 11. **A reader meeting newer state names its version and the update.** Never rewrite or "repair" a file a newer version wrote.
 12. **Dispatch Codex only through `scripts/codex_dispatch.py`;** never call Codex unavailable without `--doctor`.
-14. **One ordered backlog per project.** One checklist, in the plan CONTEXT.md names on `**Plan:**`, each item marked `origin: principal` (the principal's request or backlog, a build their ruling ordered, or another session's request) or `origin: self` (it only fixes, reviews or re-reviews what the work produced).
-15. **The backlog must shrink.** Write its count of open principal items at each day's first session; when it rises two days running, stop and re-plan with the principal. At every checkpoint count principal items closed and self items added since the last checkpoint; when, over a day, the second outnumbers the first, stop new work and ask the principal one line: continue, narrow or stop.
-16. **Finish together.** Prioritize critical fixes and prerequisites. Group all compatible software across the list, then finish, ship and install it. A side quest is fine only when it serves the principal's goals.
+14. **One closed list per project.** One with an end starts with its finish line, at the top of CONTEXT.md: what a person can do once it ships, where it ships, its date and the steps ([finish-line.md](references/finish-line.md)). A standing project keeps one backlog. Only the principal's own words add to either.
+15. **Three days with no step closed and nothing shipped, or the date: stop,** and bring one message ending "Ship that, extend it, or end it?" What turns up gets one line to the project it belongs to, not work, unless it stops a listed step, could lose data, exposes something private or breaks what people use.
+16. **Finish together.** Prioritize critical fixes and prerequisites. Group all compatible software across the list, then finish, ship and install it. Every item ends shipped, or not done with its reason.
 17. **Integrate from a clean checkout.** Another session's work in a checkout blocks a merge, rebase or pull there, or is swept in; `synthesis handoff` publishes your own commits from a clean worktree of the upstream (2026-12-01).
 
 ## Contents
@@ -47,7 +47,8 @@ board (one small file per session).
 - [references/coordination.md](references/coordination.md): how claims behave, scope over a task, context ownership and contribution files, the index claim, integration from a clean checkout, priority and stale claims, peer messages, worktrees, release trains, crashes, version skew, durable placement. Read before claiming alongside other sessions, and when a claim or message is refused.
 - [references/discovery-and-handoff.md](references/discovery-and-handoff.md): project discovery and the wrong-project guard, scope re-verification, status table, session start and end, handoff to another harness or Mac, work briefs between agents, sub-agent fan-out, common mistakes. Read when resuming, handing off or dispatching.
 - [references/codex-dispatch.md](references/codex-dispatch.md): the wrapper, its output, and the failures it removes. Read before dispatching to Codex.
-- [references/backlog.md](references/backlog.md): the one ordered backlog, each item's origin and times, the count at every checkpoint, the daily count that must fall, finishing first, and the side-quest test. Read when planning, when adding an item, and at each checkpoint.
+- [references/finish-line.md](references/finish-line.md): the finish line's form, what the program says of it, what stops a project, and the principal's answer. Read when a project starts or is stopped.
+- [references/backlog.md](references/backlog.md): the one closed list, how items end, finishing first, and what turns up. Read when planning and at each checkpoint.
 - [references/coverage-map.md](references/coverage-map.md): where every part of 2.21.6 and its scripts lives now.
 - [references/preserved.md](references/preserved.md), [references/preserved-coordination.md](references/preserved-coordination.md), [references/preserved-state.md](references/preserved-state.md): why the old machinery was cut, the incidents behind the kept rules, and the 2.21.6 text verbatim. Read only to review the cut.
 

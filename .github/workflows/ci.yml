@@ -20,7 +20,8 @@ name: CI
 #
 # The runner on that Mac is inside the operating system's sandbox, and the system starts no second sandbox inside a
 # first. So a job there leaves the tests that start a sandbox of their own (they ask for the need_sandbox fixture) to
-# the need-sandbox job, which runs only them on GitHub's Mac in the same run, for each Python the groups run on. Where
+# the need-sandbox job, which runs only them on GitHub's Mac in the same run, for each Python the groups run on. It asks
+# for an Intel one, the kind GitHub has not been out of. Where
 # the groups run on GitHub's machines their own jobs run every test and that job is skipped: either way each test runs
 # once for each system and Python. The browser tests start Chrome's headless shell without its own sandbox only where
 # the kernel says the run is inside one, and never on GitHub's machines.
@@ -192,17 +193,22 @@ jobs:
   need-sandbox:
     # Only when the macOS groups go to a self-hosted Mac, by the same three conditions as their runs-on (a lint
     # test holds that the two agree): the tests those jobs leave out, on GitHub's Mac, where no sandbox holds the run.
-    # It collects all of tests/ and skills/, since every group goes to the Mac, and runs the tests that ask for
-    # need_sandbox: 66 of them on 2026-12-22 (50 under skills/ and 16 under tests/), 32 seconds on a
-    # maintainer's Mac. It needs no Chrome and no connector packages: it runs no test that does.
+    # It loads the files that name need_sandbox, and a skill that does whole, and runs the tests that ask for it: 71 on
+    # December 27, 2026. A job on the Mac stops where it would leave out a test this one does not load (the root
+    # conftest.py). Until that day it loaded all of tests/ and skills/, over 20,000 tests: 67 to 83 of the 160 to 200
+    # seconds each half took on GitHub's Intel Mac, where one run then ended at the limit. It needs no Chrome and no
+    # connector packages: it runs no test that does.
     # One job holds both Pythons, one after the other, so a run needs one of GitHub's Macs and not two. From December
     # 21 to 23, 2026 GitHub gave 31 of 85 such jobs no Mac within fifteen minutes and cancelled them, and each such run
     # failed with no test failing. While each Python had a job of its own, a job took 64 to 99 seconds there.
+    # Those were Apple silicon Macs. On December 26, 2026 another repository's records showed 22 of 77 such jobs with
+    # no Mac since December 1, and all 40 on GitHub's Intel ones served, after 42 seconds on average. These tests are
+    # about macOS and not the chip, so the job runs there.
     if: >-
       ${{ contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.actor)
       && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.triggering_actor)
       && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -214,7 +220,7 @@ jobs:
       - name: The test runner, with a floor
         run: python -m pip install "pytest>=9; python_version >= '3.10'" "pytest>=8.4; python_version < '3.10'"
       - name: Run the tests that need a sandbox of their own
-        run: python -m pytest -q tests/ skills/
+        run: python -m pytest -q $(grep -rl --include='*.py' need_sandbox tests skills | sed -E 's|^(skills/[^/]+)/.*|\1|' | sort -u)
         env:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # a sandbox that cannot start fails the test instead of skipping it
           SYNTHESIS_SANDBOX_TESTS: only
@@ -233,7 +239,7 @@ jobs:
         run: python -m pip install "pytest>=9; python_version >= '3.10'" "pytest>=8.4; python_version < '3.10'"
       - name: Run the tests that need a sandbox of their own on Apple's Python
         if: ${{ !cancelled() && steps.apple.outcome == 'success' }}
-        run: python -m pytest -q tests/ skills/
+        run: python -m pytest -q $(grep -rl --include='*.py' need_sandbox tests skills | sed -E 's|^(skills/[^/]+)/.*|\1|' | sort -u)
         env:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # a sandbox that cannot start fails the test instead of skipping it
           SYNTHESIS_SANDBOX_TESTS: only

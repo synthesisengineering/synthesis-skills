@@ -4,12 +4,13 @@ A run is one markdown plan file in the project (R6.1). `engage` records which
 plan this session owns; at turn end `evaluate()` reads only that plan. When the
 plan is running and the turn ended without the next step, it asks for one of
 three things: continue the next open checklist item, record a blocker and
-alert the principal, or close honestly (R6.4). When the count (`tally`) says
-the run's own items outran the principal's, it asks instead for the one line
-to bring the principal, and holds the run in any open status but paused until
-the principal answers. It asks at most three times in a row for a plan, and
-returns None on any error, because a turn-end check that fails closed asks for
-another turn forever.
+alert the principal, or close honestly (R6.4). Nothing sends a run past its own
+list: when every item left waits on a person, the run ends. When the list is
+stopped (`finish`: three days with no step closed and nothing shipped, or its
+date), it asks for the one message to bring the principal, and holds the run
+until they answer. It asks at most three times in a row for a plan, and returns
+None on any error, because a turn-end check that fails closed asks for another
+turn forever.
 
 The commands an agent runs by hand (engage, status, cycle, close, alert,
 wake-prompt, takeover) live in the skill: python3 -S
@@ -22,7 +23,7 @@ import hashlib
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from synthesis import paths
@@ -41,17 +42,7 @@ STOPPED = re.compile(r"\b(deleted|stopped|ended|cancelled|canceled|removed)\b", 
 ABSENCE = re.compile(r"\b(not (?:available|supported|installed|possible)|unavailable|unsupported|no way to|"
                      r"cannot (?:run|reach|access|schedule|call|connect|install|use|find|wake))\b", re.I)
 WHEN = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?")
-WINDOW = 24 * 3600  # the count's day
-AHEAD = 300  # a time more than this past the clock is in the future: rejected, never read as the past
-ORIGIN = re.compile(r"\borigin:\s*(principal|self)\b", re.I)
-ADDED_AT = re.compile(r"\badded:?\s+(" + WHEN.pattern + ")", re.I)
-CLOSED_AT = re.compile(r"\bclosed:?\s+(" + WHEN.pattern + ")", re.I)
-MOVED_AT = re.compile(r"\b(?:added|closed):?\s+(" + WHEN.pattern + ")", re.I)
 ALERTED = re.compile(r"\balerted\s+(" + WHEN.pattern + ")", re.I)
-DAY_COUNT = re.compile(r"^\s*[-*+]\s+(\d{4}-\d{2}-\d{2}):\s*(\d+)\b")
-FIRST_USE = re.compile(r"\[wait:\s*first real use\b[^\[\]]*\bback (\d{4}-\d{2}-\d{2})\b[^\[\]]*\]", re.I)  # released; when it comes back
-QUOTED = re.compile("[\"“]([^\"”]*)[\"”]")
-ASKS = "Continue, narrow, or stop?"  # how the count's one line ends, and so how its blocker is known
 
 
 # ---- the plan file ----------------------------------------------------------
@@ -68,6 +59,10 @@ def _visible_lines(text: str) -> list[str]:
         if not fence:
             lines.append(line)
     return lines
+
+
+def _names(labels: list) -> str:
+    return ", ".join(labels[:10]) + (f" and {len(labels) - 10} more" if len(labels) > 10 else "")
 
 
 def delivery_groups(rows):
@@ -127,7 +122,7 @@ class Plan:
         return re.sub(r"^#\s*(Autopilot plan:\s*)?", "", heading).strip() or self.path.stem
 
     def items(self, section: str) -> list[tuple[bool, str]]:
-        """A section's checkbox items, read once per loaded plan: the count and the check read them several times."""
+        """A section's checkbox items, read once per loaded plan: the check reads them several times."""
         if section not in self._items:
             self._items[section] = [(m.group(1) != " ", m.group(2)) for m in map(ITEM.match, self.sections.get(section, [])) if m]
         return self._items[section]
@@ -160,9 +155,7 @@ class Plan:
         if self.status not in ("running", "waiting"):
             return ""
         items = self.open_items()
-        if not items or tally(self)["stop"]:
-            return ""
-        return self.delivery()[1] or items[0]
+        return self.delivery()[1] or items[0] if items else ""
 
     @property
     def long_horizon(self) -> bool:
@@ -229,7 +222,7 @@ def candidate(path: Path, tree="", include=None, reason="") -> dict:
     included = set(include) if include else ready
     if tree and not re.fullmatch(TREE, tree):
         errors.append("use the full source tree ID")
-    if plan and (plan.status not in ("running", "waiting") or tally(plan)["stop"]):
+    if plan and plan.status not in ("running", "waiting"):
         decision = "hold"
     elif missing or errors or ready != included:
         decision = "review"
@@ -350,132 +343,6 @@ def close_problems(plan: Plan, status: str) -> list[str]:
     return problems
 
 
-# ---- the count: the run's own work against the principal's ------------------
-
-def _label(text: str, position: int) -> str:
-    """How an item is named to the principal: its own number, or its place in the checklist."""
-    number = re.match(r"(\d+)\.", text)
-    return number.group(1) if number else f"#{position}"
-
-
-def _names(labels: list) -> str:
-    return ", ".join(labels[:10]) + (f" and {len(labels) - 10} more" if len(labels) > 10 else "")
-
-
-def _asked(plan: Plan, now: float, waiting: bool = False) -> float | None:
-    """The latest alert time on a blocker that carries the count's line; with `waiting`, on an open one only."""
-    times = [_moment(found.group(1)) for done, text in plan.items("blockers") if ASKS in text and not (waiting and done)
-             for found in ALERTED.finditer(text)]
-    return max((moment for moment in times if moment is not None and moment <= now + AHEAD), default=None)
-
-
-def _answered(plan: Plan, now: float) -> float | None:
-    """When the principal gave the answer that lets the run go on, for 24 hours: their reply quoted on the Principal
-    answer: line, then where they gave it and when; the quote's first word continue or narrow; dated after the count
-    blocker's alert and not in the future. None without one. The agent never writes it from its own judgement."""
-    line = plan.field("principal answer")
-    quote = QUOTED.search(line)
-    word = re.match(r"\W*(\w+)", quote.group(1)) if quote else None
-    after = line[quote.end():] if quote else ""
-    when, said, asked = WHEN.search(after), _moment(after), _asked(plan, now)
-    given = (word and word.group(1).lower() in ("continue", "narrow") and when
-             and re.search(r"[^\W\d_]", after[:when.start()]) and said is not None and asked is not None)
-    return said if given and asked < said <= now + AHEAD else None
-
-
-def tally(plan: Plan) -> dict:
-    """Principal items closed and self-generated items added in the last 24 hours, the open principal items day by day,
-    and whether the count stops the run: the first outnumbered; the day before yesterday, yesterday and today each
-    higher than the one before; no day of its last three below the lowest it had reached before them, while it has an
-    item it could work on (`still`: the days its count was written, from the principal's last answer on); or an open
-    count blocker alerted (`pending`, so the stop outlasts its window), and no principal answer counts. Released work
-    that waits only for the principal's first real use is counted beside the open items until the day it comes back to
-    them, a month ahead at most. An item with no origin, or no time the
-    count can read (one more than five minutes ahead is rejected), is named in `unplaced` and left out, except that
-    one of the run's own whose time was written but rejected counts as added now. A plan with no origins counts nothing."""
-    now, counted = time.time(), {"principal": 0, "added": 0, "self": 0, "open": 0, "released": 0, "unplaced": [], "tracked": False}
-    day, could, recorded = datetime.fromtimestamp(now).date(), False, {}
-    run, month = [(day - timedelta(days=back)).isoformat() for back in (2, 1, 0)], (day + timedelta(days=31)).isoformat()
-    for position, (done, text) in enumerate(plan.items("checklist"), 1):
-        origin = ORIGIN.search(text)
-        kind = origin.group(1).lower() if origin else ""
-        counted["tracked"] = counted["tracked"] or bool(kind)
-        if kind == "principal" and (added := ADDED_AT.search(text)):
-            when = _moment(added[1])
-            if when is not None and -AHEAD <= now - when <= WINDOW:
-                counted["added"] += 1
-            elif when is None or when > now + AHEAD:
-                counted["unplaced"].append(_label(text, position))
-        if kind == "principal" and not done:
-            back = FIRST_USE.match(text)
-            counted["released" if back and run[2] < back[1] <= month else "open"] += 1
-            could = could or not text.lower().startswith("[wait:")
-            continue
-        stamp = (ADDED_AT if kind == "self" else CLOSED_AT).search(text) if kind else None
-        moment = _moment(stamp.group(1)) if stamp else None
-        if moment is None or moment > now + AHEAD:
-            counted["unplaced"].append(_label(text, position))
-            counted["self"] += kind == "self" and stamp is not None  # a written time it cannot trust: added now
-        elif now - moment <= WINDOW:
-            counted[kind] += 1
-    for found in map(DAY_COUNT.match, plan.sections.get("backlog count", [])):
-        if found:
-            recorded.setdefault(found.group(1), int(found.group(2)))
-    days = {**recorded, run[2]: recorded.get(run[2], counted["open"])} if counted["tracked"] else {}
-    series, said = [days[when] for when in run if when in days], _answered(plan, now)
-    since = datetime.fromtimestamp(said).date().isoformat() if said is not None else ""
-    spell = [open_then for when, open_then in sorted(days.items()) if since <= when <= run[2]]
-    over, rising = counted["self"] > counted["principal"], len(series) == 3 and series[0] < series[1] < series[2]
-    still = could and len(spell) > 3 and min(spell[-3:]) >= min(spell[:-3])
-    pending = _asked(plan, now, waiting=True)  # an open, alerted count blocker: the stop holds past its window
-    counted.update(today=run[2], recorded=recorded, series=series, spell=spell, over=over, rising=rising, still=still, pending=pending,
-                   stop=(over or rising or still or pending is not None) and (said is None or now - said > WINDOW))
-    return counted
-
-
-def stop_line(plan: Plan, counted: dict) -> str:
-    """The one line to bring the principal when the count stops the run."""
-    why = [f"in the last 24 hours this run added {counted['self']} item(s) of its own and closed "
-           f"{counted['principal']} of yours"] if counted["over"] else []
-    if counted["rising"]:
-        why.append(f"your open items in this run rose two days running ({', '.join(map(str, counted['series']))})")
-    elif counted["still"]:
-        why.append(f"your open items in this run have not fallen below {min(counted['spell'][:-3])} in its last three days "
-                   f"({', '.join(map(str, counted['spell'][-3:]))})")
-    if counted["pending"] is not None and not why:
-        at = datetime.fromtimestamp(counted["pending"]).astimezone().isoformat(timespec="minutes")
-        why.append(f"it is still waiting for your answer to the count's question of {at}")
-    if counted["unplaced"]:
-        why.append(f"it could not read the origin or time of item(s) {_names(counted['unplaced'])}")
-    return f"{plan.title}: {', and '.join(why)}. {ASKS}"
-
-
-def _held(plan: Plan) -> str | None:
-    """What the turn-end check asks of a run its count has stopped, in any open status but paused: to ask the
-    principal, to name what was added or closed after the count blocker's alert, or to set blocked; None when the count
-    has not stopped it, or it is held as it should be."""
-    counted = tally(plan) if plan.open_items() else {}
-    if not counted.get("stop"):
-        return None
-    now, where = time.time(), plan.path
-    asked = _asked(plan, now, waiting=True)
-    if asked is None:
-        return (f"Your autopilot plan {where} stops for its count: start nothing new until the principal answers. Bring "
-                f"them this one line: {stop_line(plan, counted)} Record it under ## Blockers, alert them "
-                f"(autopilot_cli.py alert --kind blocked) and set Status: blocked; their answer goes on the Principal "
-                f"answer: line, their reply quoted, with where and when they gave it.")
-    moved = [_label(text, position) for position, (done, text) in enumerate(plan.items("checklist"), 1)
-             if any((_moment(found.group(1)) or 0) > asked for found in MOVED_AT.finditer(text))]
-    if moved:
-        at = datetime.fromtimestamp(asked).astimezone().isoformat(timespec="minutes")
-        return (f"Your autopilot plan {where} stops for its count: start nothing new until the principal answers. Yet "
-                f"{len(moved)} item(s) were added or closed after its alert at {at}: item(s) {_names(moved)}. Tell them "
-                f"what was done after the alert, alert them again (autopilot_cli.py alert --kind blocked), and add "
-                f"the new 'alerted <time> (<outcome>)' to the blocker.")
-    return (f"Your autopilot plan {where} stops for its count and has asked the principal: set Status: blocked, and "
-            f"start nothing new until the principal answers.") if plan.status == "running" else None
-
-
 # ---- the turn-end check -----------------------------------------------------
 
 def _backstop_problems(plan: Plan) -> list[str]:
@@ -505,16 +372,25 @@ def _continuation_problems(plan: Plan, payload: dict, grace: float) -> list[str]
     return problems + _backstop_problems(plan)
 
 
+# Nothing fills a wait: until 5.82.0 this check sent a run whose items all waited to any other work it could find, and
+# such work is what kept runs alive for weeks with nothing shipped (the principal's ruling of December 26, 2026).
+ALL_WAIT = ("If every item left waits, start nothing else. Where a wake can see the wait end (a build, a review), set Status: "
+            "waiting with a 'Waiting on:' line and a continuation that will wake this session. Where it waits on a person, put "
+            "all they owe in one ask, record it under ## Blockers, alert the principal and set Status: blocked: the run ends there.")
+
+
 def turn_end_reason(plan: Plan, payload: dict, settings: dict) -> str | None:
     """The continuation request for this plan at turn end, or None when the turn may end."""
+    from synthesis import finish
+
     status, where = plan.status, plan.path
     if status in CLOSED:
         problems = close_problems(plan, status)
         return (f"Your autopilot plan {where} says {status}, but " + "; ".join(problems)
                 + ". Fix these, or close it as incomplete with the reason.") if problems else None
-    held = _held(plan) if status in ("running", "waiting", "blocked") else None
+    held = finish.held(plan) if status in ("running", "waiting", "blocked") else ""
     if held:
-        return held  # the count's stop holds the whole run, whatever its status (rule 8's one exception)
+        return f"Your autopilot plan {where}: {held}"  # a stop holds the whole run, whatever its status
     if status == "blocked":
         blockers = [text for done, text in plan.items("blockers") if not done]
         if not blockers:
@@ -530,11 +406,11 @@ def turn_end_reason(plan: Plan, payload: dict, settings: dict) -> str | None:
     kind, advice = plan.delivery() if items else ("", "")
     if status == "waiting":
         problems = [] if plan.field("waiting on") else ["no 'Waiting on:' line names the external event"]
-        if kind in ("ready", "review") and not tally(plan)["stop"]:
+        if kind in ("ready", "review"):
             problems.append("reconcile the open checklist with this wait before proceeding: " + advice)
         problems += _continuation_problems(plan, payload, float(settings.get("first_wake_grace_seconds", FIRST_WAKE_GRACE)))
         return (f"Your autopilot plan {where} says waiting, but " + "; ".join(problems) + ". Set up the "
-                "continuation, or set Status: running and do the work that does not depend on the wait.") if problems else None
+                "continuation, or set Status: running and take the next listed item that does not wait. " + ALL_WAIT) if problems else None
     if status != "running" or (payload.get("background_tasks") and kind not in ("ready", "review")):
         return None  # paused by the principal, unknown, or a running task will wake this session
     if kind:
@@ -543,15 +419,11 @@ def turn_end_reason(plan: Plan, payload: dict, settings: dict) -> str | None:
             message += "Verify scope and prerequisites. Combine compatible work and advance independent checks. "
         message += advice
         if kind == "wait":
-            message += (" If all still wait, record Status: waiting with Waiting on: and a continuation, "
-                        "or document the blocker, alert the principal and set Status: blocked.")
+            message += " " + ALL_WAIT
     elif items:
         more = f" ({len(items) - 1} more open after it)" if len(items) > 1 else ""
         message = (f"Your autopilot plan {where} still has open items. Continue with the next one now: {items[0]}"
-                   f"{more}. If it is held, first do any independent work elsewhere in the plan. Only if none can "
-                   f"proceed, record the blocker under ## Blockers, alert the principal and set "
-                   f"Status: blocked. If it waits on something external, set Status: waiting with a 'Waiting on:' "
-                   f"line and a continuation that will wake this session.")
+                   f"{more}. If it waits, take the next listed item that does not. {ALL_WAIT}")
     elif plan.items("checklist"):
         message = (f"Every checklist item in your autopilot plan {where} is checked, but Status is still running. "
                    f"Verify the completion criteria, then close it honestly: done, or incomplete with the reason.")
@@ -608,25 +480,25 @@ def _evaluate(payload: dict, config: dict) -> tuple[str | None, str | None]:
     return reason, None
 
 
+def owned(session_id: str) -> Plan | None:
+    """The open run a session owns; None where it has none."""
+    pointer = _read_pointer(session_id) if session_id else {}
+    plan = load(pointer["plan"]) if pointer.get("plan") else None
+    return plan if plan and plan.field("owner session") == session_id and plan.status in OPEN else None
+
+
 def brief(payload: dict) -> str:
-    """One paragraph for session start, including after compaction (R6.3): the run this session owns, or, when its
-    count has stopped it, that it waits for the principal's answer to the one line."""
+    """One paragraph for session start, including after compaction (R6.3): the run this session owns, and what stops it
+    where it is held to its own list. A project's finish line, and its stop, come first in the project's own brief."""
     try:
-        session = paths.session_id(payload)
-        pointer = _read_pointer(session) if session else {}
-        plan = load(pointer["plan"]) if pointer.get("plan") else None
-        if plan is None or plan.field("owner session") != session or plan.status not in OPEN:
+        from synthesis import finish
+        plan = owned(paths.session_id(payload))
+        if plan is None:
             return ""
-        items = plan.open_items()
-        counted = tally(plan) if items else {}
-        if counted.get("stop"):
-            return (f"Autopilot run stopped by its count, waiting for the principal's answer: {plan.path} (Status: "
-                    f"{plan.status}). Read the plan before anything else and start nothing new until the principal "
-                    f"answers. The one line: {stop_line(plan, counted)} Their answer goes on the Principal answer: "
-                    f"line, their reply quoted, with where and when they gave it.")
         lead = f"Autopilot run in progress: {plan.path} (Status: {plan.status}). Read the plan before anything else."
-        if plan.status in ("paused", "blocked"):
-            return lead + " Respect the hold until resolved."
-        return lead + f" Next open item: {plan.next_item() if items else 'none; verify and close'}."
+        refused = finish.refusal(plan) if finish.of_run(plan).runs else ""
+        if refused or plan.status in ("paused", "blocked"):
+            return f"{lead} {refused or 'Respect the hold until resolved.'}"
+        return lead + f" Next open item: {plan.next_item() if plan.open_items() else 'none; verify and close'}."
     except Exception:
         return ""

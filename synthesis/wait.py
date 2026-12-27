@@ -6,6 +6,7 @@ which marks what it prints, and waited half an hour on mail addressed to a proje
     synthesis wait message [--from <session|short|project:id>] [--for 30m] [--every 2s]
     synthesis wait file <path> [--for 30m] [--every 2s]
     synthesis wait run [--every 30s] [--for 30m] -- <command>
+    synthesis wait checks <the address of a pull request or a run on GitHub> [--for 3h] [--every 30s]
     synthesis wait note "<what>" --by "<what will wake this seat>" [--for 30m]
     synthesis wait clear ["<what>"]
     synthesis wait list
@@ -14,8 +15,9 @@ which marks what it prints, and waited half an hour on mail addressed to a proje
 A wait prints one line when its event happens and exits 0; at its bound it exits 3 and says nothing arrived, so
 silence cannot look like success; 2 for a bound it cannot read, one over twelve hours or a command that cannot
 be started. A message is named by its sender and never printed: the seat reads it with `synthesis inbox`, which
-is what marks it read. `none` arms nothing: it is the statement, kept on the board with its reason, that a
-message this seat sent awaits no answer.
+is what marks it read. `checks` starts again, by itself and for as long as its bound allows, each job GitHub gave no
+machine, so nobody is asked about a retry; it exits 1 when a check failed, and names it. `none` arms nothing: it is
+the statement, kept on the board with its reason, that a message this seat sent awaits no answer.
 """
 from __future__ import annotations
 
@@ -238,13 +240,78 @@ def _watch(session_id: str, what: str, until: float, seconds: float, every: floa
         paths.remove(held)
 
 
+CHECKED = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/(?:(pull)/|actions/runs/)(\d+)\b")
+UNSERVED = "not acquired by Runner"  # GitHub's own words on a job it had no machine for
+
+
+def _gh(*words: str) -> str:
+    """What `gh` prints; ValueError with its own last words where it fails."""
+    try:
+        done = subprocess.run(["gh", *words], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        if done.returncode == 0:
+            return done.stdout
+        said = (done.stderr or "").strip().splitlines()[-1:] or [f"exit {done.returncode}"]
+    except (OSError, subprocess.SubprocessError) as exc:
+        said = [f"{type(exc).__name__}: {exc}"]
+    raise ValueError(f"gh {' '.join(words[:3])}: {said[0]}"[:300])
+
+
+def checks(address: str, gh=_gh):
+    """(a look at the checks of a pull request or a run, which says how they ended and nothing while they go on; the list
+    it adds each failed one to). A job that GitHub had no machine for ran nothing and says nothing against the code: when
+    nothing else failed, that look starts it again. It is the answer every principal gives (2026-12-26: his chats had
+    asked him several times a day). A job a person or a newer push canceled stays so."""
+    found = CHECKED.match(address)
+    if not found:
+        raise ValueError("give the address of a pull request or of a run: https://github.com/<owner>/<repository>/pull/<number>, or "
+                         ".../actions/runs/<number>")
+    repo, pull, number = found.groups()
+    failed, again = [], []
+
+    def read(*words: str):
+        return json.loads(gh(*words) or "null") or {}
+
+    def look() -> str:
+        runs, others = [number], []
+        if pull:
+            view = read("pr", "view", number, "-R", repo, "--json", "state,statusCheckRollup")
+            rows = view.get("statusCheckRollup") or []
+            runs = sorted({key[1] for row in rows for key in [re.search(r"/actions/runs/(\d+)", str(row.get("detailsUrl") or ""))] if key})
+            others = [(str(row.get("context") or row.get("name")), str(row.get("state") or row.get("conclusion") or "").upper())
+                      for row in rows if "/actions/runs/" not in str(row.get("detailsUrl") or "")]
+            if not rows or any(state in ("", "PENDING", "EXPECTED") for _, state in others):
+                return ""
+        views = {run: read("run", "view", run, "-R", repo, "--json", "status,jobs") for run in runs}
+        if any(view.get("status") != "completed" for view in views.values()):
+            return ""
+        bad = [name for name, state in others if state not in ("SUCCESS", "NEUTRAL", "SKIPPED")]
+        waits = {}
+        for run, view in views.items():
+            missed = [job for job in view.get("jobs") or [] if job.get("conclusion") not in ("success", "skipped", "neutral")]
+            idle = [job for job in missed if job.get("conclusion") == "cancelled" and not job.get("steps") and any(
+                UNSERVED in str(note.get("message")) for note in read("api", f"repos/{repo}/check-runs/{job['databaseId']}/annotations"))]
+            rest = [job for job in missed if job not in idle and not (idle and job.get("name") == "ci")]  # `ci` only says what the others did
+            bad += [str(job.get("name")) for job in rest]
+            waits.update({run: idle} if idle else {})
+        if bad or not waits:
+            failed.extend(bad)
+            return (f"{len(bad)} check(s) failed: " + ", ".join(bad[:8]) if bad else "every check passed") + (
+                f" ({len(again)} job(s) GitHub had no machine for were started again)" if again else "")
+        for run, idle in waits.items():
+            gh("run", "rerun", run, "-R", repo, "--failed")
+            again.extend(idle)
+            print(f"{time.strftime('%H:%M')} GitHub had no machine for {', '.join(str(job.get('name')) for job in idle)}: started again", flush=True)
+        return ""
+    return look, failed
+
+
 def main(argv: list[str], session_id: str) -> int:
     command = argv[argv.index("--") + 1:] if "--" in argv else []
     p = argparse.ArgumentParser(prog="synthesis wait", description=__doc__.split("\n\n")[0])
-    p.add_argument("kind", choices=["message", "file", "run", "note", "clear", "list", "none"])
+    p.add_argument("kind", choices=["message", "file", "run", "checks", "note", "clear", "list", "none"])
     p.add_argument("target", nargs="?", default="")
     p.add_argument("--from", dest="sender", default="")
-    p.add_argument("--for", dest="bound", default="30m")
+    p.add_argument("--for", dest="bound", default="")
     p.add_argument("--every", default="")
     p.add_argument("--by", default="")
     args = p.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
@@ -277,7 +344,8 @@ def main(argv: list[str], session_id: str) -> int:
         print("\n".join(f"cleared: {w['what']}" for w in gone) or "this session holds no note" + f" {args.target!r}" * bool(args.target))
         return 0
     try:  # `span` refuses a bound it cannot keep and `attempt` a command it cannot start: each says why, and the wait exits 2
-        seconds, every = span(args.bound), span(args.every or ("30s" if args.kind == "run" else "2s"))
+        seconds = span(args.bound or ("3h" if args.kind == "checks" else "30m"))
+        every = span(args.every or ("30s" if args.kind in ("run", "checks") else "2s"))
         until = time.time() + seconds
         if args.kind == "run" and command:
             tries, shown = [], f"`{' '.join(command)}`"
@@ -286,6 +354,21 @@ def main(argv: list[str], session_id: str) -> int:
                 tries.append(until > time.time() and attempt(command, until))
                 return f"{shown} exited 0 after {len(tries)} tr{'y' if len(tries) == 1 else 'ies'}" if tries[-1] else ""
             return _watch(session_id, f"{shown} to succeed", until, seconds, every, ready, edge=0)  # a try takes time: none starts on the bound's edge
+        if args.kind == "checks":
+            look, failed = checks(args.target)
+            missed = []
+
+            def ready():  # GitHub, or the way to it, may be out for a while: only a fourth look in a row that cannot be read ends the wait
+                try:
+                    line = look()
+                except ValueError as exc:
+                    missed.append(exc)
+                    if len(missed) < 4:
+                        return ""
+                    raise
+                missed.clear()
+                return line
+            return _watch(session_id, f"the checks of {args.target}", until, seconds, every, ready, edge=0) or int(bool(failed))
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2

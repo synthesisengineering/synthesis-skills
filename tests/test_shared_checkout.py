@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from synthesis import board, checkout, cli, integrate, project, worktree
+from synthesis import board, checkout, cli, integrate, paths, project, worktree
 
 SEED = {
     "projects/alpha/CONTEXT.md": "# alpha\nstate: started\n",
@@ -418,6 +418,29 @@ def test_landing_stops_before_a_reserved_setting_can_leave_a_partial_checkout(wo
         assert (w.records / setting).read_text() == "{}\n"
     else:
         assert not (w.records / setting).exists()
+
+
+@pytest.mark.parametrize("config", ["read", "unreadable"])
+def test_landing_leaves_a_file_a_guard_reads_to_the_principals_code(world, write_config, config):
+    """`synthesis worktree retire` tidied up a merged work copy and moved the main checkout, and with it the disclosure
+    ledger the commit check reads there, while that very change waited for the principal's code (2026-12-26). A merge by
+    hand is held; the landing was not."""
+    w, ledger = world, "disclosure/ledger.yaml"
+    publish_elsewhere(w, {ledger: "names: []\n"})
+    git(w.records, "pull", "--ff-only", "-q")
+    write_config({"disclosure_ledger": str(w.records / ledger)})
+    if config == "unreadable":  # what the hook last kept of it holds
+        paths.keep_trusted(paths.config())
+        paths.config_file().write_text("{", encoding="utf-8")
+    head = git(w.records, "rev-parse", "HEAD")
+    publish_elsewhere(w, {ledger: "names: [one]\n", "notes.md": "new\n"})
+    landed, why = worktree.land(str(w.records))
+    assert not landed and ledger in why and "principal's code" in why and "merge --ff-only origin/main" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == head and (w.records / ledger).read_text(encoding="utf-8") == "names: []\n"
+    git(w.records, "merge", "--ff-only", "-q", "origin/main")  # as the principal's code lets it
+    tip = publish_elsewhere(w, {"notes.md": "newer\n"})
+    landed, why = worktree.land(str(w.records))
+    assert landed and git(w.records, "rev-parse", "HEAD") == tip, why  # the ledger did not change: an ordinary landing
 
 
 def test_unchanged_reserved_settings_allow_an_ordinary_landing(world):

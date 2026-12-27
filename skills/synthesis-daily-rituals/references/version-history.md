@@ -16,6 +16,13 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.35.0 — A line for each project's finish
+
+Projects had run for days and weeks on work they gave themselves, and shipped nothing (the principal, 2026-12-26). The
+day start named projects that had gone quiet for 30 days, and said nothing of one that was busy every day and closed no
+step. `synthesis finish` reads each project's finish line and what it has shipped, and the day start puts its lines in
+the plan, the stopped ones first.
+
 ## v3.34.1 — An empty archive, and the home folder in a service's check
 
 The released extractor's first read of all three Messenger inboxes, on 2026-12-23, found the archive empty: its panel

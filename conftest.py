@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -116,6 +117,14 @@ def browser_tool_prints():
     return printed
 
 
+def the_sandbox_job_loads(path) -> bool:
+    """Whether the job that runs only the sandbox tests loads this file: one that names the fixture, or any of a skill that does."""
+    root = Path(__file__).resolve().parent
+    folder, *rest = Path(path).resolve().relative_to(root).parts
+    files = (root / folder / rest[0]).rglob("*.py") if folder == "skills" else [path]
+    return any("need_sandbox" in Path(file).read_text(encoding="utf-8") for file in files)
+
+
 def pytest_collection_modifyitems(config, items):
     """SYNTHESIS_SANDBOX_TESTS=elsewhere leaves out the tests that ask for need_sandbox and =only runs no others, so two
     jobs that say one each run every test once. The run's last lines say how many, and the kernel's answer."""
@@ -127,6 +136,10 @@ def pytest_collection_modifyitems(config, items):
     kept, left = [], []
     for item in items:
         (kept if ("need_sandbox" in getattr(item, "fixturenames", ())) == (where == "only") else left).append(item)
+    lost = [item.nodeid for item in left if where == "elsewhere" and not the_sandbox_job_loads(item.path)]
+    if lost:
+        raise pytest.UsageError("no job would run " + ", ".join(lost[:5]) + ": the job that runs the sandbox tests loads the files that "
+                                "name need_sandbox, and this one takes it through a fixture of another file. Name it in the test's own")
     items[:] = kept
     config.hook.pytest_deselected(items=left)
     count = f"only these {len(kept)} run here" if where == "only" else f"{len(left)} left to the job that runs only them"

@@ -14,10 +14,11 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from synthesis import autopilot, board, guards, install
+from synthesis import autopilot, board, finish, guards, install
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "synthesis-autopilot"
@@ -194,31 +195,40 @@ def test_the_documented_template_engages_as_written(tmp_path):
     assert "Continue with the next one now" in stop("S1")
 
 
-def test_binding_rule_14_stops_the_run_on_its_count_and_the_plan_file_page_says_how():
-    """The convention is the skill's to state, and the count reads only what the plan file carries: each item's origin,
-    the time an item was added after engagement and the time each item closed, one dated answer line, and the open
-    principal items written day by day."""
+def _said(page: str, heading: str = "") -> str:
+    """A page of the skill, or one of its sections, with its lines joined."""
+    said = (SKILL / page).read_text(encoding="utf-8")
+    return " ".join((said.split(f"\n## {heading}\n")[1].split("\n## ")[0] if heading else said).split())
+
+
+def test_binding_rule_14_closes_the_list_and_the_plan_file_page_says_how():
+    """The principal's ruling of December 26, 2026: runs filled their own lists for weeks and shipped nothing. The list is
+    closed when a run starts, and facts alone stop it."""
     rules = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("## Binding rules")[1].split("## Contents")[0]
-    rule = " ".join(next((line for line in rules.splitlines() if line.startswith("14. ")), "").split())
-    for words in ("`principal` or `self`", "close time", "over 24 hours", "two days running", "`cycle` refuses",
-                  "start nothing new", "continue, narrow or stop"):
+    rule = next(line for line in rules.splitlines() if line.startswith("14. "))
+    for words in ("Only the principal's own words add an item", "stops a listed item, could lose data, exposes something private or breaks what",
+                  "When every item left waits on a person", "`Status: blocked` and stop", "Three days with no item closed and nothing shipped",
+                  "`cycle` refuses until the principal answers"):
         assert words in rule, words
-    doc = TEMPLATE_DOC.read_text(encoding="utf-8")
-    assert "- [Origins and the count](#origins-and-the-count)" in doc
-    template = re.search(r"```markdown\n(.*?)\n```", doc, re.S).group(1)
-    for words in ("Principal answer:", "(origin: principal)", "## Backlog count"):
-        assert words in template, words
-    section = " ".join(doc.split("\n## Origins and the count\n")[1].split("\n## ")[0].split())
-    for words in ("`origin: principal`", "`origin: self`", "`added <time>`", "`closed <time>`", "last 24 hours",
-                  "two days running", "`Principal answer:`", "counts nothing", "says so once",
-                  # review round 1: a run adopting origins, and the answer line
-                  "A run that adopts origins mid-run tags every item", "closed in the last 24 hours",
-                  "the first word of the quote", "dated after the count blocker's alert",
-                  "never written from the agent's own judgement", "a checkpoint the principal reserved",
-                  "the day before yesterday, yesterday and today", "more than five minutes ahead"):
-        assert words in section, words
+    template = re.search(r"```markdown\n(.*?)\n```", TEMPLATE_DOC.read_text(encoding="utf-8"), re.S).group(1)
+    assert "\nDue: " in template and "The list is closed: only the principal's own words add an item." in template
+    said = _said("references/plan-file.md", "The list is closed")
+    for words in ("Who suggested an item is never asked", "gets one line, not work", "`engage` refuses to start a run in a project with an end that "
+                  "has no finish line", "reaches no new low", "is brought up once", "settles in its first hour", "A shorter list or an earlier date "
+                  "needs nobody's word", "When every item left waits on a person, the run ends there"):
+        assert words in said, words
+    said = _said("references/procedure.md", "When the list is stopped")
+    assert finish.ASKS in said and "Never answer for them." in said and "wakes start no turn" in said
 
 
+def test_no_page_a_run_follows_speaks_of_the_count_by_labels_and_its_text_is_kept_with_the_reason():
+    for page in ["SKILL.md", *(f"references/{path.name}" for path in (SKILL / "references").glob("*.md"))]:
+        if not re.search(r"preserved|coverage-map", page):
+            assert not re.search(r"origin: (?:self|principal)|the count stops|count's stop|Backlog count|Principal answer|self-generated", _said(page)), page
+    kept = _said("references/preserved.md", "The count by labels, in use from 4.2.0 to 4.7.1")
+    for words in ("it stopped no run", "### Origins and the count", "### When the count stops the run", "| `Principal answer:` |",
+                  "the run added more self-generated items than it closed principal ones", "The one exception is the count's stop"):
+        assert words in kept, words
 def test_the_procedures_six_steps_moved_word_for_word_to_their_own_page():
     """Rule 14 needed room under SKILL.md's 8,000 bytes, so the Procedure's six steps moved whole to references/procedure.md;
     the helper path stays where Contents points for it."""
@@ -263,16 +273,12 @@ def test_no_build_for_existing_installs_and_waits(tmp_path, capsys):
     assert run("candidate", "--backlog", path) == 0
     assert json.loads(capsys.readouterr().out)["decision"] == "wait"
 
-def test_cycle_compares_new_requests_to_real_closures(tmp_path, capsys):
-    path = write_plan(tmp_path, checklist=(
-        f"- [x] Delivered (origin: principal, added {ago(90)}, closed {ago(25)})",
-        f"- [ ] New work (origin: principal, added {ago(10)})",
-        f"- [ ] Older work (origin: principal, added {ago(1500)})"))
+def test_cycle_says_where_the_list_stands_at_every_wake(tmp_path, capsys):
+    path = write_plan(tmp_path, checklist=("- [x] 1. Delivered", "- [ ] [wait: CI] 2. Release", "- [ ] 3. New work", "- [-] 4. Extra — not done: no one needs it"))
     engage("S1", path)
-    assert advance(path) == 0
-    out = capsys.readouterr().out
-    assert "2 principal added" in out and "1 more open" in out and "regroup" in out
-
+    capsys.readouterr()
+    assert run("--session", "S1", "cycle", "--plan", path, "--advanced", "delivered it") == 0
+    assert "migrate endpoints: 1 of 4 steps closed, 1 not done · next: 3. New work" in capsys.readouterr().out
 def test_all_ready_features_survive_compaction_ci_and_field_work(tmp_path, capsys):
     path = write_plan(tmp_path, checklist=(
         "- [ ] [wait: frozen CI] Leave the release alone",
@@ -345,12 +351,12 @@ def test_candidate_reconciles_incomplete_records(tmp_path, capsys, row):
 
 def test_delivery_selects_ready_peers_across_a_wait_after_compaction(tmp_path, capsys):
     path = write_plan(tmp_path, checklist=(
-        "- [ ] [wait: hosted checks] Publish the approved tree (origin: principal)",
-        "- [ ] [ready: import] Recover interrupted uploads (origin: principal)",
-        "- [ ] [ready: guides] Check the help page (origin: principal)",
-        "- [x] [ready: import] Restore the staging area (origin: principal, closed " + ago(10) + ")",
-        "- [ ] [ready: import] Reject duplicate uploads (origin: principal)",
-        "- [ ] [wait: user's choice] Choose a region (origin: principal)"))
+        "- [ ] [wait: hosted checks] Publish the approved tree",
+        "- [ ] [ready: import] Recover interrupted uploads",
+        "- [ ] [ready: guides] Check the help page",
+        "- [x] [ready: import] Restore the staging area",
+        "- [ ] [ready: import] Reject duplicate uploads",
+        "- [ ] [wait: user's choice] Choose a region"))
     engage("S1", path)
     first = capsys.readouterr().out
     brief = autopilot.brief({"session_id": "S1", "source": "compact"})
@@ -361,7 +367,6 @@ def test_delivery_selects_ready_peers_across_a_wait_after_compaction(tmp_path, c
     for surface in (first, brief, reminder, row["next"]):
         assert surface and "Recover interrupted uploads" in surface and "2, 5" in surface
         assert "Publish the approved tree" not in surface and "Choose a region" not in surface
-    assert autopilot.tally(autopilot.load(path))["open"] == 5
     assert run("--session", "S1", "cycle", "--plan", path, "--waiting-on", "CI-7") == 0
     assert "Recover interrupted uploads" in capsys.readouterr().out
     edit(path, "[wait: hosted checks]", "[ready: publish]")
@@ -370,7 +375,7 @@ def test_delivery_selects_ready_peers_across_a_wait_after_compaction(tmp_path, c
 
 
 def test_delivery_waits_remain_open_and_require_a_real_continuation(tmp_path):
-    path = write_plan(tmp_path, checklist=("- [ ] [wait: CI] Release (origin: principal)",))
+    path = write_plan(tmp_path, checklist=("- [ ] [wait: CI] Release",))
     engage("S1", path)
     reason = stop("S1")
     assert "Status: waiting" in reason and "Continue with the next one now" not in reason
@@ -396,15 +401,19 @@ def test_delivery_does_not_infer_readiness_or_restart_a_pause(tmp_path):
     assert stop("S2") is None
 
 
-def test_delivery_respects_a_whole_run_stop(tmp_path):
-    path = write_plan(tmp_path, checklist=(
-        "- [ ] [ready: import] Recheck the same patch (origin: self, added " + ago(5) + ")",
-        "- [ ] [ready: import] Accept a sample (origin: principal)"))
+def past_its_date(path):
+    """The plan's date moved to yesterday, which needs nobody's word and stops the list."""
+    edit(path, f"Due: {date.today()}", f"Due: {date.today() - timedelta(days=1)}")
+
+
+def test_delivery_respects_a_stopped_list(tmp_path):
+    path = write_plan(tmp_path, header={"Due": str(date.today())}, checklist=(
+        "- [ ] [ready: import] Recheck the same patch", "- [ ] [ready: import] Accept a sample"))
     engage("S1", path)
-    assert "start nothing new" in stop("S1", background_tasks=["CI-7"])
+    past_its_date(path)
+    reason = stop("S1", background_tasks=["CI-7"])
+    assert "is stopped: its date" in reason and "Start nothing new" in reason and "Recheck" not in reason
     assert "Recheck" not in autopilot.brief({"session_id": "S1"})
-
-
 # ---- scenarios 1 to 5: when the turn-end check asks, and when it stays out ----
 
 def test_1_running_plan_asks_once_for_the_next_open_item(tmp_path):
@@ -578,380 +587,24 @@ def test_9_a_cycle_that_advanced_nothing_must_name_its_wait(tmp_path, capsys):
     assert "waiting on: CI run 812" in ledger[0] and "advanced: migrated /orders" in ledger[1]
 
 
-# ---- the run's own work against the principal's: the count, its stop and the principal's answer ----
-# The principal's rulings of 2026-11-16. A principal item delivers the principal's request, their backlog or a build
-# their ruling ordered; a self-generated item only fixes, reviews or re-reviews what the run itself produced. When,
-# over a day, the run adds more of its own items than it closes of the principal's, or the principal's open items
-# rise two days running, it starts nothing new and asks the principal one line: continue, narrow, or stop.
+# ---- what a run is told of its list, and the pages that say it ----
 
-ASKED = "migrate endpoints: the count's one line. Continue, narrow, or stop?"  # as a run records it under ## Blockers
-
-
-def tagged(tmp_path, *, closed=(), added=(), still_open=1, answer=None, asked=None, days=(), header=None):
-    """A plan whose items carry their origin: the principal's items closed `closed` minutes ago, the run's own items
-    added `added` minutes ago and still open, `still_open` of the principal's items open, the count's question under
-    ## Blockers alerted `asked` minutes ago, the principal's `answer` line, and the open principal items counted on the
-    days before today, oldest first, as `days`."""
-    items = [f"- [x] {n}. Ship part {n} (origin: principal, closed {ago(m)}) — its tests pass" for n, m in enumerate(closed, 1)]
-    items += [f"- [ ] {len(items) + n}. Close what review round {n} found (origin: self, added {ago(m)})"
-              for n, m in enumerate(added, 1)]
-    items += [f"- [ ] {len(items) + n}. Ship part {len(items) + n} (origin: principal)" for n in range(1, still_open + 1)]
-    blockers = (f"- [ ] {ASKED} — alerted {ago(asked)} (banner posted)",) if asked is not None else ()
-    path = write_plan(tmp_path, checklist=items, blockers=blockers,
-                      header={**(header or {}), **({"Principal answer": answer} if answer else {})})
-    if days:
-        lines = [f"- {(date.today() - timedelta(days=len(days) - i)).isoformat()}: {n} open principal item(s)"
-                 for i, n in enumerate(days)]
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write("\n## Backlog count\n\n" + "\n".join(lines) + "\n")
-    return path
-
-
-def reply(minutes, words="continue", where="chat") -> str:
-    """The principal's answer line as a run records it: their reply in quotes, where they gave it, and when."""
-    return f'"{words}" — {where}, {ago(minutes)}'
-
-
-def release(path, words="continue"):
-    """The count's question asked and alerted five minutes ago, the principal's reply a minute ago, the blocker checked."""
-    edit(path, "## Blockers\n", f"## Blockers\n\n- [x] {ASKED} — alerted {ago(5)} (banner posted) — {words}\n")
-    edit(path, "Status: running", f"Status: running\nPrincipal answer: {reply(1, words)}")
-
-
-def advance(path, what="closed the next part") -> int:
-    return run("--session", "S1", "cycle", "--plan", path, "--advanced", what)
-
-
-def test_cycle_refuses_an_advance_once_the_runs_own_items_outnumber_the_principals_closed_over_24_hours(tmp_path, capsys):
-    """The advance is not recorded, and cycle prints the one line to bring the principal. A wait is still recorded, and
-    its first line says the run starts nothing new until the principal answers (review round 1, finding 1)."""
-    path = tagged(tmp_path, closed=(90,), added=(60, 30))
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path, "re-reviewed the fix") == 1
-    err = capsys.readouterr().err
-    assert ("migrate endpoints: in the last 24 hours this run added 2 item(s) of its own and closed 1 of yours. "
-            "Continue, narrow, or stop?") in err
-    assert "Start nothing new until the principal answers" in err and "Principal answer:" in err and "## Blockers" in err
-    assert "re-reviewed the fix" not in path.read_text(encoding="utf-8")
-    assert run("--session", "S1", "cycle", "--plan", path, "--waiting-on", "the principal's answer") == 0
-    out = capsys.readouterr().out.splitlines()
-    assert out[0] == "the count stops this run: start nothing new until the principal answers. The one line:"
-    assert out[1].endswith("Continue, narrow, or stop?") and out[2].startswith("cycle recorded (")
-    assert "waiting on: the principal's answer" in path.read_text(encoding="utf-8")
-
-
-def test_only_the_principals_own_reply_quoted_and_dated_after_the_count_blockers_alert_lets_the_run_go_on(tmp_path):
-    """Review round 1: any dated "continue" released the run, one the agent wrote itself before any stop included, and
-    the keyword was read anywhere on the line. The line now carries the principal's reply in quotes and where they gave
-    it; only the quote's first word is read, continue or narrow; and it counts only when dated after the count
-    blocker's alert, inside the last 24 hours, and not in the future."""
-    cases = ((reply(30), 40, 0), (reply(30, "Narrow: drop the re-reviews, keep the fix"), 40, 0),
-             (reply(30, "continue", "a direct message"), 40, 0),
-             (reply(25 * 60), 26 * 60, 1),                   # older than the window
-             (reply(30, "stop"), 40, 1), (reply(30, "Don't continue; stop here"), 40, 1),  # the first word, not any word
-             (f"continue {ago(30)}", 40, 1),                 # not quoted
-             (f'"continue", {ago(30)}', 40, 1),               # not where it was given
-             (reply(30), None, 1),                           # no alert: written before any stop
-             (reply(30), 20, 1),                             # dated before the alert
-             (reply(-60), 40, 1))                            # dated in the future
-    for i, (answer, asked, refused) in enumerate(cases):
-        path = tagged(tmp_path / str(i), closed=(90,), added=(60, 30), answer=answer, asked=asked)
-        engage("S1", path)
-        assert advance(path) == refused, answer
-        assert ("advanced: closed the next part" in path.read_text(encoding="utf-8")) == (not refused), answer
-
-
-def test_only_the_last_24_hours_are_counted(tmp_path):
-    cases = (((), (25 * 60, 26 * 60), 0),    # the run's own items were added more than a day ago
-             ((25 * 60,), (30,), 1),          # the principal's item closed more than a day ago: one of its own against none
-             ((23 * 60, 22 * 60), (30,), 0),  # two of the principal's against one of its own
-             ((60,), (30,), 0))               # level is not outnumbered
-    for i, (closed, added, refused) in enumerate(cases):
-        path = tagged(tmp_path / str(i), closed=closed, added=added)
-        engage("S1", path)
-        assert advance(path) == refused, (closed, added)
-
-
-def test_cycle_records_each_wake_with_the_days_count_of_both(tmp_path, capsys):
-    path = tagged(tmp_path, closed=(90, 80), added=(30,), still_open=3)
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 0
-    assert ("last 24 hours: 2 principal item(s) closed, 1 self-generated item(s) added; 3 principal item(s) open"
-            in capsys.readouterr().out)
-    ledger = [line for line in autopilot.load(path).sections["cycle ledger"] if line.strip()]
-    assert ledger[-1].endswith("advanced: closed the next part; last 24 h: 2 principal closed, 1 self added")
-
-
-def test_the_open_principal_items_are_written_at_each_days_first_wake_and_two_rises_running_stop_the_run(tmp_path, capsys):
-    path = tagged(tmp_path, still_open=4, days=(2, 3))
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 1
-    assert ("migrate endpoints: your open items in this run rose two days running (2, 3, 4). Continue, narrow, or stop?"
-            in capsys.readouterr().err)
-    today = f"- {date.today().isoformat()}: 4 open principal item(s)"
-    assert autopilot.load(path).sections["backlog count"].count(today) == 1  # written at the day's first wake, refused or not
-    release(path)
-    assert advance(path) == 0 and advance(path, "closed another part") == 0
-    assert autopilot.load(path).sections["backlog count"].count(today) == 1  # once a day
-    for i, (days, still_open) in enumerate((((3, 2), 4), ((2, 3), 3), ((2,), 3))):  # a fall, a level day, one day only
-        path = tagged(tmp_path / str(i), still_open=still_open, days=days)
-        engage("S1", path)
-        assert advance(path) == 0, days
-
-
-def test_two_days_running_means_the_day_before_yesterday_yesterday_and_today(tmp_path):
-    """Review round 1: the last three counts were compared whatever their dates. Counts thirty and ten days ago and
-    today's higher each time are not two days running."""
-    path = tagged(tmp_path, still_open=3)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write("\n## Backlog count\n\n" + "".join(f"- {(date.today() - timedelta(days=back)).isoformat()}: {n} "
-                                                         f"open principal item(s)\n" for back, n in ((30, 1), (10, 2))))
-    engage("S1", path)
-    assert advance(path) == 0
-
-
-def in_days(n) -> str:
-    return (date.today() + timedelta(days=n)).isoformat()
-
-
-def released(path, *backs, first=50):
-    """Principal items that are released and wait for the principal's first real use, each with the label's words."""
-    edit(path, "## Completion criteria", "".join(
-        f"- [ ] [wait: first real use{back}] {first + n}. Ship part {first + n}: released in 2.1 (origin: principal)\n"
-        for n, back in enumerate(backs)) + "\n## Completion criteria")
-
-
-def test_released_work_waiting_for_its_first_real_use_is_counted_beside_the_open_items(tmp_path, capsys):
-    """A run that shipped four of the principal's items read as one whose open items rose: each waited only for the
-    principal to use it once, and the count had no other word for that than open. Its next first wake would have
-    stopped a run whose own open items had fallen."""
-    path = tagged(tmp_path, still_open=3, days=(2, 3))
-    released(path, f", back {in_days(20)}", f" by the principal; back {in_days(1)}")
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 0  # 2, 3 and 3 open, not 2, 3 and 5
-    assert "3 principal item(s) open, 2 released and waiting for first real use" in capsys.readouterr().out
-    assert (f"- {date.today().isoformat()}: 3 open principal item(s), 2 released and waiting for first real use"
-            in autopilot.load(path).sections["backlog count"])
-
-
-def test_released_work_is_open_again_from_the_day_it_comes_back_to_the_principal(tmp_path, capsys):
-    """Counting it beside the open items ends by itself: on its date, and never more than a month ahead. A label with no
-    date the count can read is an open item like any other."""
-    for i, back in enumerate((f", back {in_days(0)}", f", back {in_days(-3)}", f", back {in_days(60)}", "",
-                              ", back 2026-02-31", ", back soon")):
-        path = tagged(tmp_path / str(i), still_open=1)
-        released(path, back)
-        engage("S1", path)
-        capsys.readouterr()
-        assert advance(path) == 0
-        assert "2 principal item(s) open\n" in capsys.readouterr().out, back
-
-
-def test_three_days_without_a_new_low_stop_a_run_that_has_work_it_could_do(tmp_path, capsys):
-    """A backlog stood at 17 to 19 open items for nine days while eight releases went out. New requests came in as fast
-    as others closed, nothing the run did was its own, and no two days running rose, so neither rule asked anything."""
-    path = tagged(tmp_path, still_open=4, closed=(90,), days=(4, 5, 4))
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 1
-    assert ("migrate endpoints: your open items in this run have not fallen below 4 in its last three days (5, 4, 4). "
-            "Continue, narrow, or stop?") in capsys.readouterr().err
-    assert "have not fallen below 4 in its last three days (5, 4, 4)" in stop("S1")
-    for i, (days, still_open) in enumerate((((5, 5, 5), 4), ((6, 4, 5), 5), ((4, 4), 4))):  # a new low on each of two; too few days
-        path = tagged(tmp_path / str(i), still_open=still_open, days=days)
-        engage("S1", path)
-        assert advance(path) == 0, days
-
-
-def test_days_on_which_the_run_did_not_work_are_not_days_without_a_new_low(tmp_path):
-    """Three days are three days on which the count was written: a run picked up after two weeks away is not asked why
-    nothing closed while it slept."""
-    path = tagged(tmp_path, still_open=4)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write("\n## Backlog count\n\n" + "".join(f"- {in_days(-back)}: {n} open principal item(s)\n"
-                                                         for back, n in ((15, 5), (14, 4))))
-    engage("S1", path)
-    assert advance(path) == 0
-
-
-def test_a_run_whose_every_open_item_waits_on_something_outside_is_not_asked_why_it_stands_still(tmp_path):
-    path = tagged(tmp_path, still_open=0, days=(2, 2, 2))
-    edit(path, "## Completion criteria", "- [ ] [wait: the vendor's reply] 1. Ship part 1 (origin: principal)\n"
-                                         "- [ ] [wait: January 4] 2. Ship part 2 (origin: principal)\n\n## Completion criteria")
-    engage("S1", path)
-    assert advance(path) == 0
-    edit(path, "[wait: January 4]", "[ready: 2.2]")  # one the run could finish
-    assert advance(path) == 1
-
-
-def test_the_principals_answer_starts_the_three_days_again(tmp_path):
-    """Asked on the fourth day, answered "continue": the question comes back after three more days without a new low, not
-    at every day's first wake."""
-    for i, (hours, refused) in enumerate(((1, 0), (30, 0), (47, 0), (100, 1))):
-        path = tagged(tmp_path / str(i), still_open=4, days=(4, 4, 4), asked=hours * 60 + 10, answer=reply(hours * 60))
-        edit(path, f"- [ ] {ASKED}", f"- [x] {ASKED}")
-        engage("S1", path)
-        assert advance(path) == refused, hours
-
-
-def test_both_reasons_go_in_the_one_line(tmp_path, capsys):
-    path = tagged(tmp_path, closed=(90,), added=(60, 30), still_open=4, days=(2, 3))
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 1
-    assert ("in the last 24 hours this run added 2 item(s) of its own and closed 1 of yours, and your open items in "
-            "this run rose two days running (2, 3, 4). Continue, narrow, or stop?") in capsys.readouterr().err
-
-
-def test_a_plan_adopting_origins_mid_run_is_told_which_items_the_count_could_not_read(tmp_path, capsys):
-    """Review round 1, finding 2: five of the principal's items closed before the plan took up origins, then one item of
-    the run's own was tagged, and the line said "closed 0 of yours". It now names the items the count could not read."""
-    items = [f"- [x] {n}. Legacy part {n} — shipped" for n in range(1, 6)]
-    items += [f"- [ ] 6. Close what the review found (origin: self, added {ago(30)})", "- [ ] 7. Ship part 7 (origin: principal)"]
-    path = write_plan(tmp_path, checklist=items)
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 1
-    assert ("migrate endpoints: in the last 24 hours this run added 1 item(s) of its own and closed 0 of yours, and it "
-            "could not read the origin or time of item(s) 1, 2, 3, 4, 5. Continue, narrow, or stop?"
-            in capsys.readouterr().err)
-
-
-def test_a_plan_without_origins_counts_nothing_and_says_so_once(tmp_path, capsys):
-    """A plan written before origins: every item is unknown, nothing is counted, nothing stops the run, and cycle says
-    so once for the plan, however many items it gains."""
-    path = write_plan(tmp_path)
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path, "migrated /orders") == 0
-    out = capsys.readouterr().out
-    assert out.count("no checklist item carries an origin, so the count counts nothing") == 1 and "last 24 hours" not in out
-    assert advance(path, "updated their tests") == 0
-    assert "origin" not in capsys.readouterr().out
-    plan = autopilot.load(path)
-    assert "backlog count" not in plan.sections
-    assert [line for line in plan.sections["cycle ledger"] if "no origins: the count counts nothing" in line] != []
-    assert "Continue with the next one now: 2. Migrate /orders (1 more open after it)" in stop("S1")
-    edit(path, "- [ ] 3. Update their tests", "- [ ] 3. Update their tests\n- [ ] 4. Tidy the fixtures")
-    assert advance(path, "tidied") == 0 and "origin" not in capsys.readouterr().out
-
-
-def test_the_note_of_items_the_count_could_not_read_is_told_once_for_each_item(tmp_path, capsys):
-    """Review round 1: the note compared numbers, so a plan once told about five items heard nothing of three new ones
-    it could not read. A plan that counts is told of each item once."""
-    legacy = "\n".join(f"- [ ] {n}. legacy item" for n in range(1, 6))
-    path = write_plan(tmp_path, checklist=legacy.splitlines())
-    engage("S1", path)
-    assert advance(path) == 0
-    edit(path, legacy, "\n".join([f"- [x] 1. legacy item (origin: principal, closed {ago(30)}) — done"]
-                                 + [f"- [ ] {n}. legacy item (origin: principal)" for n in range(2, 6)]))
-    capsys.readouterr()
-    assert advance(path) == 0 and "could not read" not in capsys.readouterr().out
-    edit(path, "- [ ] 5. legacy item (origin: principal)", "- [ ] 5. legacy item (origin: principal)\n"
-         + "\n".join(f"- [ ] {n}. fix (origin: self)" for n in (6, 7, 8)))
-    assert advance(path) == 0
-    assert "the count could not read the origin or time of item(s) 6, 7, 8" in capsys.readouterr().out
-    assert advance(path) == 0 and "could not read" not in capsys.readouterr().out
-
-
-def test_an_item_the_count_cannot_place_is_left_out_and_said(tmp_path, capsys):
-    """An item of the principal's checked with no close time, or one of the run's own with no added time, is left
-    out like an item with no origin, and named."""
-    path = tagged(tmp_path, closed=(90,), added=(60,))
-    edit(path, "(origin: self, added", "(origin: self, found")
-    edit(path, "- [ ] 3. Ship part 3 (origin: principal)", "- [x] 3. Ship part 3 (origin: principal) — shipped")
-    engage("S1", path)
-    capsys.readouterr()
-    assert advance(path) == 0
-    assert "the count could not read the origin or time of item(s) 2, 3" in capsys.readouterr().out
-
-
-def test_a_time_in_the_future_or_one_that_cannot_be_read_is_rejected_visibly_and_never_switches_the_check_off(tmp_path, capsys):
-    """Review round 1: an item of the run's own stamped in UTC with no Z read as local time, in the future, and was not
-    counted, unseen; a close stamped near the year 9999 made cycle raise and switched the turn-end check off. A time
-    more than five minutes ahead, or one that cannot be read, is rejected and named: an item of the run's own counts as
-    added now, one of the principal's does not count as closed, and both checks keep working."""
-    items = ["- [x] 1. Ship part 1 (origin: principal, closed 9999-12-31T23:59-05:00) — shipped",
-             f"- [ ] 2. Close what the review found (origin: self, added {ago(-120)})", "- [ ] 3. Ship part 3 (origin: principal)"]
-    path = write_plan(tmp_path, checklist=items)
-    engage("S1", path)
-    counted = autopilot.tally(autopilot.load(path))
-    assert (counted["principal"], counted["self"], counted["unplaced"], counted["stop"]) == (0, 1, ["1", "2"], True)
-    assert "start nothing new until the principal answers" in stop("S1")
-    capsys.readouterr()
-    assert advance(path) == 1
-    assert ("added 1 item(s) of its own and closed 0 of yours, and it could not read the origin or time of item(s) 1, 2. "
-            "Continue, narrow, or stop?") in capsys.readouterr().err
-    edit(path, "- [x] 1. Ship part 1 (origin: principal, closed 9999-12-31T23:59-05:00)",
-         "- [x] 1. Ship part 1 (origin: principal, closed 2026-13-45T99:99)")
-    assert autopilot.tally(autopilot.load(path))["unplaced"] == ["1", "2"] and stop("S1") is not None
-
-
-def test_the_documented_cycle_output_is_what_cycle_prints(tmp_path, capsys):
-    """The helper page says its output is real: its three cycle examples are run here, times aside."""
+def test_the_documented_cycle_output_is_what_cycle_prints(tmp_path, capsys, monkeypatch):
+    """The helper page says its output is real: its cycle examples are run here, the plan's path aside."""
     doc = (SKILL / "references" / "turn-end-check.md").read_text(encoding="utf-8").split("**Cycle**")[1].split("**Close**")[0]
-    blocks = [[line for line in block.splitlines() if not line.startswith("$ ")]
-              for block in re.findall(r"```text\n(.*?)\n```", doc, re.S)]
-    older = write_plan(tmp_path / "older", checklist=("- [ ] 1. Migrate /orders and its tests", "- [ ] 2. Retire the v1 route"))
-    engage("S1", older)
-    capsys.readouterr()
-    assert advance(older, "migrated /orders; 12 tests pass") == 0
-    assert capsys.readouterr().out.splitlines() == blocks[0][:2]
-    path = tagged(tmp_path / "counted", closed=(90,), added=(60, 30))
+    wait, grown = ([line for line in block.splitlines() if not line.startswith("$ ")] for block in re.findall(r"```text\n(.*?)\n```", doc, re.S))
+    path = write_plan(tmp_path, checklist=("- [ ] 1. Migrate /orders and its tests", "- [ ] 2. Retire the v1 route"))
     engage("S1", path)
     capsys.readouterr()
-    assert advance(path, "re-reviewed the guard fix") == 1
-    stamp = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}")
-    assert stamp.sub("<time>", capsys.readouterr().err).splitlines() == [stamp.sub("<time>", line) for line in blocks[1]]
-    release(path, "Continue.")
-    assert advance(path, "re-reviewed the guard fix") == 0
-    assert capsys.readouterr().out.splitlines() == blocks[2]
-
-
-def test_the_turn_end_check_asks_the_run_to_stop_and_bring_the_one_line_rather_than_the_next_item(tmp_path):
-    path = tagged(tmp_path, closed=(90,), added=(60, 30))
-    engage("S1", path)
-    reason = stop("S1")
-    assert "start nothing new until the principal answers" in reason and "Continue, narrow, or stop?" in reason
-    assert "Principal answer:" in reason and "Continue with the next one now" not in reason
-    release(path)
-    assert "Continue with the next one now: 2. Close what review round 1 found" in stop("S1")
-    blocked = tagged(tmp_path / "blocked", closed=(90,), added=(60, 30), asked=1, header={"Status": "blocked"})
-    engage("S2", blocked)
-    assert stop("S2") is None
-    rising = tagged(tmp_path / "rising", still_open=4, days=(2, 3))
-    engage("S3", rising)
-    assert "rose two days running (2, 3, 4)" in stop("S3")
-
-
-def test_the_turn_end_check_holds_a_stopped_run_and_names_what_moved_after_the_count_blockers_alert(tmp_path):
-    """Review round 1, finding 1: once a stopped run was set blocked and alerted, nothing held it, and two wakes closed
-    an item and added two. The check now names each item added or closed after the count blocker's alert until the
-    principal is told and alerted again; a run asked but still running is told to set blocked; and a waiting run that
-    has not asked is held like a running one."""
-    path = tagged(tmp_path, closed=(300,), added=(200, 100), asked=60, header={"Status": "blocked"})
-    engage("S1", path)
-    assert stop("S1") is None  # stopped, asked and alerted, nothing moved since: the turn may end
-    edit(path, "- [ ] 2. Close what review round 1 found (origin: self, added",
-         f"- [x] 2. Close what review round 1 found (origin: self, closed {ago(0)}, added")
-    edit(path, "- [ ] 4. Ship part 4 (origin: principal)",
-         f"- [ ] 4. Ship part 4 (origin: principal)\n- [ ] 5. Close what review round 3 found (origin: self, added {ago(0)})")
-    reason = stop("S1") or ""
-    assert "2 item(s) were added or closed after its alert" in reason and "item(s) 2, 5" in reason
-    assert "start nothing new until the principal answers" in reason
-    edit(path, "(banner posted)", f"(banner posted); alerted {ago(0)} (banner posted)")  # told again, after the work
-    assert stop("S1") is None
-    running = tagged(tmp_path / "running", closed=(90,), added=(60, 30), asked=1)
-    engage("S2", running)
-    assert "set Status: blocked" in stop("S2")
-    waiting = tagged(tmp_path / "waiting", closed=(90,), added=(60, 30),
-                     header={"Status": "waiting", "Waiting on": "CI run 9 (an hour)"})
-    engage("S3", waiting)
-    assert "start nothing new until the principal answers" in stop("S3", session_crons=[{"id": "c1"}])
+    assert run("--session", "S1", "cycle", "--plan", path, "--advanced", "migrated /orders; 12 tests pass") == 0
+    assert run("--session", "S1", "cycle", "--plan", path) == 1
+    said = capsys.readouterr()
+    assert said.out.splitlines() + said.err.splitlines() == wait
+    later = time.time() + 2 * finish.HOUR
+    monkeypatch.setattr(finish, "time", SimpleNamespace(time=lambda: later))
+    edit(path, "- [ ] 2. Retire the v1 route", "- [ ] 2. Retire the v1 route\n- [ ] 3. Review the guard fix again")
+    assert run("--session", "S1", "cycle", "--plan", path, "--advanced", "re-reviewed the guard fix") == 1
+    assert capsys.readouterr().err.replace(str(path), "<plan>").splitlines() == grown
 
 
 def test_the_wake_prompt_begins_with_the_words_the_prompt_hook_knows_a_wake_by():
@@ -959,71 +612,24 @@ def test_the_wake_prompt_begins_with_the_words_the_prompt_hook_knows_a_wake_by()
     assert cli.wake_prompt("<plan>").startswith(board.AUTOPILOT_WAKE + "<plan>. ")
 
 
-def test_the_wake_prompt_the_re_entry_protocol_rule_8_and_the_decision_protocol_hold_the_counts_stop():
-    """Review round 1, finding 1: the hourly wake said to continue the next open item, and rule 8 and the decision
-    protocol said never to block the whole run on one question. The count's stop is the one exception."""
-    assert cli.wake_prompt("<plan>").endswith(
-        "Continue only ready work, unless `cycle` says the count stops the run: then start nothing new until "
-        "the principal answers.")
-    reentry = (SKILL / "references" / "continuation.md").read_text(encoding="utf-8").split("\n## Re-entry protocol\n")[1]
-    assert "start nothing new until the principal answers" in " ".join(reentry.split("\n## ")[0].split())
-    rules = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("## Binding rules")[1].split("## Contents")[0]
-    rule = next(line for line in rules.splitlines() if line.startswith("8. "))
-    assert "The count's stop (rule 14) is the one exception" in rule
-    protocol = (SKILL / "references" / "delegation.md").read_text(encoding="utf-8").split("\n## Decision Protocol\n")[1]
-    assert "The one exception is the count's stop" in " ".join(protocol.split("\n## ")[0].split())
+def test_the_wake_prompt_the_re_entry_and_the_decision_protocol_send_no_run_to_other_work():
+    """The hourly wake, the re-entry protocol and "re-sequence around it" each told a run to find something to do."""
+    prompt = cli.wake_prompt("<plan>")
+    assert "Take only listed items that are ready. Where `cycle` refuses, do what it says and start nothing else." in prompt
+    assert prompt.endswith("When every item left waits on a person, put all they owe in one ask, alert and set Status: blocked: the run ends there.")
+    said = _said("references/continuation.md", "Re-entry protocol")
+    assert "start nothing new until the principal answers" in said and "a scheduled wake starts no turn at all" in said
+    said = _said("references/delegation.md", "Decision Protocol")
+    assert "re-sequencing around the question into work that is on no list is how a run keeps itself busy" in said
 
 
-def test_the_crafted_ways_past_the_count_are_on_the_open_list():
-    """Review round 1: what a run that means to slip the count can still do, since the count reads the plan the run
-    writes. The extreme-year stamp no longer stops either check."""
+def test_the_ways_past_a_finish_line_are_on_the_open_list():
+    """What a chat that means to slip its finish line can still do, since the program reads the record that chat writes."""
     found = (ROOT / "docs" / "runtime-integration.md").read_text(encoding="utf-8").split("\n### What remains open\n")[1]
     found = " ".join(found.split("\n### ")[0].split())
-    for words in ("The autopilot count reads only the plan file", "`origin: principal`", "close again at a later time",
-                  "split one of the principal's items", "year 9999", "the check stays on",
-                  # review round 2: what remains, said rather than built
-                  "names work only when its item is stamped", "items 1.1 and 1.2 both as 1",
-                  "old checked items with no close time", "A principal request recorded during a stop counts as work",
-                  "up to five minutes ahead of a later alert"):
+    for words in ("can close a step it did not finish", "put new work under one, indented", "a page that was there already",
+                  "It cannot tell what those words were about", "only once its `**Accepted:**` line has traveled with the record"):
         assert words in found, words
-
-
-def test_the_stop_holds_past_its_window_while_the_count_blocker_waits_for_an_answer(tmp_path, capsys):
-    """Review round 2: the stop was recomputed from the 24-hour window alone, so a principal away for a day came back to
-    a run that had freed itself: at 25 hours cycle was silent and the brief named one of the run's own items as next.
-    The stop now holds while an alerted count blocker is open with no answer after it, and its line says so."""
-    for hours in (1, 23, 25):
-        minutes = hours * 60
-        path = tagged(tmp_path / str(hours), closed=(minutes + 90,), added=(minutes + 60, minutes + 30), asked=minutes,
-                      header={"Status": "blocked"})
-        engage("S1", path)
-        capsys.readouterr()
-        assert run("--session", "S1", "cycle", "--plan", path, "--waiting-on", "the principal's answer") == 0
-        out = capsys.readouterr().out
-        assert out.startswith("the count stops this run: start nothing new until the principal answers."), hours
-        assert "waiting for the principal's answer" in autopilot.brief({"session_id": "S1"}), hours
-        assert stop("S1") is None, hours  # blocked, asked and alerted, nothing moved since: the turn may end
-    assert "migrate endpoints: it is still waiting for your answer to the count's question of " in out
-    edit(path, f"- [ ] {ASKED}", f"- [x] {ASKED}")
-    edit(path, "Status: blocked", f"Status: running\nPrincipal answer: {reply(1)}")
-    assert autopilot.tally(autopilot.load(path))["stop"] is False  # answered after the alert: the run goes on
-
-
-def test_a_reply_that_opens_with_yes_is_quoted_from_its_keyword_and_the_pages_say_so(tmp_path):
-    """Review round 2: the principal's replies open with "Yes,"; quoted word for word, "Yes, continue." was read as
-    "yes", so the run was stopped and the principal asked again. The first-word rule stays, and both pages say to quote
-    the reply from the word continue, narrow or stop, keep the whole reply on the checked blocker, and ask again only
-    when the reply holds none of the three words."""
-    for i, (words, refused) in enumerate((("Yes, continue.", 1), ("continue.", 0), ("continue, but skip the re-reviews", 0))):
-        path = tagged(tmp_path / str(i), closed=(90,), added=(60, 30), asked=20, answer=reply(5, words))
-        engage("S1", path)
-        assert advance(path) == refused, words
-    for page in ("plan-file.md", "procedure.md"):
-        said = " ".join((SKILL / "references" / page).read_text(encoding="utf-8").split())
-        for words in ('from the word continue, narrow or stop that they used ("Yes, continue, but skip X" becomes '
-                      '"continue, but skip X")', "keep their whole reply on the checked blocker",
-                      "ask again only when the reply holds none of the three words"):
-            assert words in said, (page, words)
 
 
 # ---- scenarios 10 to 14: an honest close ----------------------------------------
@@ -1320,24 +926,14 @@ def test_session_start_brief_brings_the_run_back_after_compaction(tmp_path):
     assert autopilot.brief({"session_id": "S2"}) == ""
 
 
-def test_session_start_brief_says_a_run_its_count_stopped_waits_for_the_principals_answer(tmp_path):
-    """When the count has stopped the run, what comes back at session start and after compaction says so, with the
-    one line, and names no next item to start; once the principal's answer is written, the next item comes back."""
-    path = tagged(tmp_path, closed=(90,), added=(60, 30))
+def test_session_start_brief_of_a_stopped_list_says_what_to_ask_and_names_no_next_item(tmp_path):
+    path = write_plan(tmp_path, header={"Due": str(date.today())})
     engage("S1", path)
+    assert "Next open item: 2. Migrate /orders" in autopilot.brief({"session_id": "S1", "source": "compact"})
+    past_its_date(path)
     note = autopilot.brief({"session_id": "S1", "source": "compact"})
-    assert note.startswith(f"Autopilot run stopped by its count, waiting for the principal's answer: {path} ")
-    assert ("The one line: migrate endpoints: in the last 24 hours this run added 2 item(s) of its own and closed 1 of "
-            "yours. Continue, narrow, or stop?") in note
-    assert "start nothing new until the principal answers" in note and "Principal answer:" in note
+    assert note.startswith(f"Autopilot run in progress: {path} ") and "is stopped: its date" in note and finish.ASKS in note
     assert "Next open item" not in note
-    edit(path, "Status: running", "Status: blocked")
-    assert "waiting for the principal's answer" in autopilot.brief({"session_id": "S1"})  # asked, not yet answered
-    edit(path, "Status: blocked", "Status: running")
-    release(path)
-    assert "Next open item: 2. Close what review round 1 found" in autopilot.brief({"session_id": "S1"})
-
-
 def test_the_fan_out_rules_and_binding_rule_11_name_the_three_agent_cap():
     """The principal's caps of 2026-11-16 bound every fan-out, a review's or not: at most three agents at once."""
     fan_out = (SKILL / "references" / "delegation.md").read_text(encoding="utf-8").split(
@@ -1362,29 +958,24 @@ def test_the_check_takes_well_under_50_ms(tmp_path, pace):
     assert statistics.median(times) < 0.05 * pace
 
 
-def test_the_count_keeps_the_check_well_under_50_ms(tmp_path, pace):
-    """The check counts from the plan it already read: every item's origin and times, each read against the count
-    blocker's alert, the answer line and the days."""
-    items = [f"- [x] {i}. step (origin: principal, closed {ago(i)}) — done" for i in range(100)]
-    items += [f"- [ ] {i}. fix (origin: self, added {ago(i)})" for i in range(100, 201)] + ["- [ ] 201. last (origin: principal)"]
-    path = tagged(tmp_path, days=tuple(range(60, 0, -1)), asked=300, answer=reply(400), header={"Status": "blocked"})
-    edit(path, "## Checklist\n", "## Checklist\n\n" + "\n".join(items) + "\n")
+def test_a_stopped_list_keeps_the_check_well_under_50_ms(tmp_path, pace):
+    path = write_plan(tmp_path, header={"Due": str(date.today())}, checklist=[f"- [x] {i}. step" for i in range(100)] + [f"- [ ] {i}. step" for i in range(100, 202)])
     edit(path, "## Cycle ledger\n", "## Cycle ledger\n\n" + "".join(f"- 2026-10-05T{i % 24:02}:00 advanced: x\n"
                                                                     for i in range(2000)))
     engage("S1", path)
-    assert "were added or closed after its alert" in stop("S1")  # 101 of its own against 100: each item read against the alert
+    past_its_date(path)
+    assert "is stopped" in stop("S1")
     times = []
     for _ in range(15):
         start = time.perf_counter()
         _check({"session_id": "S1", "stop_hook_active": False}, {})
         times.append(time.perf_counter() - start)
     assert statistics.median(times) < 0.05 * pace
-
-
 # What the modules the turn-end check loads import as they load, by the module that asks.
 CHECK_NEEDS = ("json", "sys",                                                       # the caller
                "__future__", "datetime", "hashlib", "os", "pathlib", "re", "time",  # autopilot.py
-               "contextlib", "unicodedata")  # paths.py (contextlib: each write holds its folder open; 0.3 ms, and every hook loads it)
+               "contextlib", "unicodedata",  # paths.py (contextlib: each write holds its folder open; 0.3 ms, and every hook loads it)
+               "fcntl")  # finish.py: what is kept of a list has one writer at a time
 
 
 def test_a_cold_hook_process_stays_inside_the_hook_budget(tmp_path, compiled_runtime, hook_budget):

@@ -24,6 +24,7 @@ def _held(*bound):
 def test_every_usage_form_shows_the_bound_a_wait_takes_when_none_is_given():
     usage = re.search(r"## The commands\n+```bash\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.S).group(1)
     shown = dict(re.findall(r"^synthesis wait (\w+)\b.*\[--for (\S+)\]", usage, re.M))
+    assert shown.pop("checks") == "3h"  # its own, held below
     assert set(shown) == {"message", "file", "run", "note"}
     assert {form: _held("--for", bound) for form, bound in shown.items()} == dict.fromkeys(shown, _held())
 
@@ -39,3 +40,23 @@ def test_the_usage_lines_are_the_commands_own_and_show_every_form_it_takes():
                              timeout=30, env={**os.environ, "SYNTHESIS_SESSION": "S-usage"})
     assert refused.returncode == 2 and "choose from" in refused.stderr, refused.stderr
     assert {line.split()[2] for line in shown} == set(re.findall(r"\w+", refused.stderr.split("choose from")[1]))
+
+
+def test_a_watch_of_checks_lasts_three_hours_when_no_bound_is_given(monkeypatch):
+    from synthesis import wait
+    held = []
+    monkeypatch.setattr(wait, "_watch", lambda session, what, until, seconds, every, *rest, **more: held.append((seconds, every)) or 0)
+    assert wait.main(["checks", "https://github.com/org/app/pull/7"], "S-usage") == 0 and held == [(3 * 3600, 30)]
+
+
+def test_a_retry_is_never_put_to_the_principal_and_each_form_says_what_it_prints():
+    """The principal, 2026-12-26, on being asked several times a day whether to run a build again that GitHub had given no
+    Mac: "Obviously, I want the software to be shipped, so what other answer could I possibly give?\""""
+    rule = next(line for line in SKILL.read_text(encoding="utf-8").splitlines() if line.startswith("10. "))
+    for words in ("never the principal's decision", "never ask about it", "`synthesis wait checks <address>`", "--failed`", "needs no code"):
+        assert words in rule, words
+    page = (SKILL.parent / "references" / "commands.md").read_text(encoding="utf-8")
+    from synthesis import wait
+    forms = {line.split()[2] for line in wait.__doc__.splitlines() if line.strip().startswith("synthesis wait ")}
+    assert forms <= set(re.findall(r"^- `wait (\w+)`", page, re.M)), page
+    assert "every check passed" in page and "started again" in page and "1 from `wait checks`" in page

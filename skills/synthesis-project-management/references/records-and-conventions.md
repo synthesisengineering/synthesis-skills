@@ -131,16 +131,17 @@ defined end state:
 outcome names.** The name states the finish line: `migrate-blog-to-astro`,
 `accept-vendor-contract-2026-03`, `release-kb-company-wide`. When the outcome
 is in the name, "is this done?" answers itself, scope gets declared at
-creation time, and zombie projects — bounded work that sits `active` in the
+creation time, the finish line at the top of its CONTEXT.md says the rest
+([finish-line.md](finish-line.md)), and zombie projects — bounded work that sits `active` in the
 index for months because nothing in its name says what done means — become
 visible on sight.
 
 **Standing projects (`bounded: false` — operations seats, product
 stewardships) keep noun names.** They name the thing being stewarded
 (`payments-platform`, `workspace-operations`) because there is no finish line
-to state. Time-boxed instances of a standing role (`platform-2026-q3`)
-already carry their end in the date suffix; wrapping them in a generic verb
-(`do-platform-2026-q3-work`) adds ceremony, not information.
+to state. A period of a standing role (`platform-2026-q3`)
+is no project of its own: a period is no outcome, and each new one starts without
+what the last one knew. A build inside it is ([finish-line.md](finish-line.md#homes-and-builds)).
 
 **Generic verbs are banned.** `do-`, `work-on-`, `handle-`, `manage-`,
 `run-`, `support-` say nothing — every project is doing work. The verb must

@@ -2469,3 +2469,40 @@ def test_a_statement_dated_ahead_of_the_clock_covers_no_later_message(tmp_path):
     assert "slack_send_message" in reply_check.check(_sent(tmp_path), WATCH)
     _none()
     assert reply_check.check(_sent(tmp_path), WATCH) is None
+
+
+ASKS_ABOUT_A_RETRY = """
+GitHub couldn't assign a Mac on the retry. Should I retry the failed jobs once more?
+The Mac job never got a runner. Do you want me to rerun the checks?
+CI failed because GitHub had no Mac. Want me to run the job again?
+I can re-run the workflow; let me know.
+I recommend approving because the build only needs to be started again on GitHub.
+To restart the CI run I need your approval.
+**Decision I need:** retry the GitHub job, or wait until tomorrow?
+Say go and I'll rerun the failed tests.
+Can I kick the CI jobs off again?
+"""
+
+SAYS_NOTHING_OF_A_RETRY_TO_THEM = """
+GitHub had no Mac for the job, so I started it again; it passed.
+The checks are running again after the fix.
+`synthesis wait checks` starts each job again by itself. It passed at 4:10 p.m.
+Should I publish version 1.2? Its checks passed.
+If you approve 1.2, it goes to the App Store today.
+I restarted the server after the change. Do you want the new page public?
+Do you want me to try the other design again?
+The rule now says a retry of a check is never your job.
+You asked why "should I rerun the checks?" kept coming back.
+"""
+
+
+@pytest.mark.parametrize("reply", ASKS_ABOUT_A_RETRY.strip().splitlines())
+def test_a_reply_that_asks_the_principal_whether_to_start_checks_again_is_sent_back(reply):
+    """2026-12-26, the principal: "Obviously, I want the software to be shipped, so what other answer could I possibly give?" """
+    reason = _sent_back(reply)
+    assert reason and "Their answer is always yes, so never ask" in reason and "synthesis wait checks" in reason
+
+
+@pytest.mark.parametrize("reply", SAYS_NOTHING_OF_A_RETRY_TO_THEM.strip().splitlines())
+def test_a_reply_that_tells_what_came_of_a_retry_or_asks_something_else_passes(reply):
+    assert not reply_check.asks_retry(reply)

@@ -9,3 +9,7 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Arm a watcher before a turn ends on an expected event: a peer's message, a CI run, a file, a clock time. Covers synthesis wait, the inbox peek, what wakes each harness and what a watcher costs. Use when a reply would say 'waiting for', 'when it lands' or 'I'll pick it up once'."
 ```
+
+## What the forms print (1.4.0, 2026-12-26)
+
+The bullets under "The commands" in SKILL.md moved word for word to [commands.md](commands.md), to make room for binding rule 10 and the `wait checks` line. There they gain one bullet on `wait checks`, its exit code 1 and its two causes of exit 2.

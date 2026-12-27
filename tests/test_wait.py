@@ -1196,3 +1196,108 @@ def test_the_sender_is_told_of_a_watcher_that_takes_the_message_before_the_send_
     monkeypatch.setattr(board, "message", taken_at_once)
     assert synthesis_cli.main(["--session", "S2", "msg", "S1", "are you there"]) == 0
     assert "it is watching and wakes within seconds" in capsys.readouterr().out
+
+
+# --- the checks of a pull request or a run, started again where GitHub had no machine -------------------------------------
+
+PULL, RUN = "https://github.com/org/notes/pull/7", "https://github.com/org/notes/actions/runs/11"
+NO_MACHINE = "The job was not acquired by Runner of type hosted even after multiple attempts"
+
+
+def job(name, conclusion="success", ident=1, steps=1):
+    return {"databaseId": ident, "name": name, "status": "completed", "conclusion": conclusion, "steps": [{}] * steps}
+
+
+def github(*runs, notes=None, statuses=(), fails=()):
+    """`gh` as `wait checks` asks it: each view of the run gives the next of `runs` (its jobs, or None while it goes on) and
+    then the last again; `notes` holds a job's annotations by its number, `statuses` the checks that are no workflow's. A
+    call whose number is in `fails` fails as one with no network does. `asked` keeps every call."""
+    views, asked = list(runs), []
+
+    def gh(*words):
+        asked.append(words)
+        if len(asked) in fails:
+            raise ValueError("gh: could not connect")
+        if words[:2] == ("pr", "view"):
+            rows = [{"name": "ci", "status": "COMPLETED", "conclusion": "", "detailsUrl": RUN + "/job/1"}] if runs else []
+            return json.dumps({"state": "OPEN", "statusCheckRollup": rows + [{"context": name, "state": state, "targetUrl": "https://ci.example/"} for name, state in statuses]})
+        if words[:2] == ("run", "view"):
+            jobs = views.pop(0) if len(views) > 1 else views[0]
+            return json.dumps({"status": "completed", "jobs": jobs} if jobs is not None else {"status": "in_progress", "jobs": []})
+        if words[0] == "api":
+            return json.dumps([{"message": note} for note in (notes or {}).get(words[1].split("/")[-2], ())])
+        return "✓ Requested rerun\n"                                                       # `gh run rerun` answers no JSON
+    gh.asked = asked
+    return gh
+
+
+def looks(gh, address=PULL, most=9):
+    """What a watch of these checks prints at its end, and the failed ones, looking until it says something."""
+    from synthesis import wait
+    look, failed = wait.checks(address, gh)
+    return next((line for line in (look() for _ in range(most)) if line), ""), failed
+
+
+def test_checks_end_when_they_have_all_passed_and_say_nothing_before():
+    line, failed = looks(github(None, None, [job("linux"), job("mac"), job("docs", "skipped"), job("ci")]))
+    assert line == "every check passed" and failed == []
+    assert looks(github(None), most=4) == ("", []) and looks(github(), most=4) == ("", [])       # they go on; none is there yet
+    assert looks(github([job("linux")]), RUN)[0] == "every check passed"                           # a run's own address
+
+
+def test_a_job_github_had_no_machine_for_is_started_again_with_nobody_asked(capsys):
+    """2026-12-26: a principal's chats had put this to him several times a day, and he asked what other answer there was."""
+    unserved = [job("linux"), job("mac", "cancelled", 5, steps=0), job("ci", "failure", 6)]
+    gh = github(unserved, None, unserved, None, [job("linux"), job("mac"), job("ci")], notes={"5": [NO_MACHINE]})
+    line, failed = looks(gh)
+    assert line == "every check passed (2 job(s) GitHub had no machine for were started again)" and failed == []
+    assert [words for words in gh.asked if words[:2] == ("run", "rerun")] == [("run", "rerun", "11", "-R", "org/notes", "--failed")] * 2
+    assert capsys.readouterr().out.count("GitHub had no machine for mac: started again") == 2
+
+
+@pytest.mark.parametrize("missed,notes", [
+    ([job("tests", "failure", 5)], {}),                                                            # a real failure
+    ([job("tests", "cancelled", 5, steps=3)], {"5": [NO_MACHINE]}),                                # it had begun: it ran on a machine
+    ([job("tests", "cancelled", 5, steps=0)], {"5": ["The run was canceled by @someone."]}),       # a person's own doing
+    ([job("tests", "cancelled", 5, steps=0)], {"5": ["Canceling since a higher priority waiting request for main exists"]}),
+    ([job("tests", "timed_out", 5)], {}),
+    ([job("tests", "failure", 5), job("mac", "cancelled", 6, steps=0)], {"6": [NO_MACHINE]})])     # and beside one, no restart hides it
+def test_a_check_that_failed_or_that_someone_canceled_is_named_and_never_started_again(missed, notes):
+    gh = github([job("linux"), *missed, job("ci", "failure", 9)], notes=notes)
+    line, failed = looks(gh)
+    assert "check(s) failed: tests" in line and "tests" in failed and "mac" not in failed
+    assert not [words for words in gh.asked if words[:2] == ("run", "rerun")]
+
+
+def test_a_check_that_is_no_workflows_counts_too():
+    assert looks(github([job("ci")], statuses=[("deploy", "PENDING")]), most=3)[0] == ""
+    assert looks(github([job("ci")], statuses=[("deploy", "SUCCESS")]))[0] == "every check passed"
+    assert looks(github([job("ci")], statuses=[("deploy", "FAILURE")]))[1] == ["deploy"]
+
+
+def test_the_command_ends_with_what_the_checks_said_and_survives_a_short_outage(two, monkeypatch, capsys, clock):
+    from synthesis import wait
+    real = wait.checks
+    for gh, code, said in ((github([job("ci")], fails=(1, 2, 3)), 0, "every check passed"),      # three looks with no network, then one with it
+                           (github([job("tests", "failure")]), 1, "1 check(s) failed: tests"),
+                           (github([job("ci")], fails=(1, 2, 3, 4)), 2, "could not connect"),
+                           (github(None), 3, "nothing arrived in 3 h: still waiting for the checks of " + PULL)):
+        monkeypatch.setattr(wait, "checks", lambda address, gh=gh: real(address, gh))
+        assert wait.main(["checks", PULL], "S1") == code
+        out = capsys.readouterr()
+        assert said in out.out + out.err
+        assert wait.live("S1") == []
+    monkeypatch.setattr(wait, "checks", real)
+    for address in ("", "org/notes#7", "https://gitlab.com/org/notes/pull/7", "https://github.com/org/notes"):
+        assert wait.main(["checks", address], "S1") == 2 and "give the address" in capsys.readouterr().err
+
+
+def test_the_command_runs_the_gh_on_its_path(two, tmp_path):
+    answers = tmp_path / "bin" / "gh"
+    answers.parent.mkdir()
+    answers.write_text('#!/bin/sh\necho "$*" >> "$0.log"\necho \'' + json.dumps({"status": "completed", "jobs": [job("ci")]}) + "'\n")
+    answers.chmod(0o755)
+    done = subprocess.run([sys.executable, "-m", "synthesis", "wait", "checks", RUN, "--for", "20s"], capture_output=True, text=True, cwd=ROOT, timeout=30,
+                          env={**os.environ, "SYNTHESIS_SESSION": "S1", "PATH": f"{answers.parent}:{os.environ['PATH']}"})
+    assert (done.returncode, done.stdout) == (0, "every check passed\n"), done.stderr
+    assert (tmp_path / "bin" / "gh.log").read_text() == "run view 11 -R org/notes --json status,jobs\n"

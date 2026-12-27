@@ -42,6 +42,13 @@ def test_the_incident_send_waits_for_the_code_and_goes_once_approved(principal):
     assert "approve" in check(BATCH, SEND_CLICK)  # one approval, one send
 
 
+def test_a_held_send_says_one_delivery_takes_one_code(principal):
+    """Ten codes in an afternoon for one page's steps (2026-12-26): each call takes a code of its own, so the hold says how
+    a whole delivery takes one."""
+    grant("WhatsApp")
+    assert "put every step of one delivery in one browser batch, before you ask, and it takes one" in check(BATCH, SEND_CLICK)
+
+
 def test_an_approval_covers_only_the_call_it_was_given_for(principal):
     grant("WhatsApp")
     principal(check(BATCH, SEND_CLICK))

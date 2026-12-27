@@ -70,6 +70,7 @@ triggers.
 | Change | Where |
 |---|---|
 | Procedure step 4 gains one sentence after its existing text: make the count at every checkpoint, principal items closed against self-generated items added since the last, which stops new work for the principal's one line (the principal's rulings of 2026-11-16) | SKILL.md, Procedure step 4, linking synthesis-project-management's `references/backlog.md`, "The count at every checkpoint", where the count is in full. No earlier sentence changed or moved |
+| 2026-12-26: that sentence goes with the count it made. Procedure step 4 now names the listed step the work closed, or stops the work. The sentence read: Then make [the count at every checkpoint](../synthesis-project-management/references/backlog.md#the-count-at-every-checkpoint): principal items closed and self-generated items added since the last checkpoint, which stops new work for the principal's one line when, over a day, the second outnumbers the first. | SKILL.md, Procedure step 4, linking synthesis-project-management's `references/backlog.md`, "At every checkpoint". |
 
 ## The full description
 
