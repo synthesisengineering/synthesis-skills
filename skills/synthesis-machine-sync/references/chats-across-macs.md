@@ -46,8 +46,9 @@ the other Mac has it on its board, however long that takes. It is delivered once
 ## What wakes a chat there
 
 The command of its own app wakes a Codex or Muse chat. A Claude Code chat wakes by itself: where this is turned on, a
-small watcher stays behind when its turn ends. Without one the message is shown at its next prompt. A Claude Code chat
-has none in three cases:
+small watcher stands beside it once its app has opened it, and again when each of its turns ends. A message that finds the
+app closed waits, and wakes the chat when the app opens it again. Without a watcher the message is shown at the chat's
+next prompt. A Claude Code chat has none in three cases:
 
 - it was woken eight times in a row and the principal typed nothing in it (Claude Code stops there);
 - its last turn was interrupted, so nothing ran at that turn's end;

@@ -700,7 +700,7 @@ def idle(payload) -> int:
         return 0
     try:
         from synthesis import wait
-        return wait.idle(paths.session_id(payload))
+        return wait.idle(paths.session_id(payload), payload.get("hook_event_name") == "SessionStart")
     except Exception:
         return 0
 

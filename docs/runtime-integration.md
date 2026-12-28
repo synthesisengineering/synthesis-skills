@@ -89,8 +89,9 @@ hook for every tool, and the hook returns at once for tools it does not guard.
 Register no other events: `tests/test_hooks_registration.py` fails if more than
 these four appear.
 
-Stop has a second hook in Claude Code alone, `synthesis-hook idle`, which runs in the background
-(`asyncRewake`) and keeps no turn waiting. It ends at once unless `setup.py macs` turned on
+SessionStart and Stop each have a second hook in Claude Code alone, `synthesis-hook idle`, which runs in the background
+(`asyncRewake`) and keeps no turn waiting. SessionStart's leaves a compaction out, which comes inside a turn. It ends at
+once unless `setup.py macs` turned on
 [messages between the person's Macs](../skills/synthesis-machine-sync/references/chats-across-macs.md), and in a run with
 nobody there. Otherwise it stays until the chat's next turn begins, a later turn leaves a watcher of its own, or seven days
 pass. When a message comes for the idle chat it exits with code 2, which wakes the chat, and its one line says to run
