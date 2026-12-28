@@ -5661,6 +5661,29 @@ PLUGIN_BUDGET += 7 + 4 + 10
 CORE_BUDGET += 522 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1
 PLUGIN_BUDGET += 522 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1 - 30 + 13
 
+# 5.83.0 The chats on a person's Macs see and message each other (2026-12-27): what one had to tell the other he had carried by hand, once
+# in nine screenshots. CORE, 853 more. macs.py, new, 688: its docstring, imports and constants 44; the setting and which Mac this is 16
+# (_at 3, setting 8, machine 5); the reading of what another Mac wrote, where nothing is taken on trust 44 (_fits 2, Newer 2, _word 3, _said
+# 3, _when 2, _object 10, _listed 11, _message 11); what is known of the others 25 (others 11, ago 3, _awake 3, unlooked 4, here 4); where an
+# address goes 52 (_named 3, _choices 4, route 41, elsewhere 4: this Mac first, one other, never a guess); a message left for the look 37
+# (_workspace 6, send 31: seven refusals, the repository of its own workspace, and what will become of it); what a chat is shown 28
+# (on_the_way 7, rows 12, arrived 9); one repository in one look 60 (_Through: git 12, _keep 5, _made 4, read 9, of 3, content 4, push 9); the
+# look 239 (_public 8, _repositories 4, _each 6, look 16, _look 41, _learn 21, _tell 19, _take 23, _deliver 26, _brought 3, _queued 16,
+# _hand_on 13, _publish 33, _sent 10); turning it on and off 49 (_asked 5, join 27, _withdraw 6, leave 11); and 94 of blank lines and the
+# lines that name its parts. wait.py 62: an idle Claude Code chat's watcher (idle 26, _idle 3, _rewoken 13), a sender on another Mac
+# (sent_by 6, main 3, watching 1), a wake through that watcher (wake 4), and 6 blank lines. doctor.py 27: check_macs 24, its 2 blank lines
+# and its call. board.py 22: a message under the id it was sent by (_post 1), one refusal of a broadcast for both ways (once 8, message 6
+# fewer), who wrote from another Mac and how to answer (message_heading 7, author 4), an address that names nothing here (NobodyHere 2),
+# and 6 blank lines. hook.py 19: the watcher's event (idle 11 with its 2 blank lines, main 2, the docstring 1) and what became of a
+# message, said at the next prompt (user_prompt_submit 3). cli.py 17: `synthesis carry` 4 with its 2 blank lines, who 3, msg 4, wake 2, their
+# words 2. sessions.py 12: a git that asks nothing and what it said, for both that run one (unattended 7, git_said 5, _brief 3, _fetch_one
+# 12 fewer, their constant and blank lines 9). codex.py 3, review.py 2 and guards.py 1: the watcher is no hook of Codex's, who mends the
+# line, and the new writers' names. PLUGIN, those and 92 in setup.py: `setup.py macs` (register_macs 46, unregister_macs 13, _kept_in 5,
+# _carry_plist 2, main 6), a schedule handed to launchd once its last run is over, for all three (_load 12, the two others 8 fewer), and
+# 16 of the section's name, its label, the usage line and blank lines.
+CORE_BUDGET += 688 + 62 + 27 + 22 + 19 + 17 + 12 + 3 + 2 + 1
+PLUGIN_BUDGET += 688 + 62 + 27 + 22 + 19 + 17 + 12 + 3 + 2 + 1 + 92
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

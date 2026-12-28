@@ -141,6 +141,10 @@ If a session already owns the records, contribute separately and contact it.
 
 ### Two machines working at once
 
+Claims stay on the machine where they were made. A chat on the other one is reached with
+`synthesis msg <address>@<Mac> "<text>"` where the principal's Macs carry messages
+([chats-across-macs.md](../../synthesis-machine-sync/references/chats-across-macs.md)), so settle there who writes what.
+
 Agree on the writer before starting parallel work. Each machine keeps its own
 checkout. Use distinct branches for implementation and divide the source paths
 between the sessions. The writer claims the project context, runs
@@ -553,7 +557,8 @@ Seven recorded misdeliveries (2026-08-19 through 2026-09-02, one of them the
 day after the resolver shipped) share one shape: an agent chose a target by a
 display name at the moment of sending. The protocol removes that moment.
 
-- An address is a session id, its short name, or `project:<id>`.
+- An address is a session id, its short name, or `project:<id>`. One on another of the principal's Macs ends in
+  `@<Mac>`, as `synthesis who` prints it.
   `synthesis msg <address> "<text>"` delivers to exactly one live session.
   Its next prompt shows up to five complete messages in order. If one exceeds
   1,500 characters, it and later messages stay unread. Run `synthesis inbox`

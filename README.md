@@ -134,7 +134,8 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 | `synthesis who` | List live sessions and their claims (`--all` includes stale ones). A session that holds a live `synthesis wait` is listed for the wait's whole bound, marked `waiting until HH:MM`. |
 | `synthesis claim <paths>` | Claim absolute paths or patterns before writing; a claim covers everything beneath what it names, unless that is an existing file. A refused claim names the holder. `--take` takes over a claim that has been quiet for 8 hours and tells its holder. |
 | `synthesis release [paths]` | Release some or all of this session's claims, committing the completed work under them (every hook running); `--hand-to <session\|project:id>` hands work in progress over uncommitted instead. |
-| `synthesis msg <address> "<text>"` | Message a session by id, short name or `project:<id>`. An ambiguous address is refused, never guessed. `--durable` reaches every session that works on the project. |
+| `synthesis msg <address> "<text>"` | Message a session by id, short name or `project:<id>`. An ambiguous address is refused, never guessed. `--durable` reaches every session that works on the project. `<address>@<Mac>` reaches a session on another of your Macs, once `setup.py macs` has turned that on ([chats on your other Macs](skills/synthesis-machine-sync/references/chats-across-macs.md)). |
+| `synthesis carry` | Look once at what carries messages between your Macs. Its schedule does this every minute. |
 | `synthesis inbox` | Show and mark unread messages. `--peek` lists them and marks none. |
 | `synthesis wake <address>` | Nudge an idle session that has an unread message, through its own harness, where a command can. It sends no words of yours, only one fixed line that points at the inbox. `synthesis msg … --wake` does the same with a new message. |
 | `synthesis wait message\|file\|run\|note\|clear\|list` | Wait, inside a bound, for a peer's message, a file or a command that must succeed, holding a record on the board while it waits; `note` records a wait the harness itself holds, `clear` withdraws this session's notes, `list` shows every session's. Exit 0 on the event, 3 at the bound, 2 for a bound or a command it cannot use. |
@@ -511,7 +512,7 @@ keeps Codex's skill catalog within its budget.
 | [synthesis-agent-conformance](skills/synthesis-agent-conformance/SKILL.md) | Audit that synthesis behaves the same in Claude Code, Codex and Muse: installed parity, hooks, instruction adapters, handoff. |
 | [synthesis-skills-manager](skills/synthesis-skills-manager/SKILL.md) | Release this plugin and keep installs true to source. |
 | [synthesis-skill-router](skills/synthesis-skill-router/SKILL.md) | Route a request to the right synthesis skill while keeping specialist metadata out of Codex's prompt. |
-| [synthesis-machine-sync](skills/synthesis-machine-sync/SKILL.md) | Move work between Macs, and set up or retire a Mac. |
+| [synthesis-machine-sync](skills/synthesis-machine-sync/SKILL.md) | Move work and messages between Macs, and set up or retire a Mac. |
 | [synthesis-mac-sync](skills/synthesis-mac-sync/SKILL.md) | Keep several Macs in step: config through iCloud, repositories through git. |
 | [synthesis-fleet-secrets](skills/synthesis-fleet-secrets/SKILL.md) | Provision machine secrets from a vault onto a Mac by hand, with nothing in git. |
 

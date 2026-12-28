@@ -555,17 +555,17 @@ def test_codex_trust_hash_reproduces_codex_for_a_user_level_declaration(event, m
 def test_the_user_level_declaration_is_the_plugins_with_the_stable_hook_for_each_event():
     """Each group as the plugin writes it; each command the plugin's where it runs the stable hook as its program, and the
     stable hook alone with its event for the plugin's session start, which runs a wrapper so that a first run can install
-    the runtime (setup has installed it before it declares)."""
+    the runtime (setup has installed it before it declares). The watcher that wakes an idle Claude Code chat is left out."""
     declared = doctor.codex_user_declaration(REPO_HOOKS)
     assert set(declared) == set(REPO_HOOKS["hooks"]) == set(doctor.EVENTS)
     for event, groups in declared.items():
-        plugin = REPO_HOOKS["hooks"][event]
+        plugin = [g for g in REPO_HOOKS["hooks"][event] if not any(h.get("asyncRewake") for h in g["hooks"])]
         assert [{k: v for k, v in g.items() if k != "hooks"} for g in groups] == [{k: v for k, v in g.items() if k != "hooks"} for g in plugin]
         for mine, theirs in zip(groups, plugin):
             assert [{**h, "command": ""} for h in mine["hooks"]] == [{**h, "command": ""} for h in theirs["hooks"]]
             assert all(h["command"] == (t["command"] if doctor.calls_stable_hook(event, t["command"]) else
                                         f'"{doctor.STABLE_HOOK}" {doctor.EVENTS[event]}') for h, t in zip(mine["hooks"], theirs["hooks"]))
-    assert [event for event in declared if declared[event] != REPO_HOOKS["hooks"][event]] == ["SessionStart"]
+    assert [event for event in declared if declared[event] != REPO_HOOKS["hooks"][event]] == ["SessionStart", "Stop"]
     assert doctor.codex_hooks_problem({"hooks": declared}) == "" and doctor.codex_hooks_problem(REPO_HOOKS) == ""
 
 
@@ -2898,6 +2898,50 @@ def test_the_doctor_names_the_log_a_schedule_names_and_a_schedule_that_logs_in_t
     _schedule(nudge)
     assert doctor.check_job_logs(agents, tmp_path) == [] and "read the log its file names" in doctor.check_sessions_export(
         _schedule(export), stamp, 0, loaded).detail
+
+
+def test_messages_between_macs_are_checked_only_where_setup_turned_them_on(tmp_path, monkeypatch):
+    """2026-12-27: what carries a message between the person's Macs runs unseen, so the doctor says where it stands: this
+    install's own schedule, loaded, looking while the Mac is awake, and no repository that failed for half an hour."""
+    from synthesis import macs
+    plist = tmp_path / "com.synthesis.carry.plist"
+    loaded = lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", "")           # noqa: E731
+    absent = lambda argv, **kw: subprocess.CompletedProcess(argv, 113, "", "Could not find service")  # noqa: E731
+    clock = {"awake": 50000.0}
+    monkeypatch.setattr(macs, "_awake", lambda: clock["awake"])
+
+    def said(run=loaded):
+        [found] = doctor.check_macs(plist, run)
+        return found.status, found.detail
+
+    def look(**more):
+        paths.write_json(macs._at("look.json"), {"at": time.time(), "awake": clock["awake"], **more})
+    assert doctor.check_macs(plist, loaded) == []
+    _schedule(plist, {"ProgramArguments": [str(install._home() / "bin" / "synthesis"), "carry"], "StandardOutPath": str(Path.home() / "x.log")})
+    assert said()[0] == "fail" and "has no name to carry messages for" in said()[1]
+    paths.write_json(paths.install_dir() / "macs.json", {"name": "Travel", "machine": "x", "through": {"personal": "/x.git", "client": "/y.git"}})
+    assert said(absent)[0] == "fail" and "is not loaded, so nothing carries messages between Macs" in said(absent)[1]
+    assert said()[0] == "fail" and "no look has finished yet: read ~/x.log" in said()[1]
+    look()
+    assert said() == ("ok", "this one is Travel; no other has been heard from yet")
+    paths.write_json(macs._at("others.json"), {"home": {"personal": {"name": "Home", "at": time.time() - 7200, "version": "", "chats": []}}})
+    assert said() == ("ok", "this one is Travel; Home was last heard from 2 h ago")
+    paths.write_json(macs._at("look.json"), {"at": time.time() - 8 * 3600, "awake": clock["awake"] - 30})  # it slept through the night
+    assert said()[0] == "ok"
+    clock["awake"] += 1000
+    assert said()[0] == "fail" and "its last look was 8 h ago" in said()[1]
+    clock["awake"] = 20.0  # it was started again a moment ago
+    assert said()[0] == "ok"
+    look(failed={"client": "could not resolve host"}, missed={"client": 29})
+    assert said()[0] == "ok"
+    look(failed={"client": "could not resolve host"}, missed={"client": 30})
+    assert said() == ("fail", "nothing has gone through for half an hour or more: client (could not resolve host)")
+    look(failed={"": "this is not the Mac that was set up as Travel"}, missed={"": 1})
+    assert said() == ("fail", "this is not the Mac that was set up as Travel")
+    _schedule(plist, ["/elsewhere/bin/synthesis", "carry"])
+    assert said()[0] == "fail" and "runs a command that is not this install's" in said()[1]
+    plist.unlink()
+    assert said()[0] == "fail" and "is not there, so nothing carries messages between Macs" in said()[1]
 
 
 def test_the_hourly_export_is_known_by_a_run_of_the_schedule_itself(tmp_path):

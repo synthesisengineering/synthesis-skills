@@ -9,6 +9,7 @@ and optionally a workspace's repositories or an organization's configuration.
     python3 setup.py sandbox-pilot [--start]  # check this Claude Code profile. Only --start opens a session.
     python3 setup.py sandbox [--dry-run]  # stage the guard's two administrator files; prints the command for each
     python3 setup.py dsh [--remove] [--dry-run]   # synthesis's adapter into DeepSeek Harness, only when asked (C9)
+    python3 setup.py macs --name Home [--through WORKSPACE=URL,...] [--remove]   # chats on your Macs see and message each other
     python3 setup.py codex-hooks --plugin-root PATH   # the guard's hooks declared in Codex's own hooks.json (a release's)
     python3 setup.py uninstall [--dry-run]
 
@@ -1453,6 +1454,20 @@ def _job_log(label: str) -> str:
     return str(folder / f"{label}.log")
 
 
+def _load(plist: Path) -> None:
+    """Hand launchd a schedule, in place of an older one under the same label. One whose run is still ending gives its
+    label back a moment after it was asked to (`bootstrap` answers 5 or 37 meanwhile)."""
+    domain = f"gui/{os.getuid()}"
+    run([LAUNCHCTL, "bootout", f"{domain}/{plist.stem}"], 30)
+    for wait in (0.5, 1, 2, 0):
+        loaded = run([LAUNCHCTL, "bootstrap", domain, str(plist)], 30)
+        if loaded.returncode not in (5, 37):
+            break
+        time.sleep(wait)
+    if loaded.returncode:
+        raise SetupError(f"launchctl could not load {plist}: {_tail(loaded)}")
+
+
 def _nudge_plist() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{NUDGE_LABEL}.plist"
 
@@ -1483,11 +1498,7 @@ def register_day_end(agent: str = "auto", load: bool = True) -> list:
     plist.parent.mkdir(parents=True, exist_ok=True)
     plist.write_bytes(plistlib.dumps(spec))
     if load:
-        domain = f"gui/{os.getuid()}"
-        run([LAUNCHCTL, "bootout", f"{domain}/{NUDGE_LABEL}"], 30)  # an older schedule under the same label
-        loaded = run([LAUNCHCTL, "bootstrap", domain, str(plist)], 30)
-        if loaded.returncode:
-            raise SetupError(f"launchctl could not load {plist}: {_tail(loaded)}")
+        _load(plist)
     return lines + [f"nudge scheduled for weekdays at 16:55 ({plist}{'' if load else ', not loaded'})"]
 
 
@@ -1539,11 +1550,7 @@ def register_sessions_export(load: bool = True) -> list:
     plist.parent.mkdir(parents=True, exist_ok=True)
     plist.write_bytes(plistlib.dumps(spec))
     if load:
-        domain = f"gui/{os.getuid()}"
-        run([LAUNCHCTL, "bootout", f"{domain}/{EXPORT_LABEL}"], 30)  # an older schedule under the same label
-        loaded = run([LAUNCHCTL, "bootstrap", domain, str(plist)], 30)
-        if loaded.returncode:
-            raise SetupError(f"launchctl could not load {plist}: {_tail(loaded)}")
+        _load(plist)
     return lines + [f"session transcripts copied every hour and at login ({plist}{'' if load else ', not loaded'}; it writes {log})"]
 
 
@@ -1556,6 +1563,85 @@ def unregister_sessions_export(dry_run: bool = False) -> list:
             plist.unlink()
         return [f"{'would remove' if dry_run else 'removed'} the export schedule {plist}"]
     return [f"{'would keep' if dry_run else 'kept'} {plist}: its command is not this install's"] if plist.exists() else []
+
+
+# ---- messages between the person's Macs ---------------------------------------------
+
+CARRY_LABEL = "com.synthesis.carry"
+
+
+def _carry_plist() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{CARRY_LABEL}.plist"
+
+
+def _kept_in() -> dict:
+    """{workspace: the address of the private repository its conversations are kept in} (config `sessions_repos`)."""
+    from synthesis import sessions
+    asked = {ws: run(["git", "-C", str(folder), "remote", "get-url", "origin"], 30) for ws, folder in sessions.repos().items()}
+    return {ws: done.stdout.strip() for ws, done in asked.items() if not done.returncode and done.stdout.strip()}
+
+
+def register_macs(name: str = "", through: str = "", load: bool = True, dry_run: bool = False, limit: float = 45) -> list:
+    """Let the chats on this Mac and on the person's other Macs see and message each other (`synthesis/macs.py`): keep this
+    Mac's name and the private repositories that carry for each workspace, once each has answered, then look there once a
+    minute, and at once when a chat leaves a message. The lines end with what the first look found, so what cannot work is
+    said now, not by a message that never arrives. With no name and no repositories given, those it has: the schedule anew."""
+    import plistlib
+    from synthesis import macs
+    command, plist, had = install._home() / "bin" / "synthesis", _carry_plist(), macs.setting()
+    if not command.is_file():
+        raise SetupError("the synthesis command is not installed; run setup.py plugin (or start a session) first")
+    name, given = name or had.get("name", ""), {ws.strip(): url.strip() for ws, _, url in (pair.partition("=") for pair in through.split(",")
+                                                                                            if pair.strip())}
+    asked = given or had.get("through") or _kept_in()
+    if not name or not asked:
+        raise SetupError("macs: give this Mac the name you call it by, as in --name Home" if not name else "macs: no private repository is "
+                         "known that could carry the messages: --through <workspace>=<its address>, the same ones on each Mac")
+    listed = ", ".join(f"{ws} ({url})" for ws, url in asked.items())
+    if dry_run:
+        return [f"macs: would call this Mac {name}, carry its chats' messages through {listed}, and look there once a minute ({plist})"]
+    macs.join(name, asked, "" if given else had.get("first", ""))
+    outgoing, lines = paths.board() / "outgoing", []
+    with paths.within(outgoing / "-"):  # launchd watches a folder that is there
+        pass
+    log = _job_log(CARRY_LABEL)
+    spec = {"Label": CARRY_LABEL, "ProgramArguments": [str(command), "carry"], "RunAtLoad": True, "StartInterval": 60, "WatchPaths": [str(outgoing)],
+            "StandardOutPath": log, "StandardErrorPath": log, "EnvironmentVariables": {
+                "PATH": ":".join([*map(os.path.expanduser, paths.PROGRAM_DIRS), install.SAFE_PATH]),  # git's sign-in helpers lie there
+                **{key: os.environ[key] for key in HOMES if os.environ.get(key)}}}
+    if plist.exists() and not install.runs_only(plist, command):
+        lines.append(f"archived another install's schedule to {workspace_archive([plist])}")
+    plist.parent.mkdir(parents=True, exist_ok=True)
+    plist.write_bytes(plistlib.dumps(spec))
+    lines.append(f"macs: this Mac is {name} to the others. Its chats' messages go through {listed}. It looks there once a minute, and at once "
+                 f"when a chat sends one ({plist}{'' if load else ', not loaded'}; it writes {log})")
+    if not load:
+        return lines
+    began = time.time()  # what another schedule began before this is no look with this setting
+    _load(plist)
+    while (look := paths.read_json(macs._at("look.json"))).get("at", 0) < began:
+        if time.time() - began > limit:
+            raise SetupError(f"macs: the schedule is loaded, and no look has finished in {limit:.0f} seconds: read {log}")
+        time.sleep(0.2)
+    if look.get("failed"):
+        raise SetupError("macs: the schedule runs, and its first look failed, which it tries again every minute: "
+                         + "; ".join(f"{ws}: {why}".lstrip(": ") for ws, why in look["failed"].items()))
+    return lines + ["macs: the first look read every one of them.", *macs.rows()]
+
+
+def unregister_macs(dry_run: bool = False) -> list:
+    """Stop this install's own schedule, carry what is left, then take away this Mac's lists and its setting."""
+    from synthesis import macs
+    plist, own, lines = _carry_plist(), macs.setting(), []
+    if plist.exists() and install.runs_only(plist, install._home() / "bin" / "synthesis"):
+        if not dry_run:
+            run([LAUNCHCTL, "bootout", f"gui/{os.getuid()}/{CARRY_LABEL}"], 30)
+            plist.unlink()
+        lines.append(f"{'would remove' if dry_run else 'removed'} the schedule of messages between Macs {plist}")
+    elif plist.exists():
+        lines.append(f"{'would keep' if dry_run else 'kept'} {plist}: its command is not this install's")
+    left = macs.leave() if own and not dry_run else []
+    return lines + ([f"{'would take' if dry_run else 'took'} {own['name']} off the other Macs' lists"] if own else []) + left
 
 
 def workspace_archive(paths: list) -> Path:
@@ -1941,7 +2027,7 @@ def client_selection(value: str) -> list:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="setup.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh",
-                                                                    "codex-hooks", "sandbox-pilot"))
+                                                                    "codex-hooks", "sandbox-pilot", "macs"))
     parser.add_argument("--start", action="store_true", help="sandbox-pilot: check this terminal and start Claude Code here")
     parser.add_argument("--clients", type=client_selection, help="default claude,codex,muse (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
@@ -1961,13 +2047,16 @@ def main(argv=None) -> int:
                         help="plugin: install these collections (core, project-management, engineering, writing, "
                              "chief-of-staff; comma-separated) and the core, which carries the guard, in place of the whole "
                              "set; run again naming another to add it")
-    parser.add_argument("--no-launchctl", action="store_true", help="--day-end, --sessions-export: write the schedule without loading it")
+    parser.add_argument("--no-launchctl", action="store_true", help="--day-end, --sessions-export, macs: write the schedule without loading it")
+    parser.add_argument("--name", default="", help="macs: what the chats on your other Macs call this one, such as Home")
+    parser.add_argument("--through", default="", metavar="WORKSPACE=URL,...", help="macs: the private repository that carries each workspace's "
+                        "messages, the same ones on each Mac (default: where its conversations are kept, config sessions_repos)")
     parser.add_argument("--no-input", action="store_true", help="never ask; fail naming the flag instead")
     parser.add_argument("--compact-brief", action="store_true",
                         help="add the compaction brief to each synthesis workspace's instructions without asking")
     parser.add_argument("--session", default="", help="the session the principal types an install's or an uninstall's code in, "
                         "where a runtime is already installed (default: this shell's own)")
-    parser.add_argument("--remove", action="store_true", help="dsh: take synthesis's adapter out of DeepSeek Harness")
+    parser.add_argument("--remove", action="store_true", help="dsh: take synthesis's adapter out of DeepSeek Harness; macs: turn it off")
     parser.add_argument("--plugin-root", default="", help="codex-hooks: the Codex plugin folder whose hooks/hooks.json it declares")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -2024,6 +2113,9 @@ def main(argv=None) -> int:
             return _uninstall(clients, args.dry_run, session)
         if args.command == "dsh":  # DeepSeek Harness, only when asked, on the principal's code (C9)
             say(remove_dsh(args.dry_run, session) if args.remove else install_dsh(REPO, args.dry_run, session))
+        if args.command == "macs":
+            say((unregister_macs(args.dry_run) or ["macs: this Mac carries nothing, so nothing to remove"]) if args.remove else register_macs(
+                args.name, args.through, not args.no_launchctl, args.dry_run))
         if args.command == "sandbox":
             say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run, seal=True)
                 or ["sandbox: no Claude Code or Codex on this Mac, so nothing to stage"])
@@ -2093,7 +2185,7 @@ def main(argv=None) -> int:
             shutil.rmtree(scratch, ignore_errors=True)
     if args.dry_run:
         print("Dry run: nothing was changed.")
-    elif not failed and args.command not in ("workspace", "sandbox", "dsh"):
+    elif not failed and args.command not in ("workspace", "sandbox", "dsh", "macs"):
         print(RESTART)
     return 1 if failed else 0
 
@@ -2164,7 +2256,7 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
             if not dry_run:
                 shutil.rmtree(gone) if gone.is_dir() and not gone.is_symlink() else gone.unlink()
             lines.append(f"{'would remove' if dry_run else 'removed'} {gone}")
-    lines += unregister_day_end(dry_run) + unregister_sessions_export(dry_run)
+    lines += unregister_day_end(dry_run) + unregister_sessions_export(dry_run) + unregister_macs(dry_run)
     try:  # a dry run has left setup's own declarations in place, and checked the person's above
         lines += install.uninstall(dry_run=dry_run, codex_cleared=dry_run, session=session)
     except install.InUse as exc:  # one declared meanwhile

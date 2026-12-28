@@ -35,7 +35,7 @@ READ = {"workspaces": "workspace", "repositories": "repository", "projects": "pr
         "schedules": "schedule", "doctor checks": "doctor check"}  # what was read, counted, each with its one's name
 SKILLS = Path(__file__).resolve().parents[1] / "skills"  # this release's own: the runtime carries both scripts read there
 EXPORT, NUDGE, CONNECTOR = "com.synthesis.sessions-export", "com.synthesis.day-end-nudge", "com.synthesis.workspace-mcp"
-PURGE = "com.synthesis.inbox-cleanup.catchall-purge"
+PURGE, CARRY = "com.synthesis.inbox-cleanup.catchall-purge", "com.synthesis.carry"
 DORMANT = {"dormant", "archived", "retired"}  # a declared repository the onboarding's workspace step does not clone
 COMMIT = "Commit work left uncommitted"
 NAMED = 100  # the most paths one commit in the plan names; past it, what is work there is the principal's to decide
@@ -153,6 +153,8 @@ def _fix(check) -> tuple:
         return "agent", "synthesis sessions export --all"
     if name == "sessions export" or name == "scheduled fetch" and "not fetched:" not in detail:
         return "agent-with-code", f"{setup} plugin --sessions-export"
+    if name == "other Macs" and "nothing has gone through" not in detail:  # that is a sign-in, or the network
+        return "agent-with-code", f"{setup} macs"
     if name == "schedule logs":  # the line names which of the two to write again
         return "agent-with-code", setup + detail.split("setup.py", 1)[1]
     if name in ("codex hooks feature", "codex instruction bytes", "codex board access", "claude transcripts"):
@@ -359,9 +361,9 @@ def _approvals(report) -> None:
 
 
 def schedules(report, home: Path, config, run, platform: str) -> None:
-    """The launch agents synthesis keeps: the hourly export and the fetch it makes (the doctor's checks), and every other
-    `com.synthesis.*` one, which must be loaded and run programs that are there. launchd is macOS's; elsewhere no schedule
-    is kept."""
+    """The launch agents synthesis keeps: the hourly export and the fetch it makes, and the look at what carries messages
+    between Macs (the doctor's checks), and every other `com.synthesis.*` one, which must be loaded and run programs that
+    are there. launchd is macOS's; elsewhere no schedule is kept."""
     if platform != "darwin":
         return
     folder, state, setup = Path.home() / "Library" / "LaunchAgents", home / "sessions" / ".state", _runtime(
@@ -370,10 +372,10 @@ def schedules(report, home: Path, config, run, platform: str) -> None:
     report.read["schedules"] = len(plists)
     report.doctor(doctor.check_sessions_export(folder / f"{EXPORT}.plist", state / "export.json", run=run, command=home / "bin" / "synthesis"),
                   "schedules", EXPORT)
-    for check in doctor.check_job_logs(folder, home):
+    for check in [*doctor.check_job_logs(folder, home), *doctor.check_macs(folder / f"{CARRY}.plist", run=run, command=home / "bin" / "synthesis")]:
         report.doctor(check, "schedules")
     report.doctor(doctor.check_fetch(state / "fetch.json", config or {}), "schedules")
-    for plist in (p for p in plists if p.stem != EXPORT):
+    for plist in (p for p in plists if p.stem not in (EXPORT, CARRY)):
         programs = install.scheduled(plist)
         gone = [p for p in programs if os.path.isabs(p) and not (os.path.isfile(p) and os.access(p, os.X_OK))]
         loaded = run(["launchctl", "print", f"gui/{os.getuid()}/{plist.stem}"], capture_output=True, text=True).returncode == 0
