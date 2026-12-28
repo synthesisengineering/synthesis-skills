@@ -562,11 +562,30 @@ def test_a_turn_whose_reply_was_sent_back_goes_on_undisturbed(idle_chat):
     assert ended == [2]
 
 
-def test_a_chat_nobody_watches_reads_its_message_at_its_next_prompt(idle_chat):
+def test_a_chat_its_app_has_just_opened_is_woken_too(idle_chat, capsys):
+    """2026-12-28: the app was restarted in the morning, and what another Mac sent that afternoon lay unread. The watcher had
+    gone with the old process, and the chat had had no turn since, whose end leaves one."""
+    board.touch(ASKER, prompted=time.time() - 5, ended=time.time() - 60)  # its last turn was cut off as the app quit
+    thread, ended = watcher(ASKER, opened=True)
+    board.message(ASKER, OTHER, "Wake up.")
+    assert wait.wake(board.load(ASKER), OTHER, outside=True) == "woken through its own harness"
+    thread.join(5)
+    assert ended == [2] and capsys.readouterr().err.strip() == board.NUDGE
+    thread, ended = watcher(ASKER, opened=True)
+    board.touch(ASKER, prompted=time.time() + 0.5)  # the person types there first
+    thread.join(5)
+    assert ended == [0]
+
+
+def test_a_chat_nobody_watches_reads_its_message_when_it_is_opened_or_at_its_next_prompt(idle_chat):
     assert wait.wake(idle_chat, OTHER, outside=True) == "no command wakes a claude-code session from outside it"  # no watcher was ever left
     paths.write_json(wait._idle(ASKER), {"pid": 2 ** 22 + 1, "at": time.time()})
-    assert wait.wake(idle_chat, OTHER, outside=True).startswith("it reads it at its next prompt")
-    assert not board._wake(ASKER).exists()  # the next message tries again
+    board.message(ASKER, OTHER, "While the app was closed.")
+    assert wait.wake(idle_chat, OTHER, outside=True).startswith("it reads it when its app opens it again, or at its next prompt")
+    assert wait.wake(idle_chat, OTHER, outside=True).startswith("a wake queued for it at")  # the one that waits is enough
+    thread, ended = watcher(ASKER, opened=True)
+    thread.join(5)
+    assert ended == [2] and not board._wake(ASKER).exists()
 
 
 HOOK = "import sys\nfrom synthesis import hook\nsys.exit(hook.main(sys.argv))\n"
@@ -590,16 +609,18 @@ def test_the_hook_watches_only_where_this_mac_carries_messages_and_a_person_is_t
     assert done.communicate(given, timeout=20) == ("", "") and done.returncode == 0
     done = run_idle(tmp_path)
     assert done.communicate("{}", timeout=20) == ("", "") and done.returncode == 0  # it names no session
-    done = run_idle(tmp_path, CLAUDE_CODE_ENTRYPOINT="claude-desktop")
-    done.stdin.write(given)
-    done.stdin.close()
-    until = time.monotonic() + 10
-    while not wait._idle(ASKER).exists() and time.monotonic() < until:
-        time.sleep(0.02)
-    board.message(ASKER, OTHER, "Wake up.")
-    assert wait.wake(idle_chat, OTHER, outside=True) == "woken through its own harness"
-    assert done.wait(20) == 2 and done.stderr.read().strip() == board.NUDGE
-    done.stdout.close(), done.stderr.close()
+    for event in ("Stop", "SessionStart"):
+        done = run_idle(tmp_path, CLAUDE_CODE_ENTRYPOINT="claude-desktop")
+        done.stdin.write(json.dumps({**json.loads(given), "hook_event_name": event}))
+        done.stdin.close()
+        until = time.monotonic() + 10
+        while "pid" not in paths.read_json(wait._idle(ASKER)) and time.monotonic() < until:
+            time.sleep(0.02)
+        board.message(ASKER, OTHER, "Wake up.")
+        assert wait.wake(idle_chat, OTHER, outside=True) == "woken through its own harness"
+        assert done.wait(20) == 2 and done.stderr.read().strip() == board.NUDGE
+        done.stdout.close(), done.stderr.close()
+        board.touch(ASKER, prompted=time.time())  # the turn that began is cut off as the app quits, and the app opens the chat again
 
 
 def test_what_became_of_a_message_is_said_at_the_chats_next_prompt(two, capsys):
@@ -618,6 +639,17 @@ def test_codex_is_given_no_watcher_that_it_would_wait_for():
     assert [h["command"].rsplit(" ", 1)[1] for g in declared["hooks"]["Stop"] for h in g["hooks"]] == ["stop", "idle"]
     ran = codex.codex_user_declaration(declared)
     assert [h["command"].rsplit(" ", 1)[1] for g in ran["Stop"] for h in g["hooks"]] == ["stop"] and "asyncRewake" not in json.dumps(ran)
+    assert [h["command"].rsplit(" ", 1)[1] for g in ran["SessionStart"] for h in g["hooks"]] == ["session-start"]
+
+
+def test_a_watcher_is_left_when_a_chat_is_opened_and_not_when_it_is_compacted(tmp_path):
+    first, opened = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+    assert "matcher" not in first and opened["matcher"].split("|") == ["startup", "resume", "clear", "fork"]  # a compaction comes inside a turn
+    (watch,) = opened["hooks"]
+    assert watch["asyncRewake"] and watch["command"].endswith(" idle")
+    done = subprocess.run(["/bin/sh", "-c", watch["command"]], env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, input="{}",
+                          capture_output=True, text=True, timeout=20)  # a Mac where synthesis is only now being installed
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 
 
 def test_git_that_nobody_watches_asks_nothing(monkeypatch, tmp_path):

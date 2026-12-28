@@ -145,11 +145,11 @@ def _idle(session_id: str) -> Path:
     return paths.state() / "idle" / board._session_file(session_id).name
 
 
-def idle(session_id: str, every: float = 15.0, settle: float = 2.0) -> int:
-    """Wait beside an idle Claude Code chat for a wake, since no command wakes one from outside: the background half of its
-    turn's end (hooks.json, `asyncRewake`), whose exit of 2 wakes the chat with what stands on stderr. 0 where there is no more
-    to wait for: a turn began, whose end leaves a watcher of its own, a later one took over, or the chat was closed. A wake
-    that is left (`board.claim_wake`) is seen at once, where the system tells of a change in a folder; else within two seconds."""
+def idle(session_id: str, opened: bool = False, every: float = 15.0, settle: float = 2.0) -> int:
+    """Wait beside an idle Claude Code chat for a wake, since no command wakes one from outside: the background half of its turn's
+    end, and of its start where its app has just `opened` it (hooks.json, `asyncRewake`), whose exit of 2 wakes it with what stands
+    on stderr. 0 where there is no more to wait for: a turn began, whose end leaves a watcher of its own, a later one took over, or
+    the chat was closed. A wake left for it (`board.claim_wake`) is seen at once, or within two seconds where no system call tells."""
     import select
     mark, me, began, parent, left = _idle(session_id), os.getpid(), time.time(), os.getppid(), board._wake(session_id)
     paths.write_json(mark, {"pid": me, "at": began})
@@ -162,7 +162,7 @@ def idle(session_id: str, every: float = 15.0, settle: float = 2.0) -> int:
             seat = board.load(session_id)
             if paths.read_json(mark).get("pid") != me or os.getppid() != parent or (seat and seat.prompted > began):
                 return 0
-            goes_on = seat and seat.prompted > seat.ended  # a reply was sent back: that turn's own end leaves another watcher
+            goes_on = seat and not opened and seat.prompted > seat.ended  # a reply sent back: that turn's end leaves another watcher
             if not goes_on and paths.remove(left) and unread(session_id):
                 paths.write_json(mark, {"woke": time.time()})
                 print(board.NUDGE, file=sys.stderr)
@@ -184,8 +184,7 @@ def _rewoken(session_id: str, seconds: float = 3.0) -> str:
     me = board.load(session_id)
     if me and max(me.prompted, mark.get("woke", 0)) > me.ended:
         return "it is in a turn, and is woken when that ends"
-    paths.remove(left)  # nobody watches, so the next message tries again
-    return "it reads it at its next prompt: its app runs no watcher for it now"
+    return "it reads it when its app opens it again, or at its next prompt: no watcher runs for it now"  # and its wake stays till then
 
 
 def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) -> str:
