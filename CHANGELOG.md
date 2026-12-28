@@ -4,6 +4,14 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.83.1] - 2026-12-27
+
+Some web APIs answer a query to a POST. A `curl -X POST -d …` to Cloud Monitoring's `timeSeries:query` is a read, and the send guard held it for a code like any other post. A person can now name such hosts.
+
+### Added
+
+- The settings' `web_read_hosts` is a list of host names. A curl, wget, HTTPie or xh call whose addresses are all on the list is not a send. It is empty by default, so nothing changes until a person lists a host. A host that names a calendar, a calendar path, or a call with one address off the list still waits for a code.
+
 ## [5.83.0] - 2026-12-27
 
 Each Mac had a board of its own, so a chat on one could neither see nor reach a chat on another. What one had to tell the other, you carried by hand. From this release on the chats on your Macs see and message each other, in Claude Code, Codex and Muse.

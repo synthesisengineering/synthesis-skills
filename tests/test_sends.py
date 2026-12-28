@@ -123,6 +123,26 @@ def test_a_shell_command_that_posts_waits_for_a_code(command, posts, tmp_path):
     assert (reason is not None and "posts to" in reason) is posts, reason
 
 
+@pytest.mark.parametrize("command,hosts,posts", [
+    ("curl -X POST -d '{}' https://monitoring.googleapis.com/v3/projects/p/timeSeries:query", [], True),
+    ("curl -X POST -d '{}' https://monitoring.googleapis.com/v3/projects/p/timeSeries:query", ["monitoring.googleapis.com"], False),
+    ("curl -X POST -d '{}' https://Monitoring.GoogleAPIs.com/v3/projects/p/timeSeries:query", ["monitoring.googleapis.com"], False),
+    ("curl -X POST -d x=1 https://api.example.com/v1/notes", ["monitoring.googleapis.com"], True),
+    ("curl -X POST -d x=1 https://monitoring.googleapis.com/q https://api.example.com/n", ["monitoring.googleapis.com"], True),
+    ("curl -X POST -d '{}' https://calendar.example.com/v1/events", ["calendar.example.com"], True),
+])
+def test_a_listed_query_host_reads_when_it_is_posted_to(command, hosts, posts, tmp_path):
+    """`web_read_hosts` names hosts whose POST answers a query; a calendar, an unlisted host or a mixed call still waits."""
+    reason = guards.check("Bash", {"command": command}, {**CONFIG, "web_read_hosts": hosts}, cwd=str(tmp_path))
+    assert (reason is not None) is posts, reason
+
+
+def test_web_read_hosts_written_as_no_list_name_none(tmp_path):
+    command = "curl -X POST -d '{}' https://monitoring.googleapis.com/v3/projects/p/timeSeries:query"
+    reason = guards.check("Bash", {"command": command}, {**CONFIG, "web_read_hosts": "monitoring.googleapis.com"}, cwd=str(tmp_path))
+    assert reason is not None and "posts to" in reason
+
+
 def test_a_posted_body_file_is_scanned_and_one_the_guard_cannot_read_is_refused(tmp_path):
     config = {**CONFIG, "forbidden_phrases": [{"name": "delay-apology", "pattern": r"sorry for the delay"}]}
     (tmp_path / "reply.md").write_text("Sorry for the delay. Merged now.\n", encoding="utf-8")

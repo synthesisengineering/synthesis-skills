@@ -202,10 +202,12 @@ def _web_parts(words: list) -> tuple:
     return (method or ("GET" if get else "")), body and not (get and not method), aims
 
 
-def _web_call(words: list) -> str:
+def _web_call(words: list, config: dict | None = None) -> str:
     """'calendar', 'web' or '' for a curl, wget, HTTPie or xh call: '' when it writes nothing, or writes only to this
     machine; 'calendar' when an address it writes to names a calendar's web API, or is one the guard cannot read (a
-    variable the line does not set, a config file it cannot read), which may be a calendar's (A61)."""
+    variable the line does not set, a config file it cannot read), which may be a calendar's (A61). A host the settings'
+    `web_read_hosts` list names answers queries to a POST (Cloud Monitoring's timeSeries:query, Cloud Logging's
+    entries:list), so a write to only such hosts is a read; it exempts the "web" channel and never a calendar."""
     from synthesis import guards
     method, body, aims = _web_parts(words)
     if not (body or method.upper() in guards.WRITE_METHODS):
@@ -221,8 +223,10 @@ def _web_call(words: list) -> str:
             unread = True
     if not unread and all(LOCAL.match(p.hostname or "") for p in parts):
         return ""
-    return "calendar" if unread or any(re.search(r"calend|caldav", p.hostname or "", re.I) or CALENDAR_PATH.search(p.path)
-                                       for p in parts) else "web"
+    if unread or any(re.search(r"calend|caldav", p.hostname or "", re.I) or CALENDAR_PATH.search(p.path) for p in parts):
+        return "calendar"
+    reads = {h.lower() for h in listed(config or {}, "web_read_hosts")}
+    return "" if parts and all((p.hostname or "").lower() in reads for p in parts) else "web"
 
 
 def command_send(words: list, cwd: str, config: dict) -> str | None:
@@ -232,7 +236,7 @@ def command_send(words: list, cwd: str, config: dict) -> str | None:
     if {"-h", "--help"} & set(words[1:]):
         return None  # help prints and posts nothing (2026-10-13: `bkt pr edit --help` asked for a code)
     if head in WEB:
-        return _web_call(words) or None
+        return _web_call(words, config) or None
     if head in ("osascript", "osacompile"):
         from synthesis import guards
         return guards.osa_send(words, cwd)
