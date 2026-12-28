@@ -4,6 +4,15 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.83.1] - 2026-12-28
+
+On the first day that two Macs messaged each other, a report from one lay unread on the other. The app there had been restarted that morning, and a Claude Code chat could be woken only once a turn of its own had ended.
+
+### Fixed
+
+- A Claude Code chat can be woken as soon as its app opens it, not only after its next turn. Until now, each restart or update of the app left every chat in it unable to hear a message until you typed there.
+- A message that comes while the app is closed waits, and wakes the chat when the app opens it again. Until now it was shown only at your next prompt.
+
 ## [5.83.0] - 2026-12-27
 
 Each Mac had a board of its own, so a chat on one could neither see nor reach a chat on another. What one had to tell the other, you carried by hand. From this release on the chats on your Macs see and message each other, in Claude Code, Codex and Muse.

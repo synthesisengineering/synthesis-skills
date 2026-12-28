@@ -9,6 +9,17 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"$HOME/.synthesis/v5/bin/synthesis-hook\"; [ ! -x \"$h\" ] || exec \"$h\" idle",
+            "asyncRewake": true,
+            "timeout": 604800
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [

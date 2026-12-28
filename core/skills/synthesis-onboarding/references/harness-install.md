@@ -462,7 +462,7 @@ handoff or a ritual.
 
 `python3 "$S" macs --name Home`, once on each of the person's Macs, lets the chats on them see and message each other. What
 that gives, and its limits, are in
-[chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.0/skills/synthesis-machine-sync/references/chats-across-macs.md).
+[chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.1/skills/synthesis-machine-sync/references/chats-across-macs.md).
 
 - **`--name`** is what the other Macs' chats write after the `@`: letters, digits and hyphens. A name that another Mac
   has is refused.
