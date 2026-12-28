@@ -44,6 +44,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"$HOME/.synthesis/v5/bin/synthesis-hook\" idle",
+            "asyncRewake": true,
+            "timeout": 604800
+          }
+        ]
       }
     ]
   }

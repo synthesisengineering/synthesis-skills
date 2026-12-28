@@ -91,7 +91,7 @@ setup can add a missing tracking branch without switching branches. It verifies
 the local tips and upstream names. A work branch outside the list stays in place.
 If an inactive local branch differs from its counterpart on the server, setup
 names it and stops updating that repository. Review it with the
-[repository scan](https://github.com/synthesisengineering/synthesis-skills/blob/v5.82.0/skills/synthesis-mac-sync/references/repo-sync.md).
+[repository scan](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.0/skills/synthesis-mac-sync/references/repo-sync.md).
 Setup never moves an existing inactive branch.
 
 If a new clone lacks a requested branch, setup reports the partial directory
@@ -161,3 +161,6 @@ references/session-transcripts.md) lists that repo in its `repos.yaml` like any 
 the path `sessions_repos` names. The new Mac then reads the other Macs' sessions with `synthesis sessions list`,
 `recent`, `show` and `search` at once; its own sessions join the repo at its first handoff or day-end.
 `synthesis doctor` names any configured sessions repo that is not cloned.
+
+Where the chats on the other Macs message each other, turn that on here too, with the name the person calls this Mac by:
+`setup.py macs --name <name>` ([Chats on another Mac](harness-install.md#chats-on-another-mac)).

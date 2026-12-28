@@ -1,11 +1,11 @@
 ---
 name: synthesis-machine-sync
-description: "Move work between Macs with synthesis handoff, and bring a Mac in or out. Use to resume on another Mac, set up a new Mac or retire one."
+description: "Move work between Macs, message a chat on another Mac, and bring a Mac in or out. Use to resume on another Mac, set one up or retire one."
 license: "Apache-2.0"
 depends_on: ["synthesis-mac-sync", "synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.3"
+  version: "2.1.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -30,10 +30,12 @@ sessions and its own claims.
 6. **Synced config stays `~`-rooted;** a literal `/Users/<name>/` path breaks on the other Mac. Consumers expand `~` and `$HOME` when they load.
 7. **A new Mac is protected before its first commit:** setup, config pull, then `synthesis doctor` healthy. A fresh Mac is where a scanner once failed open.
 8. **Judge a move by `git log` and `git status`,** never by the absence of an error line: a refused commit can print nothing that looks like failure.
+9. **Never ask the principal to carry words between Macs.** A chat on another Mac is messaged like one here, `synthesis msg <address>@<Mac> "<text>"`. Where that is not turned on, offer to turn it on.
 
 ## Contents
 
 - **Procedure** (below): leave, arrive, a new Mac, retire a Mac. Read every time.
+- [references/chats-across-macs.md](references/chats-across-macs.md): seeing and messaging the chats on another Mac: turning it on, addresses, what the sender learns, what wakes a chat, what travels, what to do when it fails. Read before the first message to another Mac, and when one does not arrive.
 - `synthesis-mac-sync`'s [leaving-and-arriving.md](../synthesis-mac-sync/references/leaving-and-arriving.md): the same steps with the iCloud checks around them. Read when config also moved.
 - [references/coverage-map.md](references/coverage-map.md): where every 1.0.0 rule lives now. [references/preserved.md](references/preserved.md): the retired fleet machinery and why, with the 1.0.0 SKILL.md verbatim. Read only to review the rewrite.
 
@@ -62,10 +64,13 @@ sessions and its own claims.
 2. Pull the synced config and credentials with `synthesis-mac-sync`, then install the private layer.
 3. `synthesis doctor`; the first line must say healthy before the first commit.
 4. Use the sync folder’s [machine inventory](../synthesis-mac-sync/references/machines-and-symlinks.md#machine-inventory) in `machines.yaml`. Verify `scutil --get LocalHostName` locally. Add the friendly label, model and account to that host’s record. Keep the guide as a pointer.
+5. Where the other Macs' chats message each other, turn it on here too ([chats-across-macs.md](references/chats-across-macs.md)).
+
+**A chat on another Mac.** `synthesis who` lists it, below this Mac's own, where setup turned this on (`setup.py macs --name <what the principal calls this Mac>`, once on each). Message it by `<short name>@<Mac>`; the last line says when it arrives.
 
 **Retire a Mac.**
 
-1. Hand off or release every claim the Mac holds (the leave steps above).
+1. Hand off or release every claim the Mac holds (the leave steps above), then `setup.py macs --remove` where its chats are messaged from another Mac.
 2. Mark it retired in the machine inventory, with the date, and push or sync the change.
 3. Re-point its scheduled jobs, launch agents and runner tokens to a live Mac.
 4. Rotate every secret the retired Mac could read, then remove its local synthesis state.

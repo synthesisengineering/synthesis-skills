@@ -141,8 +141,9 @@ def cmd_index(args) -> int:
 def cmd_who(args) -> int:
     """The seats that can be reached, with their claims; --all adds the stale ones. A seat that holds a live wait is
     reachable for the wait's whole bound (2026-11-12: nine hours into a wait this list left it out), and its row says
-    until when it waits; STALE stays what it was, a seat quiet past the threshold, whose claims no longer block."""
-    from synthesis import wait
+    until when it waits; STALE stays what it was, a seat quiet past the threshold, whose claims no longer block. The chats
+    of the person's other Macs follow, as each Mac last listed them (`macs`)."""
+    from synthesis import macs, wait
     now = time.time()
     found = board.sessions()
     for name in board.NEWER:
@@ -158,15 +159,25 @@ def cmd_who(args) -> int:
               + (f"  in session {s.root}" if s.root else ""))
         for c in s.claims:
             print(f"    {c}")
+    for line in macs.rows():
+        print(line)
     return 0
+
+
+def cmd_carry(args) -> int:
+    """One look at the repositories that carry chat lists and messages between the person's Macs: what its schedule runs."""
+    from synthesis import macs
+    return macs.look()
 
 
 def cmd_wake(args) -> int:
     """Wake an idle session for mail it has not read. A hook runs this too, `--asked-by` the sandboxed session that left the wake."""
-    from synthesis import wait
+    from synthesis import macs, wait
     me = args.asked_by or _session(args)
     try:
-        target = board.resolve(args.to, exclude=me)
+        if "@" in macs.here(args.to):
+            raise board.AddressError("a chat on another Mac is woken there by the message itself, when it arrives")
+        target = board.resolve(macs.here(args.to), exclude=me)
         how = wait.wake(target, me, outside=bool(args.asked_by)) if wait.unread(target.session) else "it has no unread message"
     except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
@@ -179,20 +190,24 @@ def cmd_wake(args) -> int:
 
 def cmd_msg(args) -> int:
     """Send, and say what will deliver it (2026-11-11: mail to a project no session was bound to sat unseen)."""
-    from synthesis import wait
+    from synthesis import macs, wait
     me = _session(args)
     before = wait.live()  # who watches, read before sending: a watcher may take the message and go before we ask
     try:
-        sent = board.message(args.to, me, args.text, durable=args.durable)
+        to, there = macs.route(args.to, me, args.text)
+        if there:  # its chat is on another Mac
+            print(f"sent to {there['said']}@{there['name']}: {macs.send(to, there, me, args.text, args.durable)}.")
+            return 0
+        sent = board.message(to, me, args.text, durable=args.durable)
     except (OSError, ValueError) as exc:
-        print(f"refused: {exc}", file=sys.stderr)
+        print(f"refused: {exc}" + (macs.elsewhere(args.to) if isinstance(exc, board.NobodyHere) else ""), file=sys.stderr)
         return 1
     try:
-        posted, target = board.delivery(sent, args.to, me, args.text, durable=args.durable)
+        posted, target = board.delivery(sent, to, me, args.text, durable=args.durable)
     except (OSError, ValueError, TypeError) as exc:
         print(f"Delivery unverified ({sent.name}). Check the destination inbox before retrying. {exc}", file=sys.stderr)
         return 1
-    reached, name = posted.get("session"), args.to.strip()[len("project:"):]
+    reached, name = posted.get("session"), to[len("project:"):]
 
     def nudged(seat) -> str:
         try:
@@ -205,7 +220,7 @@ def cmd_msg(args) -> int:
     if args.wake and not reached:  # a kept message names no one session: each live session on the project is nudged, once
         how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or nudged(s)}" for s in board.sessions()
                        if s.project == name and s.reachable and s.session != me)
-    print(f"sent to {args.to}: {how}")
+    print(f"sent to {args.to}: {how}" + ("" if reached else macs.elsewhere(to)))
     if posted.get("assignment"):
         print(f"Assignment receipt {sent.name} in {args.to}.")
     return 0
@@ -861,10 +876,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("field")
     s.add_argument("value")
     s.set_defaults(fn=cmd_index)
-    s = sub.add_parser("who", help="list live sessions and claims")
+    s = sub.add_parser("who", help="list live sessions and claims, and the chats of the person's other Macs")
     s.add_argument("--all", action="store_true")
     s.set_defaults(fn=cmd_who)
-    s = sub.add_parser("msg", help="message a session id, short name or project:<id>")
+    sub.add_parser("carry", help="look once at the repositories that carry chat lists and messages between the person's Macs, as the "
+                   "schedule does").set_defaults(fn=cmd_carry)
+    s = sub.add_parser("msg", help="message a session id, short name or project:<id>, with @<Mac> after it for a chat on another Mac")
     s.add_argument("to")
     s.add_argument("text")
     s.add_argument("--durable", action="store_true", help="reach every session that works on the project")

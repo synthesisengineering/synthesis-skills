@@ -12,6 +12,7 @@ says how it was learned and when. Where a capability was not shown, the table sa
 | Claude Code | An event stream the harness holds (its monitor tool) for a bounded time, re-armed after that. | The tool's own description, 2026-11-11. |
 | Claude Code | A scheduled prompt (a timer or a cron job of the harness). Each firing is a model turn. | Read in a session's transcript: the turn is recorded as scheduled, not typed. |
 | Claude Code desktop | A turn delivered by another session of the same app. | The tool's own description, 2026-11-11. |
+| Claude Code | A hook that runs in the background (`asyncRewake`) and exits with code 2, which wakes an idle session at once. Where chats are messaged across Macs, synthesis leaves one behind at each turn's end, for `synthesis msg --wake`, `synthesis wake` and what another Mac sends. Claude Code stops after eight such wakes in a row with nothing typed. | Claude Code's hooks reference and its changelog for 2.1.333, read 2026-12-27. |
 | Codex | `codex queue --thread <id> --message <text>` stores a message for an existing session. An ended non-interactive session did not take it, and resuming one from the queue needs a local daemon. A live desktop thread: not shown. | Run against a throwaway session, codex-cli 0.167.0-alpha.4.1, 2026-11-11. |
 | Codex | Its own finished background command: not shown. | Not probed. |
 | Muse | `muse session-message` sends to a live session; `muse sessions` lists them. With no live session there was nothing to send to. | `muse sessions` printed an empty list, 2026-11-11. |
@@ -35,7 +36,7 @@ count). A timer and a turn from another session are not read: record those with 
 | One event: a message, a file, a check | `synthesis wait …` as a background shell task. It costs nothing while it polls and wakes the session when it exits. | `synthesis wait …` in the foreground, up to the tool's time limit, and say that the seat is held for that long; for longer, a wait the person or a peer ends with `synthesis msg --wake`. | The same as Codex until a wake of its own is shown. |
 | Several events, their number unknown | The harness's event stream over `synthesis wait run`, bounded and re-armed, with `synthesis wait note` so the board shows it. | Not shown. | Not shown. |
 | A clock time | The harness's timer, with `synthesis wait note`. Each firing is a model turn: say so, and prefer one long timer to many short ones. | Not shown. | Its scheduling tools; not probed. |
-| Waking an idle peer | The app's own session-to-session message. `synthesis msg --wake` has no command for it and says so. | `synthesis msg --wake`, which runs `codex queue`; the command is found on PATH or inside Codex's app. | `synthesis msg --wake`, which runs `muse session-message`. |
+| Waking an idle peer | The app's own session-to-session message. Where chats are messaged across Macs, `synthesis msg --wake` too; elsewhere it has no command for it and says so. | `synthesis msg --wake`, which runs `codex queue`; the command is found on PATH or inside Codex's app. | `synthesis msg --wake`, which runs `muse session-message`. |
 
 ## What a watcher costs
 
@@ -151,7 +152,7 @@ Where the config has `reply_watch`, the turn-end check holds a turn to this: a t
 person ends with one of the two, after the last such message, or the reply is sent back once. The check reads the
 line the command wrote, not the words of a shell command, so a statement made before the message went does not
 cover it. What it reads is in
-the guardrails' [reply check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.82.0/skills/synthesis-agent-guardrails/references/reply-and-provenance.md#a-message-to-a-person).
+the guardrails' [reply check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.0/skills/synthesis-agent-guardrails/references/reply-and-provenance.md#a-message-to-a-person).
 A draft is not such a message (the principal sends it, and nobody knows when), and neither is a calendar event, a
 ticket, a comment, a reaction, a share, a document, a file for the principal or a note to another session.
 

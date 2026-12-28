@@ -141,6 +141,10 @@ If a session already owns the records, contribute separately and contact it.
 
 ### Two machines working at once
 
+Claims stay on the machine where they were made. A chat on the other one is reached with
+`synthesis msg <address>@<Mac> "<text>"` where the principal's Macs carry messages
+([chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.0/skills/synthesis-machine-sync/references/chats-across-macs.md)), so settle there who writes what.
+
 Agree on the writer before starting parallel work. Each machine keeps its own
 checkout. Use distinct branches for implementation and divide the source paths
 between the sessions. The writer claims the project context, runs
@@ -524,7 +528,7 @@ At the first review after installation, have each identified chat reconcile its 
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
-On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.82.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
+On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
 
 **If the browser closed a tab first.** At task completion, finish your hold as usual. Check `synthesis tabs mine` for the original identity. The weekly reviewer can also discover a missing released tab across workspaces. It returns `reserve-missing` when the normal and popup inventories agree and all remaining tabs have native IDs from the same verified browser lifetime. This is a request to check the record. Leave the visible tabs untouched. Reserve only the missing identity. If another reader intervenes, leave that reader's hold in place. A successful reservation needs the new read below. A restart calls for retiring the old identity, and an uncertain profile leaves the record open.
 
@@ -553,7 +557,8 @@ Seven recorded misdeliveries (2026-08-19 through 2026-09-02, one of them the
 day after the resolver shipped) share one shape: an agent chose a target by a
 display name at the moment of sending. The protocol removes that moment.
 
-- An address is a session id, its short name, or `project:<id>`.
+- An address is a session id, its short name, or `project:<id>`. One on another of the principal's Macs ends in
+  `@<Mac>`, as `synthesis who` prints it.
   `synthesis msg <address> "<text>"` delivers to exactly one live session.
   Its next prompt shows up to five complete messages in order. If one exceeds
   1,500 characters, it and later messages stay unread. Run `synthesis inbox`

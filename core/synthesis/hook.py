@@ -5,9 +5,10 @@ session-start: register the session and re-inject the active project's brief
 board messages, brief a session whose project changed since its last brief
 (Muse runs session-start only when a session is created), and say how long ago
 the last turn ended after a pause. pre-tool-use: run the guards (R3). stop:
-record the turn's end, check the reply and the autopilot run. Each event
-reads one JSON payload on stdin and must finish fast (R8.1), so modules load
-only for the event that needs them.
+record the turn's end, check the reply and the autopilot run. idle: Claude
+Code's own, started in the background at a turn's end, to wake the chat for a
+message. Each event reads one JSON payload on stdin and, idle aside, must finish
+fast (R8.1), so modules load only for the event that needs them.
 """
 
 import contextlib
@@ -382,6 +383,9 @@ def user_prompt_submit(payload):
         if me:
             with contextlib.suppress(OSError):  # a board that takes no write costs a prompt nothing; a session's start names it
                 board.touch(session_id, prompted=time.time())  # a turn begins: a wake queued from now on waits behind it
+        if (paths.state() / "macs" / "told").is_dir():  # what became of its messages to chats on the other Macs
+            from synthesis import macs
+            notes += macs.arrived(session_id)
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
             from synthesis import project
@@ -688,14 +692,29 @@ def _asked_wakes() -> None:
                     wait.unwoken(sender, target, str(exc))
 
 
+def idle(payload) -> int:
+    """Watch for a wake beside an idle Claude Code chat (`wait.idle`), on a Mac that carries messages to another: 2 wakes it.
+    A run with no person at it has nobody to wait for, and a fault here costs the chat nothing."""
+    from synthesis import paths
+    if not (paths.install_dir() / "macs.json").exists() or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        return 0
+    try:
+        from synthesis import wait
+        return wait.idle(paths.session_id(payload))
+    except Exception:
+        return 0
+
+
 def main(argv):
     event = argv[1] if len(argv) > 1 else ""
-    if os.environ.get("SYNTHESIS_JUDGE_RUN") and event in ("session-start", "user-prompt-submit", "stop"):
+    if os.environ.get("SYNTHESIS_JUDGE_RUN") and event in ("session-start", "user-prompt-submit", "stop", "idle"):
         return 0  # inside the judge's own run (judge.MARKER): nothing to brief, record or judge, so a verdict is never judged; the guard still guards
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except json.JSONDecodeError:
         payload = {}
+    if event == "idle":
+        return idle(payload)
     if event == "session-start":
         try:  # the first install only: an installed runtime is replaced only by the release tool, from a verified clone
             from synthesis import install

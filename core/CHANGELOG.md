@@ -4,6 +4,21 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.83.0] - 2026-12-27
+
+Each Mac had a board of its own, so a chat on one could neither see nor reach a chat on another. What one had to tell the other, you carried by hand. From this release on the chats on your Macs see and message each other, in Claude Code, Codex and Muse.
+
+### Added
+
+- `synthesis who` lists the chats on your other Macs below this Mac's own: what each works on, in which app, and when it was last active. `synthesis msg <address>@<Mac> "<text>"` messages one of them. The message arrives within about two minutes, and the chat that gets it wakes to read it. The chat that sent it learns at its next prompt that it arrived, or at once why it could not. While a Mac sleeps or is offline a message waits, and it arrives once, when that Mac is back.
+- You turn this on once on each Mac, with the name you call that Mac by: `setup.py macs --name Home`. The messages travel through private Git repositories that you have already, one for each workspace, and a workspace's words go through no other. They lie beside the branches, so no clone or pull brings them, and a message is taken out as soon as the other Mac has it. A small background job looks there once a minute, and macOS tells you about that job once. `setup.py macs --remove` turns it off. What travels, what does not and the limits are in [Chats on another Mac](skills/synthesis-machine-sync/references/chats-across-macs.md).
+- An idle Claude Code chat can be woken where this is on. A small watcher stays behind when its turn ends, so `synthesis msg --wake` and `synthesis wake` now reach a Claude Code chat as they reach one in Codex or Muse, on the same Mac too. After eight wakes in a row with nothing typed, Claude Code stops waking a chat, and it reads its messages at your next prompt.
+- `synthesis doctor` has a line on the other Macs where this is on: when each was last heard from, and what is wrong where nothing goes through.
+
+### Fixed
+
+- Setting up the hourly copy of conversations or the weekday reminder again no longer fails while the run before it is still ending. macOS gives a job's name back only a moment after it was asked to, and setup now waits for that.
+
 ## [5.82.0] - 2026-12-27
 
 Agents could work on a project for weeks, finding things to fix in their own work and fixing them, and ship nothing. The check that was to stop this counted labels that the agent wrote itself, and it never stopped one. From this release on a project has a finish line, and a program holds every chat to it.

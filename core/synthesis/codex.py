@@ -124,10 +124,13 @@ def codex_user_declaration(plugin_hooks: dict) -> dict:
     (A47): every group as the plugin writes it, and each command as the plugin writes it where it runs the stable hook as
     its program (the guard's ends so that one that cannot start or crashes is exit 2 with a reason, 5.21.0). The plugin's
     session start runs a wrapper, so that a first run can install the runtime; a user-level hook has no folder to name,
-    and setup has installed the runtime by then, so that one is the stable hook alone."""
+    and setup has installed the runtime by then, so that one is the stable hook alone. A handler that wakes its chat
+    (`asyncRewake`) is Claude Code's own: Codex would wait on it at each turn's end, and `codex queue` wakes its chats."""
+    def runs(group: dict) -> list:
+        return [hook for hook in group.get("hooks") or [] if not hook.get("asyncRewake")]
     return {event: [{**group, "hooks": [{**hook, "command": hook["command"] if calls_stable_hook(event, hook.get("command"))
-        else f'"{STABLE_HOOK}" {EVENTS[event]}'} for hook in group.get("hooks") or []]}
-        for group in groups or []] for event, groups in (plugin_hooks.get("hooks") or {}).items() if event in EVENTS}
+        else f'"{STABLE_HOOK}" {EVENTS[event]}'} for hook in runs(group)]}
+        for group in groups or [] if runs(group)] for event, groups in (plugin_hooks.get("hooks") or {}).items() if event in EVENTS}
 
 
 def _declared(group: dict) -> dict:

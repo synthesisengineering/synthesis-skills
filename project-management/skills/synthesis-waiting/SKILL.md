@@ -6,7 +6,7 @@ depends_on:
   - synthesis-project-management
 metadata:
   author: "Rajiv Pant"
-  version: "1.4.0"
+  version: "1.5.0"
   format: v5
   category: project-management
 ---
@@ -39,7 +39,7 @@ Waiting for an expected event is a task. A board message, a finished job or a pe
 ## The commands
 
 ```bash
-synthesis wait message [--from <session|short|project:id>] [--for 30m] [--every 2s]
+synthesis wait message [--from <session|short|project:id>[@<Mac>]] [--for 30m] [--every 2s]
 synthesis wait file <path> [--for 30m] [--every 2s]
 synthesis wait run [--every 30s] [--for 30m] -- <command>
 synthesis wait checks <the address of a pull request or a run on GitHub> [--for 3h] [--every 30s]
@@ -52,6 +52,7 @@ synthesis msg <to> "<text>" [--wake]
 synthesis wake <to>
 ```
 
+`<to>` is a session, its short name or `project:<id>`, on this Mac or, as `kbzovv@Home`, on another one of the principal's (`synthesis-machine-sync`, references/chats-across-macs.md).
 What each form prints, its exit codes, and what it starts and stops: [references/commands.md](references/commands.md).
 At its bound every wait exits 3, with `nothing arrived in <how long>: still waiting for <what>` on stderr.
 

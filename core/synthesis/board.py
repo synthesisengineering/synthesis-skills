@@ -77,6 +77,10 @@ class AddressError(ValueError):
     pass
 
 
+class NobodyHere(AddressError):
+    """The address names nothing on this Mac: it may be meant for a chat on another (`macs.elsewhere`)."""
+
+
 def _session_file(session_id: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in session_id)
     if not safe:
@@ -323,9 +327,9 @@ def resolve(address: str, *, exclude: str = "") -> Session:
     if matches:
         raise AddressError(f"{address!r} names only stale sessions; nothing was sent:{_describe(matches)}")
     others = [s for s in pool if s.reachable]
-    raise AddressError(f"{address!r} names no live session; nothing was sent. Addresses are a session id, "
-                       "its short name or project:<id> (display names and titles are not addresses). "
-                       + (f"Live sessions:{_describe(others)}" if others else "No other session is live."))
+    raise NobodyHere(f"{address!r} names no live session; nothing was sent. Addresses are a session id, "
+                     "its short name or project:<id> (display names and titles are not addresses). "
+                     + (f"Live sessions:{_describe(others)}" if others else "No other session is live."))
 
 
 def _box(address: str) -> Path:
@@ -333,8 +337,9 @@ def _box(address: str) -> Path:
     return paths.board() / "messages" / safe
 
 
-def _post(box: str, data: dict) -> Path:
-    path = _box(box) / f"{time.time_ns()}-{os.getpid()}.json"
+def _post(box: str, data: dict, message_id: str = "") -> Path:
+    """A message in a box, under an id of its own or the one it was sent by on another Mac (`macs`)."""
+    path = _box(box) / f"{message_id or f'{time.time_ns()}-{os.getpid()}'}.json"
     paths.write_json(path, {**data, "at": time.time()})
     return path
 
@@ -342,6 +347,16 @@ def _post(box: str, data: dict) -> Path:
 def notify(session_id: str, sender: str, text: str) -> Path:
     """A notice to one exact session id, live or stale: used when taking over or releasing its claims."""
     return _post(session_id, {"to": session_id, "from": sender, "text": text})
+
+
+def once(sender: str, target: str, text: str) -> None:
+    """Refuse the same text to a second chat within the hour: that is a broadcast."""
+    mark = paths.board() / "sent" / _session_file(sender).stem / hashlib.sha256(text.strip().encode("utf-8", "replace")).hexdigest()[:24]
+    earlier = paths.read_json(mark)
+    if earlier.get("to", target) != target and time.time() - earlier.get("at", 0) < BROADCAST_SECONDS:
+        raise AddressError(f"the same text already went to {earlier['to']}; sending it to {target} "
+                           "too is a broadcast. Address the project with a durable message instead.")
+    paths.write_json(mark, {"to": target, "at": time.time()})
 
 
 def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
@@ -368,7 +383,7 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
         if not name:
             raise AddressError("a durable message goes to project:<id>")
         if project.find(name) is None and not any(s.project == name for s in sessions()):
-            raise AddressError(f"no project named {name!r} is on the board or in the knowledge roots; nothing was sent")
+            raise NobodyHere(f"no project named {name!r} is on the board or in the knowledge roots; nothing was sent")
         if tracked:
             return assignments.deliver(sender, to, text)
         return _post(to, {"to": to, "from": sender, "text": text, "durable": True})
@@ -380,13 +395,7 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
     if text.startswith("Acknowledged assignment "):
         from synthesis import assignments
         acknowledgment = assignments.acknowledgment(sender, target.session, text)
-    digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:24]
-    mark = paths.board() / "sent" / _session_file(sender).stem / digest
-    earlier = paths.read_json(mark)
-    if earlier.get("to", target.session) != target.session and time.time() - earlier.get("at", 0) < BROADCAST_SECONDS:
-        raise AddressError(f"the same text already went to {earlier['to']}; sending it to {target.session} "
-                           "too is a broadcast. Address the project with a durable message instead.")
-    paths.write_json(mark, {"to": target.session, "at": time.time()})
+    once(sender, target.session, text)
     return _post(target.session, {"to": to, "session": target.session, "from": sender, "text": text, **acknowledgment})
 
 
@@ -413,10 +422,23 @@ def delivery(file: Path, to: str, sender: str, text: str, *, durable: bool):
     return posted, target
 
 
+def author(sender: str) -> str:
+    """A sender by its short name, with its Mac where it is on another (`<session>@<Mac>`)."""
+    session, _, mac = sender.partition("@")
+    return short_name(session) + (f"@{mac}" if mac else "")
+
+
 def message_heading(message: dict) -> str:
-    """Give a receiving chat the same assignment ID in its prompt and inbox."""
+    """Give a receiving chat the same assignment ID in its prompt and inbox, and, of a chat on another Mac, what it works on,
+    when it wrote and how to answer it."""
     receipt = f" (assignment receipt {message['id']})" if message.get("assignment") is True else ""
-    return f"from {message['from']} to {message['to']}{receipt}"
+    far = message.get("far")
+    if not isinstance(far, dict) or "@" not in message["from"]:
+        return f"from {message['from']} to {message['to']}{receipt}"
+    who, at = author(message["from"]), far.get("at")
+    sent = time.strftime(", sent %b %d %H:%M", time.localtime(at)) if type(at) in (int, float) and 0 < at < time.time() + 86400 else ""
+    return (f"from {who} (project {str(far.get('project') or '-')[:80]}, {str(far.get('harness') or 'harness ?')[:80]}, on another Mac{sent}) "
+            f"to {message['to']}, answered with `synthesis msg {who} \"...\"`")
 
 
 AUTOPILOT_WAKE = "Autopilot wake for the plan at "  # how a run's scheduled prompt begins (synthesis-autopilot's wake_prompt)
