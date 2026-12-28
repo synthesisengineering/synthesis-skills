@@ -644,6 +644,32 @@ def check_sessions_export(plist: Path, stamp: Path, now: float = 0, run=subproce
     return Check("ok", "sessions export", f"every hour; the last one finished {age * 60:.0f} min ago")
 
 
+def check_macs(plist: Path, run=subprocess.run, command: Path = None) -> list:
+    """The messages between the person's Macs, where setup turned them on: this install's own schedule is loaded and looks,
+    and no repository has failed it for half an hour. Then when each other Mac was last heard from."""
+    from synthesis import macs
+    own, look = macs.setting(), paths.read_json(macs._at("look.json"))
+    how, command = "python3 <synthesis-onboarding>/scripts/setup.py macs", command or paths.home() / "bin" / "synthesis"
+
+    def fail(why: str) -> list:
+        return [Check("fail", "other Macs", why)]
+    if not own:
+        return fail(f"{_short(plist)} is there, and this Mac has no name to carry messages for ({how} --name <what you call this Mac>, "
+                    "or --remove)") if plist.exists() else []
+    if not plist.exists() or run(["launchctl", "print", f"gui/{os.getuid()}/{plist.stem}"], capture_output=True, text=True).returncode:
+        return fail(f"{_short(plist)} is {'not loaded' if plist.exists() else 'not there'}, so nothing carries messages between Macs ({how})")
+    if not install.runs_only(plist, command):
+        return fail(f"{_short(plist)} runs a command that is not this install's {_short(command)} ({how}, which sets that schedule aside)")
+    if macs.unlooked() > 900:
+        log = _short(Path((install.job_logs(plist) or ["the log its file names"])[0]))
+        return fail(f"loaded, and {'its last look was ' + macs.ago(look['at']) if look.get('at') else 'no look has finished yet'}: read {log}")
+    failed, late = look.get("failed") or {}, [ws for ws, looks in (look.get("missed") or {}).items() if looks >= 30]
+    if failed.get("") or late:
+        return fail(failed.get("") or "nothing has gone through for half an hour or more: " + "; ".join(f"{ws} ({failed.get(ws)})" for ws in late))
+    return [Check("ok", "other Macs", f"this one is {own['name']}; " + (", ".join(f"{o['name']} was last heard from {macs.ago(o['at'])}" for o in macs.others())
+                                                                       or "no other has been heard from yet"))]
+
+
 def check_job_logs(agents: Path, home: Path) -> list:
     """The schedules of synthesis whose log lies in /tmp, where both were written until 2026-12-24: a sandboxed chat's
     shell may put a link there, and launchd opens the log with the account's full access (H1)."""
@@ -2291,6 +2317,7 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
         checks.append(check_sessions_export(Path.home() / "Library" / "LaunchAgents" / "com.synthesis.sessions-export.plist",
                                             home / "sessions" / ".state" / "export.json", command=home / "bin" / "synthesis"))
         checks += check_job_logs(Path.home() / "Library" / "LaunchAgents", home)
+        checks += check_macs(Path.home() / "Library" / "LaunchAgents" / "com.synthesis.carry.plist", command=home / "bin" / "synthesis")
         try:
             fetching = paths.config()
         except (OSError, ValueError):

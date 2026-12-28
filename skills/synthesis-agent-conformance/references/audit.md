@@ -97,6 +97,10 @@ there with no item here fails:
   has made one within a day;
 - `schedule logs`: neither the hourly copy nor the weekday nudge writes its log in `/tmp`, where a
   sandboxed chat's shell can put a link in the log's place; named only where one does;
+- `other Macs`: only where setup turned on messages between the principal's Macs (`setup.py macs`): the schedule is this
+  install's own, loaded, and has looked within the last fifteen minutes that this Mac was awake; no repository failed it
+  for half an hour, with git's reason where one did; this is the Mac that was set up; and when each other Mac was last
+  heard from;
 - `harnesses`: at least one of the three harnesses was found on this Mac;
 - `<harness> plugin`, `<harness> package`, `<harness> hooks`: per harness, the plugin
   installed and enabled, its code equal to the runtime (never a version label), all four

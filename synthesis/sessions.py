@@ -1853,25 +1853,37 @@ def _git(repo: Path, *args: str, stdin_text: str | None = None, index: Path | No
     return subprocess.run(["git", "-C", str(repo), *args], input=stdin_text, env=env, capture_output=True, text=True, errors="replace", timeout=900)
 
 
-def _fetch_one(repo: str) -> str:
-    """`git fetch` in one checkout: "" or why it failed. It writes no FETCH_HEAD (a person's `git pull` reads theirs),
-    runs no maintenance after, and asks nothing: no terminal prompt, no credential window, ssh in batch mode unless
-    the person set an ssh command of their own."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never"}
-    try:
-        own = "GIT_SSH_COMMAND" in os.environ or subprocess.run(["git", "-C", repo, "config", "--get", "core.sshCommand"],
-                                                                capture_output=True, timeout=30).stdout.strip()
-        env.update({} if own else {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes"})
-        done = subprocess.run(["git", "-C", repo, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "credential.interactive=false",
-                               "fetch", "--quiet", "--no-write-fetch-head"], capture_output=True, timeout=120,
-                              stdin=subprocess.DEVNULL, env=env)
-        said = [line.strip() for line in done.stderr.decode("utf-8", "replace").splitlines() if line.strip()]
-        why = "" if done.returncode == 0 else next((line for line in said if line.startswith(("fatal:", "error:"))),
-                                                   said[-1] if said else f"exit {done.returncode}")
-    except (OSError, subprocess.SubprocessError) as exc:
-        why = str(exc)
+UNATTENDED = ("-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "credential.interactive=false")  # git where nobody watches: no upkeep after, no question
+
+
+def unattended(repo: str = os.sep) -> dict:
+    """The environment of a git that asks nothing: no terminal prompt, no credential window, ssh in batch mode unless the
+    person set an ssh command of their own."""
+    own = "GIT_SSH_COMMAND" in os.environ or subprocess.run(["git", "-C", repo, "config", "--get", "core.sshCommand"],
+                                                            capture_output=True, timeout=30).stdout.strip()
+    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never",
+            **({} if own else {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes"})}
+
+
+def git_said(done) -> str:
+    """Why a git failed, in its own words and one line; "" where it did not."""
+    said = [line.strip() for line in done.stderr.decode("utf-8", "replace").splitlines() if line.strip()]
+    return _brief("" if done.returncode == 0 else next((line for line in said if line.startswith(("fatal:", "error:"))),
+                                                       said[-1] if said else f"exit {done.returncode}"))
+
+
+def _brief(why: str) -> str:
     why = re.sub(r"//[^/@\s]+@", "//", why)  # a remote's address can carry a credential
     return why if len(why) <= 200 else why[:97] + " … " + why[-100:]
+
+
+def _fetch_one(repo: str) -> str:
+    """`git fetch` in one checkout: "" or why it failed. It writes no FETCH_HEAD (a person's `git pull` reads theirs)."""
+    try:
+        return git_said(subprocess.run(["git", "-C", repo, *UNATTENDED, "fetch", "--quiet", "--no-write-fetch-head"], capture_output=True,
+                                       timeout=120, stdin=subprocess.DEVNULL, env=unattended(repo)))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _brief(str(exc))
 
 
 def fetch() -> list:

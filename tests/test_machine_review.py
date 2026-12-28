@@ -253,6 +253,20 @@ def test_a_schedule_that_logs_in_tmp_is_named_with_the_line_that_writes_it_again
     assert _steps(report) == [("agent-with-code", f"python3 -s {setup} plugin --sessions-export", ["F1"])]
 
 
+def test_the_look_between_macs_is_mended_by_the_setup_that_turned_it_on(machine):
+    """Its schedule is read by the doctor's own check, once; a repository that does not answer is a sign-in of the person's."""
+    from synthesis import macs
+    plist = Path.home() / "Library" / "LaunchAgents" / f"{review.CARRY}.plist"
+    _schedule(plist, machine.synthesis / "bin" / "synthesis")
+    paths.write_json(paths.install_dir() / "macs.json", {"name": "Travel", "machine": "x", "through": {"personal": "/x.git"}})
+    report = review.review(run=machine.run, platform="darwin")
+    assert _rows(report) == [("fail", "schedules", "other Macs")] and "is not loaded" in report["findings"][0]["detail"]
+    assert [(s["who"], s["do"].rsplit("/", 1)[-1]) for s in report["plan"]] == [("agent-with-code", "setup.py macs")]
+    paths.write_json(macs._at("look.json"), {"at": time.time(), "awake": macs._awake(), "failed": {"personal": "sign in"}, "missed": {"personal": 60}})
+    report = review.review(run=_launchd({EXPORT, review.CARRY}), platform="darwin")
+    assert _rows(report) == [("fail", "schedules", "other Macs")] and [s["who"] for s in report["plan"]] == ["principal"]
+
+
 def test_the_mail_purges_schedule_is_mended_by_its_own_installer(machine):
     _schedule(Path.home() / "Library" / "LaunchAgents" / f"{review.PURGE}.plist", "/nowhere/python3")
     report = review.review(run=machine.run, platform="darwin")

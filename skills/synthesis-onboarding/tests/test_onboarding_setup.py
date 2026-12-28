@@ -1434,6 +1434,137 @@ def test_the_export_schedule_before_install_says_what_to_run_first():
         setup.register_sessions_export()
 
 
+# ---- messages between the person's Macs --------------------------------------------------------------------------------
+# 2026-12-27: a message to a chat on the person's other Mac was carried by hand. Setup gives this Mac its name, keeps the
+# private repositories that carry, and schedules the look; what it cannot do is said at once.
+
+@pytest.fixture
+def carried(day_end, tmp_path, monkeypatch):
+    """The runtime installed, two private repositories (here on this disk) that keep the conversations of two workspaces,
+    and launchd's part of a schedule's first run done in this process. `carried.log` is what launchctl was asked."""
+    from types import SimpleNamespace
+    from synthesis import macs, paths
+    through, checkouts = {}, {}
+    for name in ("personal", "client"):
+        through[name], checkouts[name] = str(tmp_path / f"{name}.git"), str(tmp_path / "sessions" / name)
+        subprocess.run(["git", "init", "--bare", "--quiet", through[name]], check=True)
+        subprocess.run(["git", "init", "--quiet", checkouts[name]], check=True)
+        subprocess.run(["git", "-C", checkouts[name], "remote", "add", "origin", through[name]], check=True)
+    (paths.home() / "config.json").write_text(json.dumps({"sessions_repos": checkouts}))  # in the person's own order
+    monkeypatch.setattr(macs, "machine", lambda: "this-one")
+    load = setup._load
+    monkeypatch.setattr(setup, "_load", lambda plist: (load(plist), macs.look()))
+    return SimpleNamespace(through=through, log=day_end, macs=macs, paths=paths, tmp=tmp_path)
+
+
+def references(address) -> list:
+    return subprocess.run(["git", "-C", address, "for-each-ref", "--format=%(refname)"], capture_output=True, text=True).stdout.split()
+
+
+def test_setup_turns_on_messages_between_macs_and_says_what_the_first_look_found(carried):
+    import plistlib
+    lines = setup.register_macs("Travel")
+    home, plist = setup.install._home(), setup._carry_plist()
+    assert carried.macs.setting() == {"name": "Travel", "machine": "this-one", "through": carried.through, "first": "personal"}
+    spec, outgoing = plistlib.loads(plist.read_bytes()), carried.paths.board() / "outgoing"
+    assert spec["ProgramArguments"] == [str(home / "bin" / "synthesis"), "carry"] and setup.install.runs_only(plist, home / "bin" / "synthesis")
+    assert spec["StartInterval"] == 60 and spec["RunAtLoad"] is True and spec["WatchPaths"] == [str(outgoing)] and outgoing.is_dir()
+    assert spec["EnvironmentVariables"]["SYNTHESIS_HOME"] == str(home) and "/opt/homebrew/bin" in spec["EnvironmentVariables"]["PATH"].split(":")
+    assert set(setup.install.job_logs(plist)) == {str(Path.home() / "Library" / "Logs" / "synthesis" / "com.synthesis.carry.log")}
+    assert [line.split()[0] for line in calls(carried.log)] == ["bootout", "bootstrap"] and calls(carried.log)[-1].endswith(str(plist))
+    assert "macs: this Mac is Travel to the others" in lines[0] and "the first look read every one of them" in lines[1]
+    assert lines[-1] == "No other Mac has been heard from yet. This one is set up as Travel."
+    assert all(len(references(address)) == 1 and "/board/travel/" in references(address)[0] for address in carried.through.values())
+
+
+def test_setup_run_again_keeps_the_name_and_the_repositories_and_loads_the_schedule_anew(carried):
+    setup.register_macs("Travel", ", ".join(f"{name}={carried.through[name]}" for name in ("personal", "client")))
+    kept = carried.macs.setting()
+    setup._carry_plist().unlink()
+    assert "this Mac is Travel" in setup.register_macs()[0] and setup._carry_plist().exists()
+    assert carried.macs.setting() == kept and kept["first"] == "personal"  # the first one named, whatever the file's order
+    setup.register_macs(through=f"client={carried.through['client']}")
+    assert carried.macs.setting()["first"] == "client" and not references(carried.through["personal"])
+
+
+def test_setup_says_what_it_would_turn_on_and_changes_nothing(carried):
+    [said] = setup.register_macs("Travel", dry_run=True)
+    assert "would call this Mac Travel" in said and carried.through["client"] in said
+    assert not carried.macs.setting() and not setup._carry_plist().exists() and not calls(carried.log)
+
+
+@pytest.mark.parametrize("name, through, why", [
+    ("", "", "give this Mac the name you call it by"), ("My Mac", "", "is no name for a Mac here"),
+    ("Travel", "personal=https://me:secret@example.com/x.git", "holds a password"), ("Travel", "personal=/nowhere/x.git", "git cannot read /nowhere/x.git")])
+def test_what_cannot_carry_is_refused_before_anything_is_kept(carried, name, through, why):
+    with pytest.raises((setup.SetupError, ValueError), match=why):
+        setup.register_macs(name, through)
+    assert not carried.macs.setting() and not setup._carry_plist().exists() and not calls(carried.log)
+
+
+def test_a_mac_with_no_private_repository_is_asked_for_one(carried):
+    carried.paths.write_json(carried.paths.home() / "config.json", {})
+    with pytest.raises(setup.SetupError, match="no private repository is known"):
+        setup.register_macs("Travel")
+
+
+def test_a_first_look_that_fails_or_never_comes_is_said_at_once(carried, monkeypatch):
+    """What cannot work must be known when it is turned on: a schedule's own environment is not the one setup ran in."""
+    def broken(plist):
+        os.rename(carried.through["client"], carried.through["client"] + ".gone")
+        carried.macs.look()
+    monkeypatch.setattr(setup, "_load", broken)
+    with pytest.raises(setup.SetupError, match="its first look failed.*client: "):
+        setup.register_macs("Travel")
+    os.rename(carried.through["client"] + ".gone", carried.through["client"])
+    monkeypatch.setattr(setup, "_load", lambda plist: None)
+    with pytest.raises(setup.SetupError, match="no look has finished in 0 seconds: read .*com.synthesis.carry.log"):
+        setup.register_macs("Travel", limit=0.3)
+
+
+def test_turning_it_off_takes_this_mac_from_the_others_lists_and_keeps_another_installs_schedule(carried):
+    assert setup.unregister_macs() == []
+    setup.register_macs("Travel")
+    plist = setup._carry_plist()
+    assert setup.unregister_macs(dry_run=True)[0].startswith("would remove") and plist.exists() and carried.macs.setting()
+    said = setup.unregister_macs()
+    assert said[0].startswith("removed the schedule") and said[1:] == ["took Travel off the other Macs' lists"]
+    assert not plist.exists() and not carried.macs.setting() and calls(carried.log)[-1].startswith("bootout gui/")
+    assert not any(references(address) for address in carried.through.values())
+    plist.write_text("<plist><dict><key>ProgramArguments</key><array><string>/other/synthesis</string><string>carry</string></array></dict></plist>")
+    assert setup.unregister_macs()[0].startswith("kept") and plist.exists()
+    assert any(line.startswith("archived another install's schedule") for line in setup.register_macs("Travel"))
+
+
+def test_macs_is_a_command_of_its_own_and_uninstall_ends_it(carried, monkeypatch, capsys):
+    assert setup.main(["macs", "--name", "Travel", "--no-launchctl"]) == 0
+    said = capsys.readouterr().out
+    assert "not loaded" in said and setup.RESTART not in said and not calls(carried.log)
+    assert setup.main(["macs", "--remove"]) == 0 and "took Travel off" in capsys.readouterr().out
+    assert setup.main(["macs", "--remove"]) == 0 and "nothing to remove" in capsys.readouterr().out
+    assert setup.main(["macs"]) == 1 and "stopped: macs: give this Mac the name" in capsys.readouterr().out
+    setup.register_macs("Travel")
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: None)
+    assert setup.main(["uninstall"]) == 0 and "removed the schedule of messages between Macs" in capsys.readouterr().out
+    assert not setup._carry_plist().exists()
+
+
+@pytest.mark.parametrize("answers, tries", [([5, 37, 0], 3), ([0], 1), ([5, 5, 5, 5], 4), ([112], 1)])
+def test_a_label_whose_last_run_is_still_ending_is_asked_for_again(monkeypatch, answers, tries):
+    """`launchctl bootout` returns before the run it ends is gone, and `bootstrap` answers 5 or 37 until then: a look runs
+    for a few seconds of every minute, so setup run again met one."""
+    asked, waits = [], []
+    monkeypatch.setattr(setup.time, "sleep", waits.append)
+    monkeypatch.setattr(setup, "run", lambda argv, timeout=300: asked.append(argv[1]) or subprocess.CompletedProcess(
+        argv, 0 if argv[1] == "bootout" else answers[len(asked) - 2], "", "it said why"))
+    if answers[-1]:
+        with pytest.raises(setup.SetupError, match="could not load .*it said why"):
+            setup._load(Path("/x/com.synthesis.carry.plist"))
+    else:
+        setup._load(Path("/x/com.synthesis.carry.plist"))
+    assert asked == ["bootout"] + ["bootstrap"] * tries
+
+
 # ---- the guard's hooks in Codex's own hooks file, the only copy there (A47) ------------------------------------------
 # Codex ties its approval of a plugin's hooks to the plugin's files, so after every release it ran none of a plugin's
 # hooks until they were approved again; a hook declared in its own hooks.json is trusted by its declaration alone
@@ -1467,9 +1598,10 @@ def codex_home(tmp_path, monkeypatch, config="", hooks=None):
 
 
 def plugin_keys(hooks=PLUGIN_HOOKS, plugin=PLUGIN_ID):
-    """Codex's state key for each of the plugin's own hooks: its id, the file, the event, the group and the hook."""
-    return [f"{plugin}:hooks/hooks.json:{setup.doctor._snake(event)}:{gi}:{hi}"
-            for event, groups in hooks["hooks"].items() for gi, group in enumerate(groups) for hi, _ in enumerate(group["hooks"])]
+    """Codex's state key for each of the plugin's own hooks: its id, the file, the event, the group and the hook. The watcher
+    of an idle chat, which Codex is never given, came long after the releases that left such keys."""
+    return [f"{plugin}:hooks/hooks.json:{setup.doctor._snake(event)}:{gi}:{hi}" for event, groups in hooks["hooks"].items()
+            for gi, group in enumerate(groups) for hi, hook in enumerate(group["hooks"]) if not hook.get("asyncRewake")]
 
 
 def switched(keys) -> str:
@@ -1540,7 +1672,9 @@ def test_setup_declares_the_plugins_four_hooks_in_codexs_own_file(tmp_path, monk
     assert found["PreToolUse"][0] == {"matcher": "Bash", "hooks": [mine]}            # the person's own, kept where they were
     assert found["Notification"] == [{"hooks": [mine]}]
     for event, groups in PLUGIN_HOOKS["hooks"].items():
+        groups = [g for g in groups if not g["hooks"][0].get("asyncRewake")]  # what wakes an idle chat is Claude Code's alone
         ours = found[event][-len(groups):]
+        assert len(found[event]) == len(groups) + (event == "PreToolUse")
         if event == "SessionStart":  # the plugin's names its own folder so a first run can install the runtime; setup has
             assert ours == [{**g, "hooks": [{**h, "command": f"{STABLE} session-start"} for h in g["hooks"]]} for g in groups]
         else:                        # installed it, so the user-level one calls the stable path alone; each other is the

@@ -3,7 +3,7 @@ while it runs it holds a record on the board. A seat told to expect something en
 since a board message reaches a session only when a prompt is submitted; its first watcher then read the inbox,
 which marks what it prints, and waited half an hour on mail addressed to a project its session was not bound to.
 
-    synthesis wait message [--from <session|short|project:id>] [--for 30m] [--every 2s]
+    synthesis wait message [--from <session|short|project:id>[@<Mac>]] [--for 30m] [--every 2s]
     synthesis wait file <path> [--for 30m] [--every 2s]
     synthesis wait run [--every 30s] [--for 30m] -- <command>
     synthesis wait checks <the address of a pull request or a run on GitHub> [--for 3h] [--every 30s]
@@ -106,11 +106,17 @@ def live(session_id: str = "") -> list[dict]:
 
 
 def sent_by(message: dict, sender: str) -> bool:
-    """Whether a message is from the sender a wait names: a session id, its short name or project:<id>."""
-    author = str(message.get("from", ""))
-    if sender.startswith("project:"):
-        return getattr(board.load(author), "project", "") == sender[len("project:"):]
-    return not sender or sender in (author, board.short_name(author))
+    """Whether a message is from the sender a wait names: a session id, its short name or project:<id>, on any Mac, or with
+    `@<Mac>` on that one alone (`@<Mac>` by itself: any chat there)."""
+    author, _, mac = str(message.get("from", "")).partition("@")
+    name, _, there = sender.partition("@")
+    if there and there.lower() != mac.lower():
+        return False
+    if name.startswith("project:"):
+        far = message.get("far")
+        works_on = far.get("project") if mac and isinstance(far, dict) else getattr(board.load(author), "project", "")
+        return works_on == name[len("project:"):]
+    return not name or name in (author, board.short_name(author))
 
 
 def unread(session_id: str, sender: str = "") -> list[dict]:
@@ -118,13 +124,14 @@ def unread(session_id: str, sender: str = "") -> list[dict]:
     return [m for m in board.inbox(session_id, me.project if me else "") if sent_by(m, sender)]
 
 
-def watching(session_id: str, sender: str, held: list | None = None) -> str:
+def watching(session_id: str, sender: str, held: list | None = None, far: dict | None = None) -> str:
     """What a live watcher of that session does with a message this sender's would end, said with how often it looks
     (2026-11-12: "within seconds" was printed for one that looked every five minutes); "" when it has none. `held` is
-    the waits as they stood before the message was sent: a watcher that has taken it since is still the one that will."""
+    the waits as they stood before the message was sent: a watcher that has taken it since is still the one that will.
+    `far` is what a message from another Mac says of its sender."""
     waits = [w for w in held if w.get("session", session_id) == session_id] if held is not None else live(session_id)
     every = min((w["every"] for w in waits if w.get("every") and w["what"].startswith("a message")
-                 and sent_by({"from": sender}, w.get("from", ""))), default=0)
+                 and sent_by({"from": sender, "far": far}, w.get("from", ""))), default=0)
     return "it is watching and " + ("wakes within seconds" if every < 10 else f"checks every {said(every)}") if every else ""
 
 
@@ -133,17 +140,67 @@ def unwoken(sender: str, session_id: str, why: str) -> None:
     board.notify(sender, session_id, f"Your wake did not reach this session ({why}). It reads your message at its next prompt.")
 
 
+def _idle(session_id: str) -> Path:
+    """The mark of the watcher an idle Claude Code chat last left (`idle`), in `state/`, where no sandboxed shell writes."""
+    return paths.state() / "idle" / board._session_file(session_id).name
+
+
+def idle(session_id: str, every: float = 15.0, settle: float = 2.0) -> int:
+    """Wait beside an idle Claude Code chat for a wake, since no command wakes one from outside: the background half of its
+    turn's end (hooks.json, `asyncRewake`), whose exit of 2 wakes the chat with what stands on stderr. 0 where there is no more
+    to wait for: a turn began, whose end leaves a watcher of its own, a later one took over, or the chat was closed. A wake
+    that is left (`board.claim_wake`) is seen at once, where the system tells of a change in a folder; else within two seconds."""
+    import select
+    mark, me, began, parent, left = _idle(session_id), os.getpid(), time.time(), os.getppid(), board._wake(session_id)
+    paths.write_json(mark, {"pid": me, "at": began})
+    with paths.within(left) as folder:
+        told = select.kqueue() if hasattr(select, "kqueue") else None
+        if told:
+            told.control([select.kevent(folder, select.KQ_FILTER_VNODE, select.KQ_EV_ADD | select.KQ_EV_CLEAR, select.KQ_NOTE_WRITE)], 0)
+        time.sleep(settle)  # that the turn ended is recorded first (`hook.stop`)
+        while True:
+            seat = board.load(session_id)
+            if paths.read_json(mark).get("pid") != me or os.getppid() != parent or (seat and seat.prompted > began):
+                return 0
+            goes_on = seat and seat.prompted > seat.ended  # a reply was sent back: that turn's own end leaves another watcher
+            if not goes_on and paths.remove(left) and unread(session_id):
+                paths.write_json(mark, {"woke": time.time()})
+                print(board.NUDGE, file=sys.stderr)
+                return 2
+            if told:
+                told.control(None, 1, every)
+            else:
+                time.sleep(min(every, 2))
+
+
+def _rewoken(session_id: str, seconds: float = 3.0) -> str:
+    """What becomes of the wake left for a Claude Code chat: its watcher takes it away at once, or, where the chat is in a turn,
+    the watcher that turn's end leaves."""
+    left, mark, ends = board._wake(session_id), paths.read_json(_idle(session_id)), time.monotonic() + seconds
+    while left.exists() and mark.get("pid") and _alive(int(mark["pid"])) and time.monotonic() < ends:
+        time.sleep(0.05)
+    if not left.exists():
+        return "woken through its own harness"
+    me = board.load(session_id)
+    if me and max(me.prompted, mark.get("woke", 0)) > me.ended:
+        return "it is in a turn, and is woken when that ends"
+    paths.remove(left)  # nobody watches, so the next message tries again
+    return "it reads it at its next prompt: its app runs no watcher for it now"
+
+
 def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) -> str:
     """Nudge an idle session through its own harness, where a command can: the text is fixed and points at the inbox. A
     harness runs what it queued only when the turn running ends and cannot take it back, so a seat holds one wake
     (`board.claim_wake`), and the prompt hook runs no turn for one whose mail was read by then (A91). A sandbox keeps a
     shell out of the harness's own folder, which its command writes in, so from there the wake is left for the next hook
     (2026-12-25, a Claude Code session in the sandbox could wake no Codex one). The run a hook starts, `outside`, takes the
-    harness's command only from where one installs itself, never from PATH, and tells the sender of a wake that failed."""
+    harness's command only from where one installs itself, never from PATH, and tells the sender of a wake that failed; one on
+    another Mac learns it from that Mac's list (`macs`). A Claude Code chat wakes by its own watcher (`idle`), where it has one."""
     from synthesis import doctor, sandbox
     words, fed = {"codex": (["queue", "--thread", target.session, "--message", board.NUDGE], None),
                   "muse": (["session-message", "send", "--target", target.session], board.NUDGE)}.get(target.harness, (None, None))
-    if not words or target.session.startswith("-"):  # an id the board holds is never read as an option
+    watched = target.harness == "claude-code" and _idle(target.session).exists()
+    if not (words or watched) or target.session.startswith("-"):  # an id the board holds is never read as an option
         return f"no command wakes a {target.harness or 'session of an unknown harness'} session from outside it"
     inside, left = not outside and sandbox.in_sandbox(), "a hook wakes it from outside this sandbox, at the latest when this turn ends"
     if inside:
@@ -152,6 +209,8 @@ def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) ->
     pending = board.claim_wake(target.session)
     if pending:
         return f"a wake queued for it at {time.strftime('%H:%M', time.localtime(pending))} is still pending, and delivers this too"
+    if watched:
+        return _rewoken(target.session)
     try:  # found as the doctor finds it: Codex lies inside its app, on no PATH
         command = doctor.find_client(target.harness, **({"which": lambda name: None} if outside else {}))
         done = run([command, *words], input=fed, capture_output=True, text=True, timeout=30) if command else None
@@ -161,7 +220,7 @@ def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) ->
     except (OSError, subprocess.SubprocessError) as exc:
         failed = type(exc).__name__
     paths.remove(board._wake(target.session))  # nothing was queued, so the next message tries again
-    if outside:
+    if outside and sender and "@" not in sender:
         unwoken(sender, target.session, failed)
     elif inside is None:  # not macOS, where no system call tells: a sandbox may be why it failed
         board.ask_wake(target.session, sender)
@@ -380,6 +439,9 @@ def main(argv: list[str], session_id: str) -> int:
         print(f"noted: {args.target}, for {said(seconds)}, woken by {args.by}")
         return 0
     if args.kind == "message":
+        if "@" in args.sender:  # this Mac's own name is no part of a sender here
+            from synthesis import macs
+            args.sender = macs.here(args.sender)
         me = board.load(session_id)
         if not (me and me.project):
             print("this session is bound to no project: only mail addressed to its id or short name reaches it "
@@ -387,7 +449,7 @@ def main(argv: list[str], session_id: str) -> int:
 
         def ready():
             found = unread(session_id, args.sender)
-            names = ", ".join(dict.fromkeys(board.short_name(m["from"]) for m in found))
+            names = ", ".join(dict.fromkeys(board.author(m["from"]) for m in found))
             return f"message from {names} ({len(found)} unread): run `synthesis inbox` to read" if found else ""
         return _watch(session_id, "a message" + (f" from {args.sender}" if args.sender else ""), until, seconds, every, ready, args.sender)
     if args.kind == "file" and args.target:

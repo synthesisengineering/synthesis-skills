@@ -458,6 +458,35 @@ the schedule runs and this install's command, and running `--sessions-export` ag
 back, setting the other aside. Without the schedule, transcripts are copied only when a session runs resume,
 handoff or a ritual.
 
+## Chats on another Mac
+
+`python3 "$S" macs --name Home`, once on each of the person's Macs, lets the chats on them see and message each other. What
+that gives, and its limits, are in
+[chats-across-macs.md](../../synthesis-machine-sync/references/chats-across-macs.md).
+
+- **`--name`** is what the other Macs' chats write after the `@`: letters, digits and hyphens. A name that another Mac
+  has is refused.
+- **`--through <workspace>=<address>,…`** names the private repository that carries each workspace's messages, over HTTPS
+  or SSH. Use the same ones on each Mac. Without it they are the repositories that keep this Mac's agent conversations
+  (config `sessions_repos`). The first one named also carries for a chat that works in none of these workspaces.
+- **Setup reads each repository first.** One that git cannot read or that anyone can read is refused, and so is an
+  address with a password in it. Nothing is kept then.
+- **It writes two files:** the name and the addresses in `~/.synthesis/v5/install/macs.json`, and the LaunchAgent
+  `~/Library/LaunchAgents/com.synthesis.carry.plist`. That one runs the installed `synthesis carry` at login, once a
+  minute, and as soon as a chat leaves a message. It writes `~/Library/Logs/synthesis/com.synthesis.carry.log`, a line
+  only when it carried something or began to fail.
+- **It then waits for the first look** and prints what that found: `macs: the first look read every one of them.` and the
+  chats on the other Macs. A look that fails is said with git's own words. It runs with none of the shell's settings, so
+  a repository that a terminal can read may still ask it to sign in. For GitHub, `gh auth login` and then
+  `gh auth setup-git` settle that; run this command again after them.
+- **macOS shows a notice** that `synthesis` can run in the background, and lists it in System Settings, under Login Items
+  & Extensions. Messages stop while it is off there.
+- **An agent's run of this command waits for the person's code.** Run again with no options, it keeps the name and the
+  addresses and loads the schedule anew. `--dry-run` says what it would do. `--no-launchctl` writes the schedule without
+  loading it.
+- **`--remove`** carries what is left, takes this Mac off the others' lists, and removes the setting and this install's
+  own schedule. Uninstall does the same.
+
 ## First config
 
 On a fresh install (an empty `~/.synthesis/v5/config.json`), the interactive run asks two

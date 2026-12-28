@@ -161,3 +161,6 @@ references/session-transcripts.md) lists that repo in its `repos.yaml` like any 
 the path `sessions_repos` names. The new Mac then reads the other Macs' sessions with `synthesis sessions list`,
 `recent`, `show` and `search` at once; its own sessions join the repo at its first handoff or day-end.
 `synthesis doctor` names any configured sessions repo that is not cloned.
+
+Where the chats on the other Macs message each other, turn that on here too, with the name the person calls this Mac by:
+`setup.py macs --name <name>` ([Chats on another Mac](harness-install.md#chats-on-another-mac)).

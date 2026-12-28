@@ -946,7 +946,8 @@ def test_the_stop_hook_gives_the_plans_judge_eight_seconds_inside_ten(isolated_h
     with pytest.raises(judge.ConfigError):
         judge.settings({"judge": {"local": {"models": ["m"]}, "deadline_seconds": 8.5}})
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    seconds = {event: [h["timeout"] for group in groups for h in group["hooks"]] for event, groups in hooks.items()}
+    seconds = {event: [h["timeout"] for group in groups for h in group["hooks"] if not h.get("asyncRewake")]  # which no turn waits for
+               for event, groups in hooks.items()}
     assert seconds == {"SessionStart": [10], "UserPromptSubmit": [5], "PreToolUse": [5], "Stop": [10]}  # Claude Code's and Codex's
     muse = json.loads((ROOT / ".muse-plugin" / "plugin.json").read_text(encoding="utf-8"))["capabilities"]["hooks"]
     assert {h["event"]: h["timeoutMs"] for h in muse} == {"SessionStart": 10000, "UserPromptSubmit": 5000, "PreToolUse": 5000, "Stop": 10000}
