@@ -20,7 +20,7 @@ def test_the_closed_list_the_stop_and_finishing_together_are_binding_rules():
     skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     rules = flat(skill.split("## Binding rules")[1].split("## Contents")[0])
     for words in ("One closed list per project", "what a person can do once it ships, where it ships, its date and the steps",
-                  "Only the principal's own words add to either", "Three days with no step closed and nothing shipped, or the date: stop",
+                  "Only the principal's own words add to either", "Three days or 6 work hours with no step closed and nothing shipped, or the date: stop",
                   "Ship that, extend it, or end it?", "gets one line to the project it belongs to, not work",
                   "stops a listed step, could lose data, exposes something private or breaks what people use",
                   "finish, ship and install", "Every item ends shipped, or not done with its reason"):

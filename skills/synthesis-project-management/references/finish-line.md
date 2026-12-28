@@ -83,8 +83,14 @@ question the principal asks of the work: is this something a person who uses the
 will notice and value, or busywork? Answer it before each piece of work, by naming the
 listed step it closes and what that person will notice. With no answer to both, don't do
 it. A project with an end and no finish line is told to write one before anything else.
-The principal sees the same line at a turn's end, once a day and whenever a step closed,
-something shipped or the project stopped.
+The principal sees the same line at a turn's end, once a day, whenever a step closed,
+something shipped or the project stopped, and at each hour of work that closed nothing.
+
+Every prompt then carries the open steps, by number and first words, and the rule in one
+line. Do what the prompt asks; else only a listed step. What turns up gets one line and
+no work. End by naming the step this turn closed, or say that none closed. Where every
+open step waits, none is left, or the index lists the project as paused or completed, do
+what the prompt asks and nothing else, then end the turn.
 
 ## What stops a project
 
@@ -93,8 +99,16 @@ Facts alone. Nobody is asked who suggested a step.
 - **Three days with no step closed and nothing shipped.** The days run from the last time
   the open steps reached a new low, the last thing shipped, or the principal's last
   answer. A list that fills as fast as it empties reaches no new low.
+- **Six hours of work with no step closed and nothing shipped.** The time of every turn
+  in the project's chats on this Mac adds up, whoever or whatever began it, two hours of
+  one turn at most. It starts over whenever the days do.
 - **The date has passed** with a step still open.
 - A project whose every open step carries `[wait: ...]` is brought up once.
+
+At two and a half hours of such work a turn goes back once. Stop that line of work, say in
+one line why the hours closed nothing, choose the shortest way that closes the next step
+or ships the part that works, and do that: not another check, rehearsal, review or
+record. The principal is asked nothing, and no step is dropped.
 
 A stopped project starts nothing new. The chat reads what has shipped
 (`synthesis finish <project>`), and if the project is stopped still, ends its reply with
@@ -134,6 +148,11 @@ with the reason.
 - **Checks fit the risk.** Test what a step changed the way a person would meet it,
   rehearse an install once, then ship. More of either needs a named harm.
 - **What turns up** gets one line, not work ([backlog.md](backlog.md#what-turns-up-on-the-way)).
+- **Ask for no leave you would recommend.** A question that only asks the principal's
+  leave, with no code for them to type, goes back once, at a turn's end and on a question
+  card: do it, and say so in one line. Theirs to answer are a message in their name,
+  something public, money, an account or a permission, what can't be undone or changes
+  their own data in bulk, and a choice between outcomes. Then the question says which.
 - **When every step left waits** on someone, put all the principal's decisions in one ask,
   say what ships once they answer, and stop.
 - **All steps closed**: say what people can use now, close the project, and start nothing.

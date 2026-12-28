@@ -6,8 +6,10 @@ import json
 import os
 import re
 import shlex
+import time
 
 from synthesis import approvals, paths
+from synthesis.patterns import LazyPattern
 
 FIELDS = {"tool", "input", "recommend", "why", "if_approved", "if_rejected"}
 LIMIT = 128 * 1024
@@ -29,9 +31,66 @@ DSH_GUIDE = ("Ask once. In this DeepSeek chat, make the call the principal asked
              "you reject …'. Run nothing between the hold and that reply, synthesis approvals prepare included: DeepSeek's "
              "sandbox refuses the write it makes. No preliminary yes.")
 
+# A question that asks the principal's leave and holds no approval to type. Each held its chat until they gave the yes it
+# recommended itself (December 28, 2026). `said` is the one that puts no question mark.
+LEAVE = LazyPattern(
+    r"\b(?:(?:may|shall|should|can|could) i (?!(?:have|get|see|ask|assume|trust|count|help|expect|know|confirm|be)\b)"
+    r"|(?:do|would|did) you (?:want|like|prefer|need) me to\b|do you (?:approve|authorize)\b|do i have your (?:go-ahead|ok(?:ay)?|permission|approval|yes)\b"
+    r"|ok(?:ay)? (?:if i|for me to|to (?:go ahead|proceed|continue|start))\b)|(?P<said>\bsay (?:go|yes|ok(?:ay)?|the word|so)\b[^.?!]{0,60}?\bi(?:['’]ll| will)\b"
+    r"|\b(?:on|with) your (?:go(?:-ahead)?|word|ok(?:ay)?|yes),? i(?:['’]ll| will)\b)|(?:^|[,;:(—–-])\W*(?:(?:you|so|and|then) )?want me to\b", re.I)
+WHAT = LazyPattern(r"\b(?:what|which|who|whom|whose|where|when|how|why|whether)\b[^,;:.?!]*$", re.I)  # before it: a question of fact or taste
+OTHER = LazyPattern(  # a second thing to choose, not the first left undone
+    r"\bor\b(?! (?:not|no|hold|wait|leave|skip|stop|reject|cancel|so|more|less|should i (?:not|wait|hold|leave|stop|skip)|is (?:it|this|that|now))\b)", re.I)
+THEIRS = LazyPattern(  # it says why the answer is theirs: their name, the public, money, an account, no way back, their own data, or their being there
+    r"\b(?:in|under) your (?:own )?name\b|\bon your behalf\b|\bpublic(?:ly)?\b|\b(?:App Store|TestFlight|to Apple)\b|[$€£] ?\d|\bwhen you(?:['’]re| are)\b"
+    r"|\b(?:publish|pay|buy|purchase|spend|subscribe|refund|delete|erase|destroy)\b"
+    r"|\byour (?:[\w'’-]+ ){0,4}?(?:accounts?|passwords?|profile|developer team|contacts|address book|photos|inbox|mailbox|i?phone)\b|\bpermanently\b|\b(?:can(?:['’]t|not)|never) be (?:undone|restored|taken back)\b"
+    r"|\b(?:\d[\d,]*|these|those|all|the) (?:[\w'’-]+ ){0,2}?(?:contacts|people|photos|reminders)\b|\b\d[\d,]* (?:[\w'’-]+ ){0,2}?(?:notes|cards)\b", re.I)
+CARRIES = LazyPattern(  # an approval to type, or the offer of synthesis's own update, which installs on their yes
+    r"\bsynthesis \d+\.\d+\.\d+ is out\b|\bapprove\b(?: followed by)?(?: the)?(?: code)?\W{0,6}(?:\d[0-9a-f]{5}\b|v?\d+\.\d+|[a-z]{1,3}\d+\b)", re.I)
+HELD = LazyPattern(r"\b(?:send|post|share|deploy|install|submit|grant)\b", re.I)  # what the guard may hold for a code
 
-def reply_problem(reply, session):
-    """Ignore quotations about previous decisions. Keep the words the person is asked to type."""
+
+def asks_leave(text, whole=""):
+    """The first question of a text that asks the principal's leave; "" for none. One is asked as it should be where the text
+    (`whole`, with what was taken out of it) holds an approval to type, and where it offers two things or says why it is theirs."""
+    if CARRIES.search(whole or text):
+        return ""
+    for part in re.split(r"(?<=[.!?])\s+|\s*\n\s*", re.sub(r"\]\([^)\s]*\)|[*_`]", lambda m: m[0][:1].strip("*_`"), text)):
+        found = LEAVE.search(part) if len(part) < 800 else None
+        if found and (found["said"] or "?" in part[found.end():]) and not (
+                WHAT.search(part[:found.start()]) or OTHER.search(part[found.end():]) or THEIRS.search(part)):
+            return " ".join(part.split())[:160]
+    return ""
+
+
+def _once(session_id):
+    """Whether this chat's question goes back: once after each prompt, and never where that cannot be kept."""
+    from synthesis import board
+    try:
+        file, me = paths.board() / "leave" / board._session_file(session_id).name, board.load(session_id)
+        if not session_id or float(paths.read_json(file).get("at") or 0) > (me.prompted if me else 0):
+            return False
+        paths.write_json(file, {"at": time.time()})
+        return True
+    except Exception:
+        return False
+
+
+def leave(text, session, whole=""):
+    """What sends such a question back, from a reply or a question card: asked again in the same turn, it passes."""
+    asked = asks_leave(text, whole)
+    if not asked or not _once(paths.session_id(session)):
+        return ""
+    guide = DSH_GUIDE if paths.harness(session) == "dsh" else GUIDE
+    return (f"This asks the principal's leave (\"{asked}\") with no code for them to type, so nothing but your question holds it. "
+            "If you recommend it, do it now and say so in one line. Ask them only for a message in their name, something public, money, an "
+            "account or a permission, something that can't be undone or changes their own data in bulk, a choice between outcomes that only "
+            "they can make, or what your own instructions say to ask first, and then say which it is." + (" For what the guard holds: " + guide if HELD.search(asked) else ""))
+
+
+def _said(reply):
+    """A reply without what it quotes of earlier decisions, and with the words the person is asked to type."""
     from synthesis.reply_check import QUOTED
     def quoted(match):
         prefix = reply[max(0, match.start() - 64):match.start()].lower().replace("*", "")
@@ -39,7 +98,16 @@ def reply_problem(reply, session):
                 re.match(r".(?:approve|reject)\s", match[0], re.I)):
             return match[0][1:-1]
         return " "
-    return problem(QUOTED.sub(quoted, reply), session)
+    return QUOTED.sub(quoted, reply)
+
+
+def reply_leave(reply, session):
+    from synthesis.reply_check import FENCED, MARKS, STAGED
+    return leave(MARKS.sub("", _said(FENCED.sub(" ", STAGED.sub(" ", reply)))), session, reply)
+
+
+def reply_problem(reply, session):
+    return problem(_said(reply), session)
 
 
 def problem(question, session, options=None):
@@ -71,9 +139,9 @@ def problem(question, session, options=None):
         if any(not approvals.reply_deadline(c, paths.session_id(session)) for c in yes):
             return ("Check the outstanding decision in this chat. A code shown has no current reply window here."
                     + (" " + guide if guide is DSH_GUIDE else ""))  # in dsh, one no call returned, as on 2026-12-21
-    elif ask and "no synthesis code" not in text and re.search(
-            r"\b(?:send|post|share|deploy|install|apply|change|enable|disable|register|wake|submit|grant)\b", ask[0]):
-        return guide + " If verified code-free, say 'no Synthesis code required' and ask only for necessary authority."
+    elif ask and not (request or alternative):  # `leave` sent it back once
+        return guide + " If it needs no code and you recommend it, do it now, and say so in one line." if (
+            HELD.search(ask[0]) and "no synthesis code" not in text) else ""
     if not (re.search(r"\brecommend (?:approv(?:al|ing|e)|reject(?:ion|ing)?)\b.{0,240}\bbecause\s+\w", text)
             and all(re.search(r"\bif you " + verb + r"\b[,: ]+\s*\w", text) for verb in ("approve", "reject"))):
         return "Explain both outcomes and give your recommendation with a reason. " + guide
@@ -82,7 +150,8 @@ def problem(question, session, options=None):
 
 def card(given, session):
     for item in given.get("questions", []):
-        issue = problem(str(item.get("title") or item.get("question") or ""), session, item.get("options"))
+        title = str(item.get("title") or item.get("question") or "")
+        issue = leave(title, session, str(item)) or problem(title, session, item.get("options"))
         if issue:
             return issue
     return None

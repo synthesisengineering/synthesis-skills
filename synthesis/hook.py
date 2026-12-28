@@ -412,8 +412,8 @@ def user_prompt_submit(payload):
         his = (not woke and not prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
                and approvals.typed_text(prompt).replace(approvals.CUT, "").strip())
         notes += [n for n in [his and _elsewhere_note(session_id, told)] if n]
-        if his and (harness == "dsh" or _sits_here(harness, record, turn)):
-            notes += [n for n in [finish.typed(session_id, approvals.typed_text(prompt))] if n]
+        seated = his and (harness == "dsh" or _sits_here(harness, record, turn))
+        notes += [n for n in [finish.prompted(session_id, approvals.typed_text(prompt) if seated else "")] if n]
         if his and _sits_here(harness, record, turn):
             from synthesis import update
             notes += [n for n in [update.offer(session_id)] if n]
@@ -583,7 +583,7 @@ def stop(payload):
             reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.reply_problem(reply, payload)
             by = "reply" if reason else ""
         if not reason:
-            reason = finish.turn_end(payload, stopped)
+            reason = finish.turn_end(payload, stopped, on=bool(last))
             by = "finish" if reason else ""
         if not reason:
             reason, note = autopilot.evaluate(payload, config)

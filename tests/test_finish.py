@@ -25,13 +25,22 @@ ONE_MESSAGE = ("People can save and find a note in the test build. The store lis
 
 @pytest.fixture
 def clock(monkeypatch):
-    """The module's clock, at noon today until a test moves it."""
-    def wait(days=0.0, minutes=0.0):
+    """The module's clock, at noon today until a test moves it, and the one that stands still while the Mac is `asleep`."""
+    def wait(days=0.0, minutes=0.0, asleep=False):
         moved.now += days * DAY + minutes * 60
+        moved.slept += (days * DAY + minutes * 60) * asleep
         return moved.now
-    moved = SimpleNamespace(now=datetime.combine(date.today(), at(12)).timestamp(), wait=wait)
-    monkeypatch.setattr(finish, "time", SimpleNamespace(time=lambda: moved.now))
+    moved = SimpleNamespace(now=datetime.combine(date.today(), at(12)).timestamp(), slept=0.0, wait=wait)
+    monkeypatch.setattr(finish, "time", SimpleNamespace(time=lambda: moved.now, monotonic=lambda: moved.now - moved.slept))
     return moved
+
+
+@pytest.fixture
+def seated(monkeypatch):
+    """A chat a person sits at, and a network that shows a repository with no release."""
+    from synthesis import doctor
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(doctor, "fetch_text", QUIET)
 
 
 @pytest.fixture
@@ -70,6 +79,18 @@ def write(folder, text, before="**Phase:** Building.\n"):
 
 def ends(session="S1", reply="Done.", sent=False):
     return finish.turn_end({"session_id": session, "last_assistant_message": reply}, sent)
+
+
+def turn(clock, minutes=0.0, session="S1", words="", reply="Done.", **ended):
+    """A turn from its prompt to its end: what goes back to the chat at its end."""
+    finish.prompted(session, words)
+    clock.wait(minutes=minutes)
+    return ends(session, reply, **ended)
+
+
+def worked(name="alpha") -> float:
+    """The hours counted since the last thing that counts."""
+    return round(finish.look(finish.of(project.find(name)))["spent"] / 3600, 2)
 
 
 def stop_it(clock, days=3.01):
@@ -242,7 +263,7 @@ def test_a_project_whose_every_step_waits_on_someone_is_brought_up_once(home, cl
     assert "every step left waits" in finish.sentence(finish.of(folder), finish.look(finish.of(folder)))
     ends(reply=ONE_MESSAGE)
     clock.wait(minutes=5)
-    finish.typed("S1", "extend it, the store takes a week")
+    finish.prompted("S1", "extend it, the store takes a week")
     finish.accept(finish.of(folder), "extend it")
     clock.wait(days=9)
     assert not finish.look(finish.of(folder))["why"]
@@ -314,7 +335,7 @@ def test_a_stopped_project_brings_the_principal_one_message_and_waits(home, cloc
     assert not ends(reply=ONE_MESSAGE) and finish.look(finish.of(project.find("alpha")))["asked"] == clock.now
     clock.wait(minutes=60)
     assert not ends()  # the same day, nothing they typed: a wake or a helper's report does not nag them
-    finish.typed("S1", "what is the weather?")
+    finish.prompted("S1", "what is the weather?")
     again = ends()
     assert "The principal was asked on" in again and "end the reply with the question" in again
     assert not ends(reply=f"Sunny.\n\n{finish.ASKS}")
@@ -345,11 +366,204 @@ def test_a_list_that_grew_goes_back_once_for_each_change(home, clock):
     assert not ends()
 
 
+# ---- the hours of work, and their two limits --------------------------------------------------------------------------
+
+def test_the_time_of_every_turn_of_every_chat_adds_up_until_something_counts(home, clock):
+    """The day this was written for: projects went round for hours in turns the principal began, with no step closed, while
+    the stop counted days."""
+    folder = make(home)
+    board.touch("S2", project="alpha", harness="codex")
+    turn(clock, 40, words="how is it going?")
+    clock.wait(minutes=300)  # nobody works
+    turn(clock, 30, session="S2")  # a wake, an automation or a helper's report began it
+    assert worked() == round(70 / 60, 2)
+    assert "no step closed in the last 1.2 hours of work" in finish.sentence(finish.of(folder), finish.look(finish.of(folder)))
+    finish.prompted("S1")
+    clock.wait(minutes=50)
+    make(home, steps=("[x] 1. Save a note", *STEPS[1:]))
+    ends()
+    assert worked() == 0  # a step closed,
+    turn(clock, 45)
+    finish._change(finish.of(folder), lambda kept: {**kept, "shipped": "v1 on GitHub", "shipped_at": clock.now})
+    assert worked() == 0  # something shipped,
+    turn(clock, 45, words="keep going with this list")
+    finish.accept(finish.of(folder), "keep going with this list")
+    assert worked() == 0  # or they answered
+    turn(clock, 20)
+    assert worked() == round(20 / 60, 2) and "hours of work" not in finish.sentence(finish.of(folder), finish.look(finish.of(folder)))
+
+
+def test_a_step_closed_while_the_list_is_still_being_written_starts_the_hours_over(home, clock):
+    make(home)
+    turn(clock, 45)
+    make(home, steps=("[x] 1. Save a note", *STEPS[1:]))
+    turn(clock, 10)
+    assert worked() == round(10 / 60, 2)
+    assert not turn(clock, 119) and not turn(clock, 15)
+
+
+def test_a_list_that_fills_as_fast_as_it_empties_goes_on_counting(home, clock):
+    make(home)
+    turn(clock, 60)
+    make(home, steps=("[x] 1. Save a note", *STEPS[1:], "[ ] 4. Harden what a review found"))
+    turn(clock, 60)
+    assert worked() == 2
+
+
+def test_a_turn_counts_for_what_it_worked_and_no_more(home, clock):
+    make(home)
+    turn(clock)
+    finish.prompted("S1")
+    clock.wait(minutes=20)
+    clock.wait(minutes=600, asleep=True)  # the lid was closed in the middle of it
+    ends()
+    assert worked() == round(20 / 60, 2)
+    turn(clock, 14 * 60)  # a question held it open all night
+    assert worked() == round(20 / 60, 2) + 2
+    make(home, "beta", session="S3")
+    turn(clock, session="S3")
+    finish.prompted("S3", "do that")
+    clock.wait(minutes=12)
+    finish.prompted("S3", "no, this")  # it was interrupted, or this prompt joined it,
+    assert worked("beta") == 0.2
+    clock.wait(minutes=300)
+    finish.prompted("S3", "good morning")  # and one nobody saw end is not counted to the next morning
+    assert worked("beta") == 0.7
+    clock.wait(minutes=6)
+    ends("S3")
+    assert worked("beta") == 0.8
+
+
+def test_a_turn_a_hook_sent_back_counts_to_its_real_end_and_a_quiet_chat_does_not(home, clock):
+    make(home)
+    turn(clock, 30)
+    clock.wait(minutes=30)
+    finish.turn_end({"session_id": "S1", "last_assistant_message": "Done."}, on=True)
+    assert worked() == 1
+    clock.wait(minutes=90)
+    ends()  # a turn whose beginning no hook saw
+    assert worked() == 1
+
+
+def test_two_and_a_half_hours_that_closed_nothing_send_a_turn_back_once(home, clock):
+    make(home)
+    assert not turn(clock, 80) and not turn(clock, 60)
+    said = turn(clock, 15)
+    assert said.startswith("alpha: no step closed and nothing shipped in the last 2.6 hours of work. Stop this line of work.")
+    for words in ("Say in one line why", "closes the next listed step (1. Save a note)", "or ships the part that works", "do that now",
+                  "not another check, rehearsal, review or record", "Ask the principal nothing for it", "drop nothing from the list"):
+        assert words in said
+    assert not decisions.reply_problem(said, {"session_id": "S1"}) and "?" not in said
+    assert not ends(sent=True) and not turn(clock, 30) and not turn(clock, 30)  # once
+    make(home, steps=("[x] 1. Save a note", *STEPS[1:]))
+    assert not turn(clock, 5) and not turn(clock, 119)
+    assert "closes the next listed step (2. Find it again)" in turn(clock, 40)  # and again when the hours have started over
+
+
+def test_a_turn_that_went_back_already_hears_of_its_hours_at_the_next_end(home, clock):
+    make(home)
+    turn(clock, 119)
+    assert not turn(clock, 60, sent=True) and "Stop this line of work" in turn(clock, 1)
+
+
+def test_hours_in_a_project_where_nothing_can_be_closed_send_no_turn_back(home, clock):
+    make(home, steps=("[x] 1. Send it to the store", "[ ] 2. [wait: the store's review] Ship it"))
+    assert not turn(clock, 100) and not turn(clock, 100)
+    make(home, "beta", steps=("[x] 1. Save a note",), session="S2")
+    assert not turn(clock, 100, session="S2") and not turn(clock, 100, session="S2")
+
+
+def test_six_hours_that_closed_nothing_stop_a_project_as_three_days_do(home, clock):
+    folder = make(home)
+    turn(clock, 119)
+    turn(clock, 119)
+    assert not finish.look(finish.of(folder))["why"]
+    first = turn(clock, 118)  # 5.9 hours
+    assert "is stopped" not in first
+    first = turn(clock, 10)
+    assert "alpha is stopped: no step closed and nothing shipped in the last 6.1 hours of work. Start nothing new" in first and finish.ASKS in first
+    facts = finish.look(finish.of(folder))
+    assert finish.sentence(finish.of(folder), facts).startswith("alpha: STOPPED, no step closed and nothing shipped in the last 6.1 hours of work. ")
+    assert finish.sentence(finish.of(folder), facts).count("hours of work") == 1
+    assert not turn(clock, 1, reply=ONE_MESSAGE) and finish.look(finish.of(folder))["asked"] == clock.now
+    clock.wait(days=2.99)  # the days run out too while the question is out: it is not a second question
+    finish.prompted("S1", "extend it by a week")
+    assert "The principal was asked on" in finish.stopped(finish.of(folder), finish.look(finish.of(folder)))
+    make(home, due=21)
+    finish.accept(finish.of(folder), "extend it by a week")
+    assert not finish.look(finish.of(folder))["why"] and worked() == 0
+    assert not turn(clock, 60)
+
+
+def test_the_person_sees_the_line_again_at_each_hour_of_work_that_closed_nothing(home, clock):
+    make(home)
+    turn(clock, 50)
+    assert "hours of work" not in finish.shown("S1") and not finish.shown("S1")
+    turn(clock, 15)
+    assert "no step closed in the last 1.1 hours of work" in finish.shown("S1") and not finish.shown("S1")
+    turn(clock, 15)
+    assert not finish.shown("S1")
+    turn(clock, 45)
+    assert "no step closed in the last 2.1 hours of work" in finish.shown("S1")
+
+
+# ---- what every prompt carries ----------------------------------------------------------------------------------------
+
+def test_every_prompt_of_a_chat_held_to_a_list_carries_it_in_a_line(home, clock):
+    make(home, steps=("[x] 1. Save a note", "[ ] 2. **Find** it again by any word in it, or by its day", "[ ] 3. [wait: the store's review] In the store",
+                      *(f"[ ] {n}. Step {n} of a long list that has no end" for n in range(4, 9))))
+    for words in ("make the title bigger", ""):  # typed, or a wake's, an automation's and a helper's report
+        said = finish.prompted("S1", words)
+        assert said.startswith("Open steps of alpha: 2. Find it again by; 4. Step 4 of a; ") and "; and 3 more. Do what this prompt asks" in said
+        assert "else only a listed step" in said and "What turns up gets one line and no work" in said
+        assert said.endswith("End by naming the step this turn closed, or say none closed.") and len(said.split()) <= 60, len(said.split())
+
+
+@pytest.mark.parametrize("status,steps,said", [
+    ("active", ("[x] 1. Save a note", "[ ] 2. [wait: a signature] It is signed"), "Every open step of alpha waits. "),
+    ("active", ("[x] 1. Save a note",), "Every step of alpha has its end. "),
+    ("paused", STEPS, "alpha is paused in its index. "),
+    ("completed", ("[x] 1. Save a note",), "alpha is completed in its index. ")])
+def test_where_no_step_can_be_worked_a_turn_does_what_its_prompt_asks_and_no_more(home, clock, status, steps, said):
+    make(home, status=status, steps=steps)
+    assert finish.prompted("S1", "what does it do?") == finish.prompted("S1") == said + finish.ONLY
+
+
+def test_a_chat_held_to_no_list_gets_no_line(home, clock):
+    make(home, "standing", bounded=False)
+    write(project.find("standing"), "")
+    make(home, "resting", bounded=False, status="paused", session="S2")
+    make(home, "unwritten", text="", session="S3")
+    board.touch("S4", harness="codex")
+    assert [finish.prompted(chat, "hello") for chat in ("S1", "S2", "S3", "S4", "S5", "")] == [""] * 6
+
+
+def test_a_wake_in_a_stopped_project_gets_no_long_message(home, clock):
+    make(home)
+    stop_it(clock)
+    assert finish.prompted("S1").startswith("alpha is stopped: no step closed and nothing shipped since ") and finish.prompted("S1").endswith(finish.ONLY)
+    assert "end the reply with one message" in finish.prompted("S1", "what is left?")
+
+
+def test_nothing_that_goes_wrong_here_costs_a_chat_a_prompt_or_a_turns_end(home, clock, monkeypatch, seated, capsys):
+    make(home)
+    turn(clock, 119)
+    for name in ("_timed", "look", "_mine", "entries"):
+        with monkeypatch.context() as broken:
+            broken.setattr(finish, name, lambda *given, **named: 1 / 0)
+            assert finish.prompted("S1", "hello") == ends() == "" and (name == "_timed" or not finish.shown("S1"))
+            hook.user_prompt_submit({"session_id": "S1", "prompt": "hello"})
+            hook.stop({"session_id": "S1", "last_assistant_message": "Done."})
+            assert "decision" not in said_by(capsys)
+    paths.write_json(finish._file(finish.of(project.find("alpha"))), {"turns": {"S1": "?"}, "work": [], "typed": 3})  # a file no version wrote
+    assert finish.prompted("S1", "hello") == ends() == ""
+
+
 # ---- the principal's words ----------------------------------------------------------------------------------------------
 
 def test_only_words_the_principal_typed_lift_a_stop(home, clock):
     folder = make(home)
-    finish.typed("S1", "please extend it")  # before the stop: no answer to it
+    finish.prompted("S1", "please extend it")  # before the stop: no answer to it
     stop_it(clock)
     line = finish.of(folder)
     with pytest.raises(ValueError, match="have not been asked yet"):
@@ -359,7 +573,7 @@ def test_only_words_the_principal_typed_lift_a_stop(home, clock):
     for words in ("extend it", "ship that", "", "***"):  # nobody typed them since
         with pytest.raises(ValueError, match="in no prompt the principal typed"):
             finish.accept(line, words)
-    assert "If what they typed since answers that" in finish.typed("S1", "Fine: extend it by a week, and drop the search.")
+    assert "If what they typed since answers that" in finish.prompted("S1", "Fine: extend it by a week, and drop the search.")
     record = finish.accept(line, "extend it by a week")
     assert record.startswith("**Accepted:** ") and ', 3 steps, due ' in record and record.endswith(': "extend it by a week"')
     facts = finish.look(line)
@@ -373,7 +587,7 @@ def test_an_answer_that_came_before_the_question_was_put_counts_when_it_names_on
     stop_it(clock)
     finish.look(finish.of(folder))
     clock.wait(minutes=5)
-    finish.typed("S1", "I saw it's stopped. End it.")
+    finish.prompted("S1", "I saw it's stopped. End it.")
     assert finish.accept(finish.of(folder), "End it")
 
 
@@ -383,7 +597,7 @@ def test_a_passed_date_needs_a_new_one_before_the_answer_is_taken(home, clock):
     clock.wait(days=3)
     ends(reply=ONE_MESSAGE)
     clock.wait(minutes=1)
-    finish.typed("S1", "extend it to next week")
+    finish.prompted("S1", "extend it to next week")
     with pytest.raises(ValueError, match="write the new one on the Due line first"):
         finish.accept(finish.of(folder), "extend it to next week")
     make(home, due=9)
@@ -394,7 +608,7 @@ def test_a_step_the_principal_asked_for_joins_the_list_on_their_words(home, cloc
     folder = make(home)
     finish.look(finish.of(folder))
     clock.wait(days=1)
-    finish.typed("S1", "Please fix this too: it forgets the last note I wrote.")
+    finish.prompted("S1", "Please fix this too: it forgets the last note I wrote.")
     make(home, steps=(*STEPS, "[ ] 4. The last note is kept"))
     assert ends()
     with pytest.raises(ValueError, match="quote theirs, word for word"):
@@ -406,12 +620,12 @@ def test_a_step_the_principal_asked_for_joins_the_list_on_their_words(home, cloc
 def test_what_is_kept_of_the_principals_prompts_is_short_recent_and_holds_no_code(home, clock):
     folder = make(home)
     for n in range(20):
-        finish.typed("S1", f"prompt {n} approve " + "1a2b" + "3c " + "x" * 5000)
+        finish.prompted("S1", f"prompt {n} approve " + "1a2b" + "3c " + "x" * 5000)
         clock.wait(minutes=1)
     kept = paths.read_json(finish._file(finish.of(folder)))["typed"]
     assert len(kept) == finish.TYPED_KEPT and all(len(text) <= finish.TYPED_CUT and "1a2b" + "3c" not in text for _, _, text in kept)
     assert kept[-1][2].startswith("prompt 19 <code> xxx")
-    assert finish.typed("nobody", "hello") == ""
+    assert finish.prompted("nobody", "hello") == ""
 
 
 # ---- an unattended run -------------------------------------------------------------------------------------------------
@@ -448,7 +662,7 @@ def test_a_run_in_a_standing_project_is_held_to_its_own_list(home, clock):
     said = ends(reply=ONE_MESSAGE)
     assert said == "" and finish.look(line)["asked"]
     clock.wait(minutes=3)
-    finish.typed("S1", "extend it, please")
+    finish.prompted("S1", "extend it, please")
     assert finish.accept(line, "extend it") == "" and finish.refusal(autopilot.load(where)) == ""
 
 
@@ -479,14 +693,6 @@ def test_a_run_blocked_on_a_person_who_was_told_is_not_woken_for_other_work(home
 
 
 # ---- the hooks ---------------------------------------------------------------------------------------------------------
-
-@pytest.fixture
-def seated(monkeypatch):
-    """A chat a person sits at, and a network that shows a repository with no release."""
-    from synthesis import doctor
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setattr(doctor, "fetch_text", QUIET)
-
 
 def said_by(capsys) -> dict:
     text = capsys.readouterr().out.strip()
@@ -521,6 +727,26 @@ def test_the_hooks_stop_a_project_put_the_question_and_take_the_answer(home, clo
     assert "STOPPED" not in said and "nothing shipped yet" in said and "**Accepted:**" in said
     hook.stop({**session, "last_assistant_message": "Back to step 2."})
     assert said_by(capsys).get("decision") != "block"
+
+
+def test_the_hooks_time_a_turn_from_any_prompt_and_send_back_the_one_that_closed_nothing(home, clock, seated, capsys):
+    make(home)
+    session = {"session_id": "S1", "hook_event_name": "Stop"}
+    for prompt in ("carry on", "<task-notification>\nThe build is done.\n</task-notification>"):
+        hook.user_prompt_submit({**session, "prompt": prompt})
+        assert "Open steps of alpha: 1. Save a note; 2. Find it again; 3. Put it in the. Do what this prompt asks" in capsys.readouterr().out
+        clock.wait(minutes=70)
+        hook.stop({**session, "last_assistant_message": "I looked into it."})
+        assert said_by(capsys).get("decision") != "block"
+    hook.user_prompt_submit({**session, "prompt": "carry on"})
+    clock.wait(minutes=15)
+    capsys.readouterr()
+    hook.stop({**session, "last_assistant_message": "I looked into it again."})
+    back = said_by(capsys)
+    assert back["decision"] == "block" and "Stop this line of work" in back["reason"]
+    clock.wait(minutes=12)  # the turn goes on, and its time counts
+    hook.stop({**session, "stop_hook_active": True, "last_assistant_message": "It closed nothing since I kept looking. Now step 1."})
+    assert said_by(capsys).get("decision") != "block" and worked() == round((70 + 70 + 15 + 12) / 60, 2)
 
 
 def test_a_wake_of_a_run_that_waits_for_the_principal_runs_no_turn(home, clock, seated, capsys):
@@ -619,7 +845,7 @@ def test_the_command_for_one_project_reads_what_shipped_first_and_says_what_to_d
     assert finish.command("nowhere") == 1 and "no project 'nowhere'" in capsys.readouterr().err
     make(home, "delta", bounded=False, text="", session="")
     assert finish.command("delta") == 1 and "standing project" in capsys.readouterr().out
-    finish.typed("S1", "make the date the 5th")
+    finish.prompted("S1", "make the date the 5th")
     assert finish.command("alpha", "make the date the 6th", QUIET) == 1 and capsys.readouterr().err.startswith("refused: ")
     assert finish.command("alpha", "make the date the 5th", QUIET) == 0
     assert "Write this under its Due line" in capsys.readouterr().out
@@ -645,7 +871,7 @@ def test_a_chain_of_accepted_suggestions_ends_however_the_work_is_labeled(home, 
 
 def test_a_question_is_answered_and_a_requested_change_is_finished_with_no_next_task_and_no_extra_prompt(home, clock):
     folder = make(home, steps=("[x] 1. Save a note", "[ ] 2. The title is bigger"))
-    finish.typed("S1", "Which font is it? And make the title bigger.")
+    finish.prompted("S1", "Which font is it? And make the title bigger.")
     assert not ends(reply="It is the system font. The title is bigger now.")
     make(home, steps=("[x] 1. Save a note", "[x] 2. The title is bigger"))
     assert not ends(reply="Both are done.") and "every step has its end" in finish.shown("S1") and not finish.shown("S1")
@@ -660,7 +886,7 @@ def test_real_work_goes_ahead_on_the_principals_words(home, clock, words, step):
     folder = make(home)
     finish.look(finish.of(folder))
     clock.wait(minutes=90)
-    finish.typed("S1", words)
+    finish.prompted("S1", words)
     make(home, steps=(*STEPS, step))
     finish.accept(finish.of(folder), words)
     assert not ends() and step[4:] in finish.of(folder).steps[-1][1]
@@ -733,7 +959,7 @@ def test_a_turn_end_a_prompt_and_a_start_stay_quick_with_a_long_index(home, pace
     with (home / "projects" / "index.yaml").open("a", encoding="utf-8") as rows:
         rows.writelines(f"- id: old-{n}\n  status: archived\n  bounded: true\n  title: old\n  description: {'words ' * 40}\n" for n in range(200))
     folder = make(home, steps=[f"[ ] {n}. Step {n}" for n in range(1, 60)])
-    for piece in (ends, lambda: finish.shown("S1"), lambda: finish.typed("S1", "hello"), lambda: finish.brief(folder, "S1")):
+    for piece in (ends, lambda: finish.shown("S1"), lambda: finish.prompted("S1", "hello"), lambda: finish.brief(folder, "S1")):
         took = []
         for _ in range(7):
             began = time.perf_counter()
