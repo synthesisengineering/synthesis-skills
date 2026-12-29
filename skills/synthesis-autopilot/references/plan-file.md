@@ -247,6 +247,20 @@ records no advance, and the turn-end check asks for the one message.
 [procedure.md](procedure.md#when-the-list-is-stopped) says how to ask and what each
 answer means.
 
+**Hours that close nothing stop nothing.** Each two and a half hours of work in which no
+item closed and nothing shipped send the chat back to its list, once. At a turn's end the
+check returns the reply. In a turn that runs on, the tool hook holds one call, which runs
+when it is made again. The first time, say in one line why the hours closed nothing, then
+close the next item or ship the part that works. From the second time on, ship the part
+that works today, put what blocks the rest as indented parts under its item, and report in
+one line what ships and what is left. The principal is asked nothing for it.
+
+**Tests may not outgrow the product.** In a project with an end, the commit check refuses
+a commit that adds tests once the tests added to the repository since the project started
+are more than 200 lines ahead of its product code. Take out the tests that no person's use
+of the product would miss, or fold cases into one table. A commit that adds no test lines,
+net, always passes. A standing project's run is not counted.
+
 **A list that grew.** A list settles in its first hour. From then on, one item more
 than the principal accepted, or a later date, is refused at `engage` and at
 `cycle --advanced`: either the item goes back out, or

@@ -102,6 +102,12 @@ the generic sub-agent brief rules now live in synthesis-anti-shortcuts' sub-agen
 No preserved text changed. SKILL.md is unchanged.
 
 
+## Changes in 2.14.6 (2026-12-28)
+
+[one-decision.md](one-decision.md) no longer has a chat say that no code is required, and then ask. What needs no code is
+done and reported in one line, and the few answers that are the person's are named. The old words are in
+[preserved.md](preserved.md#replaced-on-2026-12-28).
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

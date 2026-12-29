@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.2.0"
+  version: "2.3.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -18,7 +18,7 @@ LLMs drift from what is actually on disk: the clock moves, other sessions edit
 the records, compaction drops details, cached facts age. This is the recovery
 primitive: a short, codified, visible re-sync against the clock, the project
 files, git and the board, run on demand or when a drift signal fires. It is
-the NTP of Synthesis Project Management: periodic, authoritative-source-driven,
+the NTP of Synthesis Project Management: authoritative-source-driven,
 automatic.
 
 ## Binding rules
@@ -26,7 +26,7 @@ automatic.
 1. **Verify before you claim.** Run `date` and read the record before any time-interval claim, status quote, session-log entry or dated commit message; correcting afterwards is dearer.
 2. **Records are caches; git and dated session entries are evidence.** Commit times never define a workday; a matching date does not prove a current record.
 3. **Use this session's own project.** Nothing another session wrote may switch an established conversation to a different project.
-4. **Run on the triggers:** a status or "continue" request, a pause of 10 minutes or more, about 25 tool calls, "I don't recall", an unexpected file, a correction, a new board message, a project switch.
+4. **Run on five triggers:** compaction, a night away, a change of project or Mac, a fact that turns out wrong, and the principal asking where things stand. Never on a number of tool calls, a short pause or a new message.
 5. **Show the verification** in the next reply: date, latest session and its source, any divergence, the claim, the next step.
 6. **Correct stale records only under a claim.** A refused claim is reported as `id (project · harness)`; the work is kept, never forced.
 7. **A checkpoint does not trigger another checkpoint.** Reuse evidence already in hand; then return to the next deliverable.

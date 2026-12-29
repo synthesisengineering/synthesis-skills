@@ -36,7 +36,7 @@ board (one small file per session).
 11. **A reader meeting newer state names its version and the update.** Never rewrite or "repair" a file a newer version wrote.
 12. **Dispatch Codex only through `scripts/codex_dispatch.py`;** never call Codex unavailable without `--doctor`.
 14. **One closed list per project.** One with an end starts with its finish line, at the top of CONTEXT.md: what a person can do once it ships, where it ships, its date and the steps ([finish-line.md](references/finish-line.md)). A standing project keeps one backlog. Only the principal's own words add to either.
-15. **Three days or 6 work hours with no step closed and nothing shipped, or the date: stop,** and bring one message ending "Ship that, extend it, or end it?" What turns up gets one line to the project it belongs to, not work, unless it stops a listed step, could lose data, exposes something private or breaks what people use.
+15. **Three days with no step closed and nothing shipped, or the date: stop,** and bring one message ending "Ship that, extend it, or end it?" What turns up gets one line to the project it belongs to, not work, unless it stops a listed step, could lose data, exposes something private or breaks what people use.
 16. **Finish together.** Prioritize critical fixes and prerequisites. Group all compatible software across the list, then finish, ship and install it. Every item ends shipped, or not done with its reason.
 17. **Integrate from a clean checkout.** Another session's work in a checkout blocks a merge, rebase or pull there, or is swept in; `synthesis handoff` publishes your own commits from a clean worktree of the upstream (2026-12-01).
 

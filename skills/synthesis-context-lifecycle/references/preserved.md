@@ -14,10 +14,29 @@ maps every part to its new home. Nothing in these files is current procedure.
 
 ## Contents
 
+- [Retired in 2.10.0: refreshes by the clock and by the count](#retired-in-2100-refreshes-by-the-clock-and-by-the-count)
 - [Retired in 2.9.0: the rewrite to the D8 standard](#retired-in-290-the-rewrite-to-the-d8-standard)
 - [What was cut and why](#what-was-cut-and-why)
 - [Incidents and lessons behind the carried rules](#incidents-and-lessons-behind-the-carried-rules)
 - [The 1.22.0 SKILL.md](#the-1220-skillmd)
+
+## Retired in 2.10.0: refreshes by the clock and by the count
+
+The principal's ruling of December 28, 2026: rules like these made work of their own. Projects spent days on
+tests, reviews and second looks that nobody who uses the product would miss, while few of their steps closed.
+
+SKILL.md, binding rule 3:
+
+```text
+before any time-interval claim, after an hour's pause, every ~25 tool calls, on any drift or compaction signal,
+```
+
+references/session-protocols.md, "Mandatory triggers":
+
+```text
+- **After a long real-time pause.** If `date` reveals more than 1 hour has passed since you last checked, re-read CONTEXT.md and re-run `git log`. Long pauses correlate with the user resuming after a break — the world may have changed.
+- **After ~25 substantive tool calls** since the last refresh. This is the unconditional cadence: even with no drift signal, re-read CONTEXT.md and `git log` to verify your accumulated context still matches disk.
+```
 
 ## Retired in 2.9.0: the rewrite to the D8 standard
 

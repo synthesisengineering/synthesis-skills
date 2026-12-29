@@ -267,7 +267,8 @@ def review(reference, config, cwd, session):
         reason = guards._check(tool, handed, config, cwd, session)
         if not reason:
             return ("No Synthesis code required by this hook. Nothing ran. Check any separate installer or provider "
-                    "requirements. Ask once with both outcomes and a recommendation if permission is required.")
+                    "requirements. Then do it and report it in one line. Ask first only for what is the person's to decide: a message in "
+                    "their name, something public, money, an account or a permission, what can't be undone, a choice between outcomes.")
         phrase = approvals.how(call["shown"])
         if not call["entries"] or phrase not in reason:
             return "No action taken. Resolve the hold before requesting consent. " + reason

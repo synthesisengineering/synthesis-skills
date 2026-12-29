@@ -242,8 +242,9 @@ of it is kept word for word, with the reason, in [preserved.md](preserved.md).
 ## Changes in 4.2.0 (2026-12-28)
 
 Hours of work beside the three days. [finish-line.md](finish-line.md) gains what every prompt carries, what happens after
-two and a half and after six hours of work that closed nothing, and the question that only asks leave. Binding rule 15
-names the six hours. No sentence was taken out: the one on when the principal sees the line gains the hours.
+each two and a half hours of work that closed nothing, at a turn's end and in the middle of a turn, the limit on tests,
+and the question that only asks leave. The three days and the date stay the only stops, and binding rule 15 stays as it
+was. No sentence was taken out: the one on when the principal sees the line gains the hours.
 
 ## The full description
 

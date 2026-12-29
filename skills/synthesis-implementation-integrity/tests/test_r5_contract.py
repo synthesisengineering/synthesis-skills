@@ -83,11 +83,11 @@ def test_integrity_requires_executable_acceptance_through_pr_ci() -> None:
     for required in (
         "author-written claim ledger",
         "PR CI is the only release gate",
-        "Every changed production surface names at least one test",
+        "Every behavior a step changes has one test that fails without the change",
         "production entry point",
         "enforcing boundary",
         "unverified remainder",
-        "fixture commit predates the green implementation",
+        "see its test fail once before the repair",
         "a skip is not a pass",
     ):
         assert required in contract

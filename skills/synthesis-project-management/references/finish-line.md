@@ -99,16 +99,24 @@ Facts alone. Nobody is asked who suggested a step.
 - **Three days with no step closed and nothing shipped.** The days run from the last time
   the open steps reached a new low, the last thing shipped, or the principal's last
   answer. A list that fills as fast as it empties reaches no new low.
-- **Six hours of work with no step closed and nothing shipped.** The time of every turn
-  in the project's chats on this Mac adds up, whoever or whatever began it, two hours of
-  one turn at most. It starts over whenever the days do.
 - **The date has passed** with a step still open.
 - A project whose every open step carries `[wait: ...]` is brought up once.
 
-At two and a half hours of such work a turn goes back once. Stop that line of work, say in
-one line why the hours closed nothing, choose the shortest way that closes the next step
-or ships the part that works, and do that: not another check, rehearsal, review or
-record. The principal is asked nothing, and no step is dropped.
+Hours of work stop nothing, and the principal is asked nothing for them. The time of every
+turn in the project's chats on this Mac adds up, whoever or whatever began it, and starts
+over when a step closes, something ships or the principal answers. Each two and a half
+hours that closed nothing send the chat back to its list, once:
+
+- **The first time**, stop that line of work, say in one line why the hours closed nothing,
+  choose the shortest way that closes the next step or ships the part that works, and do
+  that: not another check, rehearsal, review or record.
+- **From the second time on**, ship the part that works today. Put what blocks the rest as
+  indented parts under its step, and tell the principal in one line what ships and what is
+  left. No step is dropped.
+
+A chat hears it at a turn's end, or in the middle of a turn that runs for hours: one call is
+held with the same words, and runs when it is made again. A helper agent's call is never
+held for it, nor is a project that waits, is stopped or is paused.
 
 A stopped project starts nothing new. The chat reads what has shipped
 (`synthesis finish <project>`), and if the project is stopped still, ends its reply with
@@ -147,6 +155,12 @@ with the reason.
   not progress.
 - **Checks fit the risk.** Test what a step changed the way a person would meet it,
   rehearse an install once, then ship. More of either needs a named harm.
+- **Tests may not outgrow the product.** The commit check counts what you added to the
+  repository since the project started. A commit that adds tests is refused once they are
+  more than 200 lines ahead of the product code. Take out the tests that no person's use of
+  the product would miss, or fold cases into one table, then commit again: a test earns its
+  place when it fails for a fault a person would meet. A commit that adds no test lines,
+  net, always passes. Documents and data count for neither.
 - **What turns up** gets one line, not work ([backlog.md](backlog.md#what-turns-up-on-the-way)).
 - **Ask for no leave you would recommend.** A question that only asks the principal's
   leave, with no code for them to type, goes back once, at a turn's end and on a question

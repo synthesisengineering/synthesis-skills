@@ -624,3 +624,15 @@ start with the launcher's full path now. The replaced words, verbatim:
 run its review command with `withdraw` in place of `review`, as a line of its own: `synthesis approvals withdraw <reference>`.
 `synthesis approvals withdraw --all` ends every ask of this chat and every approval it has not used, so use it only when none applies. The hook answers either line and runs nothing.
 ```
+
+## Replaced on 2026-12-28
+
+The principal's ruling of December 28, 2026: rules like these made work of their own. Projects spent days on
+tests, reviews and second looks that nobody who uses the product would miss, while few of their steps closed.
+A chat that says no code is needed and asks all the same makes the person do its work. one-decision.md, the replaced words:
+
+After "recommend rejecting it":
+
+```text
+If the hook verified that no code is required and the person must decide, say “No Synthesis code required” and give the same recommendation and both outcomes with a single decision. Never invent a code.
+```

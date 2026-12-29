@@ -366,7 +366,7 @@ def test_a_list_that_grew_goes_back_once_for_each_change(home, clock):
     assert not ends()
 
 
-# ---- the hours of work, and their two limits --------------------------------------------------------------------------
+# ---- the hours of work --------------------------------------------------------------------------------------------------
 
 def test_the_time_of_every_turn_of_every_chat_adds_up_until_something_counts(home, clock):
     """The day this was written for: projects went round for hours in turns the principal began, with no step closed, while
@@ -437,27 +437,56 @@ def test_a_turn_counts_for_what_it_worked_and_no_more(home, clock):
 def test_a_turn_a_hook_sent_back_counts_to_its_real_end_and_a_quiet_chat_does_not(home, clock):
     make(home)
     turn(clock, 30)
+    finish.running("S1")  # the turn-end hook's, for a turn it sends on
     clock.wait(minutes=30)
-    finish.turn_end({"session_id": "S1", "last_assistant_message": "Done."}, on=True)
+    ends()
     assert worked() == 1
     clock.wait(minutes=90)
     ends()  # a turn whose beginning no hook saw
     assert worked() == 1
 
 
-def test_two_and_a_half_hours_that_closed_nothing_send_a_turn_back_once(home, clock):
-    make(home)
+def test_each_two_and_a_half_hours_that_closed_nothing_send_a_chat_back_once_and_ask_nobody(home, clock):
+    folder = make(home)
     assert not turn(clock, 80) and not turn(clock, 60)
     said = turn(clock, 15)
     assert said.startswith("alpha: no step closed and nothing shipped in the last 2.6 hours of work. Stop this line of work.")
     for words in ("Say in one line why", "closes the next listed step (1. Save a note)", "or ships the part that works", "do that now",
                   "not another check, rehearsal, review or record", "Ask the principal nothing for it", "drop nothing from the list"):
         assert words in said
-    assert not decisions.reply_problem(said, {"session_id": "S1"}) and "?" not in said
-    assert not ends(sent=True) and not turn(clock, 30) and not turn(clock, 30)  # once
+    assert not ends(sent=True) and not turn(clock, 60) and not turn(clock, 60)  # once
+    again = turn(clock, 30)
+    for words in ("in the last 5.1 hours of work. Stop this line of work and ship the part that works today", "indented parts under its step (1. Save a note)",
+                  "in one line what ships and what is left"):
+        assert words in again
+    assert not turn(clock, 100) and "in the last 7.8 hours of work" in turn(clock, 60) and not turn(clock, 60)
+    assert not finish.look(finish.of(folder))["why"] and not decisions.reply_problem(said + again, {"session_id": "S1"}) and "?" not in said + again
     make(home, steps=("[x] 1. Save a note", *STEPS[1:]))
     assert not turn(clock, 5) and not turn(clock, 119)
     assert "closes the next listed step (2. Find it again)" in turn(clock, 40)  # and again when the hours have started over
+
+
+def test_a_turn_that_runs_on_is_held_once_at_each_crossing_and_its_helpers_never(home, clock, monkeypatch, capsys):
+    """Turns of one to three hours went round inside themselves and met no turn's end."""
+    make(home)
+    monkeypatch.setattr(hook, "time", SimpleNamespace(time=lambda: clock.now, monotonic=time.monotonic))
+
+    def held(minutes, **more):
+        clock.wait(minutes=minutes)
+        hook.pre_tool_use({"session_id": "S1", "tool_name": "Read", "tool_input": {"file_path": "/etc/hosts"}, **more})
+        return said_by(capsys).get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
+    finish.prompted("S1")
+    assert [held(minutes) for minutes in (1, 60, 60, 28)] == [""] * 4 and not held(3, agent_id="helper")
+    assert held(0).startswith("Nothing ran: alpha: no step closed and nothing shipped in the last 2.5 hours of work. Stop this line of work. Say")
+    assert not held(0) and not held(5) and not ends()  # never twice, the turn's end included
+    finish.prompted("S1")
+    assert not held(119) and not held(2) and "ship the part that works today" in held(24)
+    make(home, steps=("[x] 1. Save a note", *STEPS[1:]))
+    assert not held(120) and worked() == 0  # a step closed in the middle of the turn
+    for steps, status in ((("[ ] 2. [wait: a signature] It is signed",), "active"), (STEPS, "paused")):  # nothing to close: no moment is kept
+        make(home, "rests-" + status, steps=steps, status=status)
+        finish.prompted("S1")
+        assert not paths.turn_moment("S1").exists() and not held(400)
 
 
 def test_a_turn_that_went_back_already_hears_of_its_hours_at_the_next_end(home, clock):
@@ -471,28 +500,6 @@ def test_hours_in_a_project_where_nothing_can_be_closed_send_no_turn_back(home, 
     assert not turn(clock, 100) and not turn(clock, 100)
     make(home, "beta", steps=("[x] 1. Save a note",), session="S2")
     assert not turn(clock, 100, session="S2") and not turn(clock, 100, session="S2")
-
-
-def test_six_hours_that_closed_nothing_stop_a_project_as_three_days_do(home, clock):
-    folder = make(home)
-    turn(clock, 119)
-    turn(clock, 119)
-    assert not finish.look(finish.of(folder))["why"]
-    first = turn(clock, 118)  # 5.9 hours
-    assert "is stopped" not in first
-    first = turn(clock, 10)
-    assert "alpha is stopped: no step closed and nothing shipped in the last 6.1 hours of work. Start nothing new" in first and finish.ASKS in first
-    facts = finish.look(finish.of(folder))
-    assert finish.sentence(finish.of(folder), facts).startswith("alpha: STOPPED, no step closed and nothing shipped in the last 6.1 hours of work. ")
-    assert finish.sentence(finish.of(folder), facts).count("hours of work") == 1
-    assert not turn(clock, 1, reply=ONE_MESSAGE) and finish.look(finish.of(folder))["asked"] == clock.now
-    clock.wait(days=2.99)  # the days run out too while the question is out: it is not a second question
-    finish.prompted("S1", "extend it by a week")
-    assert "The principal was asked on" in finish.stopped(finish.of(folder), finish.look(finish.of(folder)))
-    make(home, due=21)
-    finish.accept(finish.of(folder), "extend it by a week")
-    assert not finish.look(finish.of(folder))["why"] and worked() == 0
-    assert not turn(clock, 60)
 
 
 def test_the_person_sees_the_line_again_at_each_hour_of_work_that_closed_nothing(home, clock):
@@ -551,7 +558,7 @@ def test_nothing_that_goes_wrong_here_costs_a_chat_a_prompt_or_a_turns_end(home,
     for name in ("_timed", "look", "_mine", "entries"):
         with monkeypatch.context() as broken:
             broken.setattr(finish, name, lambda *given, **named: 1 / 0)
-            assert finish.prompted("S1", "hello") == ends() == "" and (name == "_timed" or not finish.shown("S1"))
+            assert finish.prompted("S1", "hello") == ends() == finish.running("S1") == "" and (name == "_timed" or not finish.shown("S1"))
             hook.user_prompt_submit({"session_id": "S1", "prompt": "hello"})
             hook.stop({"session_id": "S1", "last_assistant_message": "Done."})
             assert "decision" not in said_by(capsys)
