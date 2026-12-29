@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-grounding-discipline", "synthesis-anti-shortcuts", "synthesis-project-management"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.2.0"
+  version: "2.3.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -23,20 +23,20 @@ Before freezing or accepting a package, apply the mandatory [domain contracts an
 The rules follow the protocol's sections in order, Purpose through Completion Report; [references/protocol.md](references/protocol.md) holds each section in full.
 
 1. **The review exists to deliver the principal's outcome:** the artifacts and enforced boundaries the principal asked to ship, at the accepted quality bar. Reviewer satisfaction, control growth and a large finding count are not completion criteria.
-2. **The review grants no publication, deployment, communication or repair authority.** Apply the shared [decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.1/skills/synthesis-thinking-framework/references/decision-ownership.md) and record the technical sufficiency owner first.
+2. **The review grants no publication, deployment, communication or repair authority.** Apply the shared [decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-thinking-framework/references/decision-ownership.md) and record the technical sufficiency owner first.
 3. **For [typed domain review](../synthesis-autopilot/references/domain-quality.md), freeze the accepted requirement, source universe, domain method and rubric before the attempt.** Replacing a reviewer without changed work or a concrete open risk does not justify another round.
 4. **Record the contract before dispatching a reviewer:** the principal outcome; the Closed review universe; consequence and depth; a Round-trip budget that counts principal courier crossings; and the Stop rule.
 5. **Executor and Adversarial reviewer are separate roles.** Rotate the blind spot, not the agent name. Concession is health: record what each side conceded.
 6. **An adjudicator settles surviving disagreements** and owns ledger transitions. The repairer never edits, moves or deletes the reviewer's reproducer without the adjudicator's recorded approval.
 7. **Every goal-focused round runs five terminal stages:**
    1. **Contract.** Restate the outcome, decision owners, approval gates, artifact universe and attack plane.
-   2. **Attack.** Derive counterexamples from the production path; encode real defects as failing fixtures before repair.
+   2. **Attack.** Derive counterexamples from the production path; give a defect a person would meet one failing test before repair.
    3. **Disposition.** One terminal row per artifact and finding; prose and executable repair are not interchangeable.
    4. **Concept sweep.** Search the whole evidence package for the claim a repair displaced.
    5. **Sufficiency.** Record established, open, and risk of shipping now. At a principal-owned or supervised checkpoint, the principal's ruling terminates the loop.
-8. **A `ship-blocking` finding stays in the delivery** until repaired, conceded or resolved by its decision owner; a `ship-improving` finding names its follow-up project. A repair reopens only its failed criteria.
+8. **A `ship-blocking` finding stays in the delivery** until repaired, conceded or resolved by its decision owner; a `ship-improving` finding gets one line on the open list, and becomes work only when the principal picks it. A repair reopens only its failed criteria.
 9. **Sidecars are claims.** Every handoff names the production entry point, the enforcing boundary, the receipt consumer, the exact artifacts, each finding's reproducer, the concept sweep owed after a provenance correction, and what the evidence does not verify.
-10. **One findings file per engagement,** a markdown table in the project's `resources/` (see Findings file below). Each finding carries a state, a classification, an authority label, a separate enforcement outcome, evidence, and a follow-up project when ship-improving; only the adjudicator changes a state, and every change appends a transition line.
+10. **One findings file per engagement,** a markdown table in the project's `resources/` (see Findings file below). Each finding carries a state, a classification, an authority label, a separate enforcement outcome and evidence; only the adjudicator changes a state, and every change appends a transition line.
 11. **A finding in generation N+1 of an unrequested control stops control growth;** generation N+2 needs an explicit principal decision.
 12. **After publication, a second agent derives the live universe from destination state** and records a per-artifact matrix. A correction beyond the current grant needs fresh approval.
 13. **Surface a known-false claim once,** in the principal's terms. A proposed loosening nominates the loosener for review. Approval fatigue is a failure mode.

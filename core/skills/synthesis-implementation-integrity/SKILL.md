@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.2.0"
+  version: "2.3.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -25,9 +25,9 @@ not cover. Find and repair concrete gaps, then make an acceptance decision.
 2. **Follow [verification custody](references/verification-custody.md):** an isolated copy by default; shared-checkout checks restore only their own authenticated changes, preserving concurrent edits.
 3. **Missing required evidence is unresolved, never N/A.** Record a genuinely inapplicable pass with its reason; explicit repository and user gates still run.
 4. **A skip is not a pass.** Read what was skipped; when a security, data-integrity or irreversibility claim rests on it, run the skipped test.
-5. **Trace every new data element through every layer,** and verify the Nth implementation in a series with first-item diligence.
+5. **Trace every new data element through every layer.**
 6. **A bare `TODO` or "for now" does not ship.** If it is not acceptable as permanent code, it is not acceptable to ship; an intentional scope boundary is documented.
-7. **Verification has an endpoint.** When the required evidence is complete, return the verdict and advance; reopen accepted work only for a specific unresolved criterion or counterexample.
+7. **Verification has an endpoint.** When the required evidence is complete, return the verdict and advance. Run the tests of what changed once, when the step's work is done, and the whole suite once, in CI. A fault that only a made-up case, a random history or a test of the tests produces is no finding: one line, no repair. Reopen accepted work only for a specific unresolved criterion or counterexample.
 8. **For autopilot task contracts, use the [software](references/autopilot-software-quality.md) and [data/document](references/autopilot-data-quality.md) methods.** A disconnected or fixed-answer check is a substantive defect.
 9. **Releases need executable acceptance (PR CI on the exact head), extracted values and boundary authority,** as the three sections below set out. A verifier is evidence; it never grants approval.
 10. **Nothing is handed to another person on test ground.** Before anyone but the principal is given something to use, pass the [handoff gate](references/handoff-gate.md): where it runs, a permanent address, state that survives a restart, a watched health check, a named owner, each with the evidence the gate names, read this session, and each recipient's own access proved. A miss blocks the handoff.
@@ -55,16 +55,14 @@ author-written claim ledger, not executable acceptance evidence. Acceptance is
 the tests that pull-request CI runs on the exact head commit: in v5, PR CI is
 the only release gate, and nothing merges or releases until it passes.
 
-Every changed production surface names at least one test that exercises it
-through its real entry point, and every test the change adds maps back to a
-changed surface. The pull request's diff against its base, not the author's
-list, is the universe of changed surfaces; the author does not get to declare
-their own completeness. The PR description names the production entry point,
-the enforcing boundary, any state-changing consumer, and the unverified
-remainder: what the tests do not exercise. For a defect-pinning change,
-preserve evidence that the fixture commit predates the green implementation
-(commit the failing test first, or keep its failing run); a test added after
-the code cannot prove that it would have caught the original gap.
+Every behavior a step changes has one test that fails without the change and
+enters where a person or a program does. Nothing else gets a test: not the same
+behavior again, not the tests themselves, not a case nobody can meet. The pull
+request's diff against its base, not the author's list, is the universe of
+changed surfaces; the author does not get to declare their own completeness. The
+PR description names the production entry point, the enforcing boundary, any
+state-changing consumer, and the unverified remainder: what the tests do not
+exercise. For a repaired defect, see its test fail once before the repair.
 
 Read every test to a terminal state and distinguish pass, expected failure,
 unexpected failure, error, skipped and not run; a skip is not a pass. Green CI

@@ -8,7 +8,7 @@ an instruction; it is the record of what was cut. Read only to review the cut.
 - What was not kept, and why
 - The 1.8.0 SKILL.md, verbatim
 - references/grounding-envelope.md, verbatim
-- Replaced on 2026-12-24
+- Replaced on 2026-12-24 and 2026-12-28
 
 ## What was not kept, and why
 
@@ -482,4 +482,50 @@ command, which holds the full path, is the one to change. The replaced words, ve
 
 ```text
 End an ask that is no longer wanted with `synthesis approvals withdraw` and the reference its preparation printed.
+```
+
+## Replaced on 2026-12-28
+
+The principal's ruling of December 28, 2026: no question whose answer is always yes. What the guard can't read runs or goes
+back to the chat, so the long list of what a repository's own hook may hold is gone with the code that read it. The
+replaced words of config.md, verbatim:
+
+```text
+- **A hook the repository keeps for itself (5.79.0):** a commit, push or checkout runs it, and where its text names one of
+  synthesis's folders its path was judged, as a script that touches a protected place is. So a plain `git commit` waited for
+  a code wherever the hook runs an installed script, such as the meeting check that `synthesis-meeting-transcripts` tells
+  people to add, for a script that needs no code on a line of its own: 318 of one such repository's recorded lines of
+  December 2026. Where the guard reads all that such a hook runs, the hook is now judged by the lines it holds, each as if typed
+  at the top of the working tree: one that would wait there makes the commit wait. That takes a sh, bash or dash script
+  whose first line has no option but `-e` and `-u`, that writes no file, defines no function or alias, exports nothing, sets
+  no variable a program it starts may read, and holds only:
+  - commands that change none of what the hook runs, each by its plain word or from `/bin` or `/usr/bin`: the guard's known
+    readers, `pwd`, a `set` that only makes the script stop at an error, git reading, adding or committing, `git ls-remote`
+    of a remote by its name, and `synthesis brief`, `claim`, `inbox`, `msg`, `release` and `who`;
+  - Python, by its plain word, on one of this release's scripts, or on a script of the repository's that reads files, prints
+    and asks git, and uses nothing else. It may import a short list of standard modules (`argparse`, `json`, `pathlib`, `re` and
+    the like; of `os`, `sys`, `io` and `subprocess` only what reads or prints) and modules beside it that keep the same rule. It
+    starts git alone, for a command that reads, and the guard reads each word it hands it: in the call
+    (`subprocess.run(["git", "diff", "--cached"])`), or where it calls a function of its own that hands them on
+    (`def git(*words)`). A word worked out as the script runs must begin with text that is no option (`f":{name}"`) or stand
+    after `--`. No option, variable or command of git's that names a program, no `sys.path`, no `getattr` or `eval`, no module
+    reached through another. A git command kept in a variable, or a function that is handed the whole list, waits.
+
+  The line that runs git may hold commands of the first kind alone, and git no option before its subcommand but `-C`. In
+  every other case the hook is judged by its path and the commit waits, as before: a hook that starts another shell script,
+  `make`, `npm` or a program only the shell can work out (`"$1"`), or that takes the guard too long to read; a line that
+  writes a file, runs any other program or a wrapper such as `timeout`, fetches or pushes (an option, an address or a
+  receiving hook of theirs may start a program), or gives git an environment (`PYTHONPATH=lib git commit`); an alias of
+  git's. Where only the line stands in the way, the answer says that `git commit` on a line of its own may need no code.
+  This reads what the scripts say, as the guard does for one run on a line of its own; it is no proof against a script written
+  to deceive its reader.
+```
+
+And, in the same file, on a script osascript is handed, on local MCP servers and on git's configured programs:
+
+```text
+and a run the principal approved by its exact command, with the protected-folder code, is not asked about a second time in that run.
+A sending tool whose arguments are built while the program runs, and a call whose tool name the guard cannot read (one the shell fills in, one built or read while it runs), wait for a code for the exact command and the programs it runs; a changed program needs a new one.
+What waits: a value the guard cannot read (`--config-env` naming a variable that neither the line nor the guard's own environment gives, or one holding a substitution), an include `--config-env` names through such a variable, and programs nested past two levels wait for the protected-folder code.
+A run whose repositories' own configuration names a program waits for the protected-folder code, and the user's programs are judged as for git on the line.
 ```

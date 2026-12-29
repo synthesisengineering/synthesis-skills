@@ -11,7 +11,7 @@ in 4.2.0, to make room there for binding rule 14. Helpers run as
 5. **Verify.** Run synthesis-implementation-integrity or the domain's equivalent and fix what it finds.
 6. **Close.** Delete every scheduled job and read the deletion back; `close --done`, or `--incomplete "<reason>"`; release claims; write the completion report; `alert --kind done`.
 
-For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.1/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. At step 3 refresh [all ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. Compare the proposed IDs and tree with the project backlog using `candidate` before each full build. Work critical fixes and prerequisites first. Advance independent checks during a wait. At step 5 check each result against its own promise.
+For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. At step 3 refresh [all ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. Compare the proposed IDs and tree with the project backlog using `candidate` before each full build. Work critical fixes and prerequisites first. Advance independent checks during a wait. At step 5 check each result against its own promise.
 
 ## When the list is stopped
 
@@ -19,7 +19,9 @@ A run is held to its project's finish line (synthesis-project-management,
 `references/finish-line.md`), and in a standing project, which has none, to its own
 checklist. Three days with no item closed and nothing shipped stop it, and so does
 its date. `engage` then starts no run, `cycle --advanced` records no advance, and
-the turn-end check asks for one message instead of the next item.
+the turn-end check asks for one message instead of the next item. Hours of work
+stop nothing: each two and a half that closed nothing send the run back to its list
+([plan-file.md](plan-file.md#the-list-is-closed)).
 
 1. Run `synthesis finish <project, or the plan's path>`. It reads what the public
    address shows, and something newly shipped lifts the stop by itself.

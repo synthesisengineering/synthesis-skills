@@ -624,3 +624,49 @@ start with the launcher's full path now. The replaced words, verbatim:
 run its review command with `withdraw` in place of `review`, as a line of its own: `synthesis approvals withdraw <reference>`.
 `synthesis approvals withdraw --all` ends every ask of this chat and every approval it has not used, so use it only when none applies. The hook answers either line and runs nothing.
 ```
+
+## Replaced on 2026-12-28
+
+The principal's ruling of December 28, 2026: rules like these made work of their own. Projects spent days on
+tests, reviews and second looks that nobody who uses the product would miss, while few of their steps closed.
+A chat that says no code is needed and asks all the same makes the person do its work. one-decision.md, the replaced words:
+
+After "recommend rejecting it":
+
+```text
+If the hook verified that no code is required and the person must decide, say “No Synthesis code required” and give the same recommendation and both outcomes with a single decision. Never invent a code.
+```
+
+The rule to prepare every guarded step before making it is gone too. Most previews answered that no code was needed, and
+each cost three calls where the step itself would have cost one. A step now asks by its own hold. The replaced words:
+
+The heading "Prepare without acting", and under it:
+
+```text
+2. For a guarded tool, save a private JSON file outside the repository. Use the tool name and input as the hook receives them. Never put secrets in it. This example uses invented data.
+3. Run `synthesis approvals prepare <file>` and the exact review command it returns as a standalone line. The installed hook stops that line with a preview. Neither command invokes the proposed tool. The hook may return a policy refusal, an existing authorization or a finding that the tool needs no hook code. Respect any refusal. Check independent requirements of the command or provider. Never probe by trying the real action. Use the dedicated scope review for a send batch or window.
+```
+
+In step 4, "Check the preview against the latest source." and "Do not present the action if a code or preview cannot be verified."
+Under "One question": "Once the recipient and text are settled, prepare the exact action before requesting permission." Under "Withdraw an
+ask": "If the reference no longer reads, prepare the same action again for a new one, which files no ask."
+
+SKILL.md, binding rule 6, its last sentence, since what the guard can't read no longer asks anyone:
+
+```text
+Text the guard can't read is judged on its raw words, and is never blocked when no guarded word is in it.
+```
+
+Binding rule 2 and deploys.md named every push into a site's repository a deploy, held a script too large to read, and asked
+about a push whose repository a variable names. Only the branch a site deploys from publishes it, and what can't be read goes
+back to the chat. The old words:
+
+```text
+A deploy is a build deploy (`wrangler pages deploy` and the like) or any push into a repository that deploys on push, however the push names it (2025-12-22, 2026-08-30).
+
+  sure from the text. An alias is read for what its value runs, and a script past the 256 KB the guard reads is held,
+  since what it runs cannot be told.
+- A push whose repository is named by a variable (`git -C $r push` in a loop,
+  `cd $DIR && git push`) while any push-deploy repository is configured: the guard can't
+  tell which repository it is, so it asks.
+```

@@ -256,7 +256,8 @@ fix finds something new, and each finding becomes an item. The closed list bound
 that ([plan-file.md](plan-file.md#the-list-is-closed)). Nothing but the principal's own
 words adds an item, and three days with no item closed and nothing shipped, or the
 date, stop the run: `cycle --advanced` refuses, and the turn-end check asks for the one
-message to bring them instead of the next item.
+message to bring them instead of the next item. Before that, each two and a half hours
+that closed nothing send it back to the list, once each.
 
 ## Capability probe, volatile state, compaction
 

@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-onboarding"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.13.6"
+  version: "3.13.7"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -28,7 +28,7 @@ to its source, resolving drift by synthesis merge in source rather than by overw
 6. **Reference stable paths, never a version folder.** Pinned version paths go stale on the next release.
 7. **Resolve drift in source with a synthesis merge.** Keep both sides' legitimate changes; ask the user only when both changed the same instruction differently.
 8. **Hook trust is the person's decision.** Report the Codex (Settings > Hooks) and Muse approvals that a release needs; never approve them.
-9. **Use scarce CI once per required gate.** Before the first push or a revision, compare the proposed IDs and tree with the [whole backlog](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.1/skills/synthesis-autopilot/references/plan-file.md#ready-work). Combine compatible changes across skills. Run focused checks locally, then freeze the reviewed candidate. Diagnose capacity failures and retry only affected jobs where supported. Verify every required result on the exact PR and merged trees.
+9. **Use scarce CI once per required gate.** Before the first push or a revision, compare the proposed IDs and tree with the [whole backlog](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-autopilot/references/plan-file.md#ready-work). Combine compatible changes across skills. Run focused checks locally, then freeze the reviewed candidate. Diagnose capacity failures and retry only affected jobs where supported. Verify every required result on the exact PR and merged trees.
 9. **Never trim a skill to fit.** Over 8,000 bytes, reorganize: move whole passages word for word into `references/`, leave a one-line pointer, keep binding rules in SKILL.md, and show the principal the move before committing (`docs/skill-format.md`, rule 3; 2026-10-22).
 
 ## Contents
@@ -51,7 +51,7 @@ to its source, resolving drift by synthesis merge in source rather than by overw
    entry for that version. Merge once CI passes.
 3. From a clean checkout of the merged default branch, run the release launcher the installed
    runtime carries, alone on the line with absolute paths; run so, it needs no code, while a
-   checkout's copy waits for the person's code ([release.md](references/release.md)):
+   checkout's copy goes back to you ([release.md](references/release.md)):
 
    ```bash
    ~/.synthesis/v5/bin/synthesis-release --repo-root <absolute checkout path> --dry-run

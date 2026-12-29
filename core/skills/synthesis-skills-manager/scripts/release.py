@@ -6,8 +6,8 @@ then prove the installed bytes equal the tag.
     ... --dsh   # also synthesis's adapter into DeepSeek Harness, from the clone, on the principal's own code (C9)
 
 The launcher install writes runs this file from the installed runtime with the interpreter pinned at install,
-isolated; run so, alone on the line, it needs no code (the principal, 2026-11-15). A copy in a checkout waits for the
-principal's code. The checkout --repo-root names says what is released: it must be the canonical one, clean, at the
+isolated; run so, alone on the line, it needs no code (the principal, 2026-11-15). A copy in a checkout goes back to
+the chat that runs it. The checkout --repo-root names says what is released: it must be the canonical one, clean, at the
 tip of GitHub's main. Everything built, pushed, exported and installed then comes from a fresh clone of what GitHub
 serves, made by this run in the protected releases folder (review round 1 of 5.23.1, A1 to A3); this copy's own folder
 gives only its imports, from the runtime it runs from.

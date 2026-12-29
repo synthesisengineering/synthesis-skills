@@ -28,7 +28,7 @@ For [typed domain review](../../synthesis-autopilot/references/domain-quality.md
 This skill governs the review protocol. It does not grant publication, deployment,
 communication, or repair authority. Those approval boundaries survive the review.
 
-Apply the shared [decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.83.1/skills/synthesis-thinking-framework/references/decision-ownership.md).
+Apply the shared [decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-thinking-framework/references/decision-ownership.md).
 Record the technical sufficiency owner and the controlling instruction before review.
 Explicit supervised checkpoints remain binding; a designated integrator may resolve
 technical sufficiency under delegation without asking the principal again. Existing
@@ -106,7 +106,8 @@ One goal-focused round has five terminal stages:
 1. **Contract.** Restate the principal's outcome, recorded decisions and their owners, approval gates,
    assigned artifact universe, and this round's attack plane.
 2. **Attack.** Derive counterexamples from the production path. Start controls at
-   generation zero: encode motivating real defects as failing fixtures before repair.
+   generation zero: give each motivating defect a person would meet one failing test
+   before repair.
 3. **Disposition.** Give every artifact and finding one terminal row. Valid labels include
    accepted, blocked, repaired-prose, repaired-source, repaired-verified, conceded, and
    awaiting-principal; prose and executable repair are not interchangeable.
@@ -120,7 +121,8 @@ One goal-focused round has five terminal stages:
 
 Until artifact acceptance is green, most effort belongs to the principal's artifacts.
 System improvements route separately unless they block delivery. A `ship-improving`
-finding names its follow-up project; it does not extend the current delivery. A
+finding gets one line on the open list and becomes work only when the principal picks it;
+it does not extend the current delivery. A
 `ship-blocking` finding remains in the delivery until repaired, conceded by the reviewer,
 or resolved by its recorded decision owner within that owner's authority. New factual
 counterevidence can reopen a locked premise through that owner; retain the prior decision
@@ -170,9 +172,9 @@ its history:
 - Rounds: <item>: <n> of 2 (one line per item; references/review-caps.md)
 - Proportionality: AGENT HEURISTIC: <bounded rationale>
 
-| ID | Finding | State | Class | Authority (provenance) | Enforcement outcome | Evidence | Follow-up project |
-|---|---|---|---|---|---|---|---|
-| F1 | <one line> | open | ship-blocking | agent-heuristic (<provenance id>) | <what enforcement does today> | <reproducer, path> | — |
+| ID | Finding | State | Class | Authority (provenance) | Enforcement outcome | Evidence |
+|---|---|---|---|---|---|---|
+| F1 | <one line> | open | ship-blocking | agent-heuristic (<provenance id>) | <what enforcement does today> | <reproducer, path> |
 
 ## Transitions
 
@@ -186,8 +188,7 @@ Each finding must carry:
 - one classification: `ship-blocking | ship-improving`;
 - an authority label: `principal-rule | agent-heuristic`, plus a provenance id;
 - an enforcement outcome in a separate field;
-- evidence and an append-only transition history;
-- a follow-up project when classified `ship-improving`.
+- evidence and an append-only transition history.
 
 The authority label and enforcement outcome answer different questions. `AGENT HEURISTIC`
 may be the honest provenance label while enforcement is still wrong. Exercise every report
@@ -197,9 +198,8 @@ Edits are compare-before-write. Before a transition, re-read the file and confir
 finding's current state is the one you are moving from; if it is not, someone else moved
 it, so stop and reconcile rather than overwrite. Only the adjudicator changes a State
 cell, and every change appends one line to Transitions (never edit or delete a past
-line). A new finding gets a fresh ID; a duplicate ID, a state outside the set, a missing
-classification, or a ship-improving row without a follow-up project is a defect to fix
-before handoff. Read the whole table back before each handoff.
+line). A new finding gets a fresh ID; a duplicate ID, a state outside the set or a missing
+classification is a defect to fix before handoff. Read the whole table back before each handoff.
 
 Section-shape and vocabulary checks are diagnostics, not behavioral acceptance. Native
 agent scenarios establish protocol behavior; only a fail-closed caller at the
@@ -247,6 +247,6 @@ successful build or publisher-authored receipt.
 ## Completion Report
 
 Report the principal outcome first, then the artifact matrix, ship-blocking findings,
-ship-improving follow-ups, concessions, courier-crossing count, sufficiency ruling, and
+ship-improving lines on the open list, concessions, courier-crossing count, sufficiency ruling, and
 approval gates. Name the unverified remainder. “The reviewer is satisfied” is never a
 completion signal.

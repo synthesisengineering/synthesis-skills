@@ -26,7 +26,10 @@ loaded. This guard gates the act.
 - A push into a repository listed in `push_deploys`, judged by the directory the push
   acts on: `git -C <site> push` from anywhere (2026-08-30, the bypass), `cd <site> &&
   git push`, a subshell, a linked worktree of the site. A plain `git push` to main of
-  such a repository is a deploy exactly like `wrangler pages deploy`.
+  such a repository is a deploy exactly like `wrangler pages deploy`. So is a push to a branch
+  that sites are served from by its name (main, master, production, live, gh-pages, release…),
+  whatever the default branch is. A push that moves only another branch publishes nothing and
+  passes (5.84.0).
 - An action sheet's upload by `publish_sheet.py`, unless it is the plugin's own script naming
   exactly one `--project` listed in `sheet_hosts` (config.md; 2026-10-22). That script uploads only
   the generator's page and only behind a verified Cloudflare Access sign-in, so the principal's
@@ -45,17 +48,21 @@ loaded. This guard gates the act.
   armed the rapid-redeploy brake); an option the guard does not know, or an `-n` that is another option's value
   (`--rcfile -n`), reads the script. A script sourced with `.`, `source` or `builtin source` is read whole, as a run
   one is, so a deploy anywhere in it is held, in a function it only defines too: what runs when cannot be told for
-  sure from the text. An alias is read for what its value runs, and a script past the 256 KB the guard reads is held,
-  since what it runs cannot be told.
+  sure from the text. An alias is read for what its value runs. A script past the 256 KB the guard reads, an installer
+  that carries its files, is taken for no deploy (5.84.0).
 - A push to, or a `gh pr merge` on, a GitHub repository listed in `deploy_remotes`, matched against the
   checkout's remotes or `-R owner/repo` (2026-10-30: a merge on the Homebrew tap published a formula before
   its release archive existed).
-- A push whose repository is named by a variable (`git -C $r push` in a loop,
-  `cd $DIR && git push`) while any push-deploy repository is configured: the guard can't
-  tell which repository it is, so it asks.
+- A pipeline started on Bitbucket (`bkt api … pipelines`) that by its name, its tag, its branch or a value it is handed
+  reaches production (5.84.0). A test or build run is none, and neither is one that only checks, plans or goes to a test
+  environment (`inspect-prod`, `deploy-staging`).
 - Not a deploy: `git commit -m "fix site push"` (2026-08-29 false block), `git log` with
   push in its arguments, `echo` or `grep` of deploy words, a heredoc written to a file, and any
   command with `--dry-run` (`wrangler deploy --dry-run` in a build script publishes nothing).
+
+What the guard can't read here asks nobody: nothing runs, and the answer says how to write it (5.84.0). That is a push whose
+repository is named by a value the line does not give (`git -C $r push` with `r` from a file, while any push-deploy
+repository is configured), and a pipeline whose request comes from a command's output.
 
 Every tool that runs a command line is read this way: Bash and its peers in Codex and Muse, and the Claude
 desktop app's terminal tab (`mcp__terminal__run_in_terminal`, judged in the folder its `cwd` names), whose
@@ -137,6 +144,10 @@ approval lets it through, and it still counts if the window closes before the re
 - `rm` with a recursive flag whose target resolves to `/`, home, `~/workspaces`, a folder
   directly in it, a configured protected root, or any directory holding a `.git` is
   refused. A build folder inside a repository is not protected.
+- So is one of a folder in the account that holds a repository, or a work copy one or two
+  folders down (`.worktrees`, `.claude/worktrees`), and a `find` that deletes there and picks
+  nothing out (5.84.0): another chat's uncommitted work would go with it. The answer names the
+  work copy and the way to retire it. What a build fetched (`node_modules`, `checkouts`) goes.
 - `git push --force`, `-f` or a `+ref` to `main` or `master` is refused; a force push to a
   feature branch is not.
 - `git worktree remove` of an ordinary worktree is allowed (the 1.x guard refused it only

@@ -57,3 +57,37 @@ A verifier can establish membership, execution, polarity, and coverage for its
 declared universe. It does not manufacture approval, disclosure authority, or
 permission for the state change it precedes; those remain with their owning
 boundary and principal.
+
+## Retired in 2.3.0
+
+The principal's ruling of December 28, 2026: rules like these made work of their own. Projects spent days on
+tests, reviews and second looks that nobody who uses the product would miss, while few of their steps closed.
+
+Binding rule 5:
+
+```text
+5. **Trace every new data element through every layer,** and verify the Nth implementation in a series with first-item diligence.
+```
+
+Binding rule 7, its end:
+
+```text
+return the verdict and advance; reopen accepted work only for a specific unresolved criterion or counterexample.
+```
+
+"Executable Acceptance", on which tests a change has:
+
+```text
+Every changed production surface names at least one test that exercises it
+through its real entry point, and every test the change adds maps back to a
+changed surface.
+```
+
+"Executable Acceptance", on a repaired defect:
+
+```text
+For a defect-pinning change,
+preserve evidence that the fixture commit predates the green implementation
+(commit the failing test first, or keep its failing run); a test added after
+the code cannot prove that it would have caught the original gap.
+```
