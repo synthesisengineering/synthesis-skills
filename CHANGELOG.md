@@ -4,6 +4,26 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.84.0] - 2026-12-28
+
+Chats worked for days in circles: they checked their own checks, fixed what only their tests had found, and asked you for approvals whose answer was always yes. Synthesis's own rules had asked for much of it. From this release on a chat that closes nothing is sent back to ship what works, and it asks you only what is yours to decide.
+
+### Added
+
+- Hours count now, not only days. After two and a half hours of work with no step closed and nothing shipped, a chat is sent back to its list: it says in one line why, and takes the shortest way to close a step. From the second time on it ships the part that works and tells you what is left. This reaches a chat in the middle of a long turn too. It never asks you about it.
+- Every prompt carries the project's open steps, so a chat that was cut short knows where it stands and what it may work on.
+- In a project with an end, tests may not outgrow the product. A commit that adds tests is refused once they are more than 200 lines ahead of the product code written since the project started.
+- A question that only asks your leave ("Should I also fix the footer?") goes back to the chat once: it does what it recommends and says so in one line. What stays yours to answer are a message in your name, something public, money, an account or a permission, what can't be undone, and a choice between outcomes.
+- Deleting or moving away one of your own folders whole, such as Documents, waits for your code by a rule of its own. So does a program run straight from the internet (`curl … | sh`).
+
+### Changed
+
+- What the guard can't read never asks you. You could tell no more from such a command than the guard can. It runs now, or, where it touches the approvals, the board, the chats' own records or synthesis's own code, it goes back to the chat with how to write it.
+- A chat makes the step it was asked for, and only what needs your code is held. Until now it was told to have every step previewed first, which took three calls for one, mostly to learn that no code was needed.
+- An upload or a saved form waits for your code only where someone else reads it: in a messaging app, on a document or messaging site, or where the step's own words say so. In a form of your own it runs. So do a calendar entry with nobody invited, a test or build run of a pipeline, and a push to a branch that publishes nothing. A pipeline that reaches production waits as a deploy does.
+- A repository's own commit hook is judged by the lines it holds, as if they were typed. The long list of what such a hook could hold is gone.
+- The rules for reviews, checkpoints, project records and unattended runs no longer make work. A review finding that only improves something gets one line and becomes work when you pick it. A behavior that changed gets one test. The tests of what changed run once, and the whole suite once, before a release. A chat reads its records again on five occasions, not after a number of steps.
+
 ## [5.83.1] - 2026-12-28
 
 On the first day that two Macs messaged each other, a report from one lay unread on the other. The app there had been restarted that morning, and a Claude Code chat could be woken only once a turn of its own had ended.

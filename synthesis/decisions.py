@@ -14,13 +14,15 @@ from synthesis.patterns import LazyPattern
 FIELDS = {"tool", "input", "recommend", "why", "if_approved", "if_rejected"}
 LIMIT = 128 * 1024
 REPLY = r"\b(?:reply|respond|type|say)\s+(?:with\s+)?"
-GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approvals prepare with a private JSON file "
-         "(tool, input, recommend, why, if_approved, if_rejected), then its review command. Show the exact action "
-         "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
-         "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
-         "action to find out whether it needs a code. One delivery takes one code: put every step of it in one call (one "
-         "browser batch, one script), and show the whole. Withdraw an ask as soon as it no longer applies: run its review "
-         "command with withdraw in place of review.")
+# Told to prepare every guarded step first, chats asked the guard ahead of steps that needed no code, three calls for one
+# (December 28, 2026). The hold a step itself meets is the ask.
+GUIDE = ("Make the step you were asked for. What needs no code runs; what needs the principal's is held before anything "
+         "runs, and that hold is the ask. Never preview a step to find out which. Ask once: show the exact action and the "
+         "deadline, say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …', and offer both "
+         "approve and reject with the same code, free text only. No preliminary yes. One delivery takes one code: put every "
+         "step of it in one call (one browser batch, one script), and show the whole. Only for a step you can't make yet, use "
+         "synthesis approvals prepare with a private JSON file (tool, input, recommend, why, if_approved, if_rejected), then "
+         "its review command. Withdraw an ask as soon as it no longer applies: that review command with withdraw in place of review.")
 # In a DeepSeek chat, whose sandbox refuses the write a preparation makes, the guard's hold is the ask (C9), and the call
 # comes first: told to run no command first, a model made no call and wrote a hold of its own (2026-12-21).
 DSH_GUIDE = ("Ask once. In this DeepSeek chat, make the call the principal asked for and let the guard decide whether it "
@@ -222,7 +224,7 @@ def _proposal(reference, cwd, session):
              or tool in guards.DSH_CHANGES or tool in guards.HARNESS_SENDS or tool == "run_code")
             or tool == guards.BROWSER + "select_browser" or guards.desktop_tool(tool).startswith("request_")
             or tool in guards.STDIN_TOOLS or guards.code_mode_script(tool, given, session)):
-        raise ValueError("use a supported shell, file, connector or message action. Never try the action to find out if it runs")
+        raise ValueError("use a supported shell, file, connector or message action")
     if guards.shell_tool(tool):
         command = guards.shell_command(given)
         if not command or guards._runs_review(command, cwd):
@@ -266,8 +268,8 @@ def review(reference, config, cwd, session):
     with approvals.judging(tool, handed, cwd, guards._types(tool), proposed=True), approvals.one_code(preview=True) as call:
         reason = guards._check(tool, handed, config, cwd, session)
         if not reason:
-            return ("No Synthesis code required by this hook. Nothing ran. Check any separate installer or provider "
-                    "requirements. Then do it and report it in one line. Ask first only for what is the person's to decide: a message in "
+            return ("No Synthesis code required by this hook. Nothing ran. Run it now as written, report it in one line, and don't "
+                    "preview a step like it again: a step that needs a code is held when you make it. Ask first only for what is the person's to decide: a message in "
                     "their name, something public, money, an account or a permission, what can't be undone, a choice between outcomes.")
         phrase = approvals.how(call["shown"])
         if not call["entries"] or phrase not in reason:

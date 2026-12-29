@@ -5684,6 +5684,28 @@ PLUGIN_BUDGET += 522 - 128 + 83 + 25 + 16 + 11 + 9 + 2 + 1 + 1 - 30 + 13
 CORE_BUDGET += 688 + 62 + 27 + 22 + 19 + 17 + 12 + 3 + 2 + 1
 PLUGIN_BUDGET += 688 + 62 + 27 + 22 + 19 + 17 + 12 + 3 + 2 + 1 + 92
 
+# 5.84.0 A chat that goes in circles is sent back to ship, and the principal is asked only for what is theirs to decide (2026-12-28):
+# chats worked for days and closed no step, and most of what they were held for needed no one's answer. CORE, 447 more. finish.py 130:
+# the hours since a step closed (_timed 19, _hours 2, look 5, _entry 3), the words that send a chat back and once for each stretch
+# (astray 12, _crossed 12, BACK 1), a turn that is still running (_next 8, running 15, _harmless 9), the open steps at each prompt
+# (prompted 26, where typed 12 is gone), turn_end 7, sentence and shown 4, and 19 of constants, docstring and blank lines. guards.py 86:
+# what the guard cannot read runs or goes back to the chat, and is never the principal's (Unread 12, _unread_answer 24, REWRITE 4,
+# _sealed_roots and _runtime 7, _as_held 3, check_self_grant and _self_grant 11, _unmatched 13, _unread 3, five names 5); plain readers
+# known as such (three patterns 3); one reading kept for a call (_read_script 9); what a push or a pipeline reaches (_line_pushes 13,
+# _text_pushes 34, _pipelines 13, check_deploy 9, less 33 of check_pr_gate, _published and _targets); a browser or desktop step by what
+# others see of it (_repl_reach 16, SHARED 2, DOCUMENT_SITES 2, TITLED 3, REPL_REACH 1, _pages 2, check_desktop 4, UNNAMED_OSA 1,
+# _quiet_calendar_write 2, _posted_bodies 2, check_outgoing 6, less 2 of _acts_outside); a local tool by its names (_tools_spelled 15,
+# LOCAL_SENDERS 6, four patterns 5, _mcp_calls 5, _check_mcp 7); a folder of the principal's own that goes whole (_whole_folder 9);
+# _hooks_under and _landing 2; 31 of blank lines and comments; less 163, since a repository's own hook is read as any other line
+# (_only_git 84, _hook_lines 26, _inert 14, check_git_programs 14, _unread_line 12, seven constants 13). sends.py 77: a test or build run of a pipeline is no post to colleagues (pipeline_run 43,
+# _api_call 17, its patterns 9, command_send 2, 6 blank lines). decisions.py 72: a question that only asks leave goes back once
+# (asks_leave 11, _once 11, leave 10, _said 10 less 8 of reply_problem, reply_leave 3, its patterns 16, the guide 2, the review 1, card
+# 1, 15 of comments and blank lines). commit_check.py 53: tests that outgrow the product (outgrown 21, _weighed 14, its constants 6, problems 5, 7
+# blank lines). hook.py 19 (_astray 14, stop 2, pre_tool_use 1, 2 blank lines), paths.py 6 (turn_moment 4, 2 blank lines) and
+# reply_check.py 4 (check). Two of these lines fit under the ceiling as it stood.
+CORE_BUDGET += 130 + 86 + 77 + 72 + 53 + 19 + 6 + 4 - 2
+PLUGIN_BUDGET += 130 + 86 + 77 + 72 + 53 + 19 + 6 + 4 - 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

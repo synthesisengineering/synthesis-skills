@@ -16,6 +16,7 @@ Each rule names the test that pins it (`tests/test_commit_policy.py`,
 - [Commit messages](#commit-messages)
 - [An entry's own time](#an-entrys-own-time)
 - [Claims](#claims)
+- [Tests that outgrow the product](#tests-that-outgrow-the-product)
 - [Repository hooks](#repository-hooks)
 - [Failing closed](#failing-closed)
 
@@ -300,6 +301,15 @@ time by chance; its second, before a review, refused deadlines and schedules hou
 its third took any word in -ed at a parenthesis's head for a stamp and any capital word
 ending in T for a zone, neither of which those commits bear out
 (`tests/test_record_times.py`).
+
+## Tests that outgrow the product
+
+In a project with an end, a commit that adds test lines is refused once the tests its author added to the repository since
+the project started are more than 200 lines ahead of the product code (5.84.0). The refusal gives both counts. What it
+counts, and the way back under the limit, are in the project skill's
+[finish-line reference](../../synthesis-project-management/references/finish-line.md). A count that cannot be made passes
+with a note, since it protects no one's data
+(`test_the_tests_of_a_project_with_an_end_may_not_outgrow_its_product`).
 
 ## A status and its evidence
 

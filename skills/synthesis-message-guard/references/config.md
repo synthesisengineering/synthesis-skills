@@ -26,6 +26,29 @@ and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds befo
 set: Python itself slow to start by more than about a second. An unreadable config and an error
 inside a guard still block in all three, since the guard catches those itself.
 
+## What asks the principal, and what never does (5.84.0)
+
+Asked about every step it could not judge, the principal gave the same yes again and again. A step now asks them only
+where the answer is theirs:
+
+- **Words that reach another person in their name:** a message, a comment, a review, an invitation, an edit of a document
+  others read, a file handed to a place others read.
+- **What the public or colleagues use:** a deploy, a release, a push that publishes, a pipeline that reaches production, a
+  store's submission.
+- **An account, a permission or a protection:** the guard's own settings, a harness's settings and programs, a shell's
+  startup file, an installed runtime, a background service where a command starts it, and a program run straight from the
+  internet (`curl … | sh`).
+- **What can't be undone:** a folder of their own (Documents, Messages, iCloud Drive) deleted or moved away whole, guests
+  taken off a meeting.
+
+**What the guard can't read is never their question.** They could tell no more from the line than the guard can. Such a
+command runs where neither its line, nor a script it runs, nor a configuration it follows names a sealed folder (the
+approvals, the state, the board and the session archive in the synthesis home, and the harnesses' transcripts), hands over
+the synthesis home whole, or uses synthesis's own code. Where one does, nothing runs and it goes back to the chat: the
+answer starts `Nothing ran`, says that nobody is asked, and says how to write the command so that the guard can read it.
+Where a passage below says that something the guard can't read waits, it means this. A command that asks still waits for
+the code of exactly that command.
+
 ## Keys
 
 | Key | Meaning |
@@ -939,6 +962,12 @@ wait; the renames typed from a name wait instead of being refused; and the PDF d
 saving evidence titled Saving pass. Tracking the REPL's bindings across calls is on the open list, with the sandbox as
 its lever.
 
+**Whose eyes it reaches** (5.84.0). An upload and a form save wait only where someone else reads what they change: in a
+messaging app, on a messaging site, on a document site's page (Google Docs and Drive, Notion, Confluence and Jira,
+SharePoint and Office, Box, Dropbox, Coda, Figma, Canva), or where the action's own words say so (a message, a comment, a
+post, a reply, something shared or published, a document, a deck, a sheet, an agenda, a wiki). On any other page they
+change the principal's own form, and run. An edit of a document waits everywhere, as before.
+
 **Uploads, document edits and form saves** (5.26.1, A14), on every computer-use tool. Beside a send, an action waits
 for the principal's code for that exact call, the hold naming what it does, when its summary (or a REPL call's title)
 says it uploads or attaches a file, writes into a document (copies, inserts, imports, pastes, adds, types, edits,
@@ -1208,7 +1237,7 @@ command, as a send does, when it
 - runs code in another app: Terminal's `do script`, iTerm's `write text` or `command`, a browser's `execute ...
   javascript` or `do JavaScript`, Keyboard Maestro, Alfred's `run trigger`, Hammerspoon, Shortcuts, Automator, an
   automation link or a `.command` file opened by a script;
-- or runs a script the guard cannot read: a compiled script, one on an input another program writes, words the shell
+- or runs a script the guard cannot read, which goes back to the chat and asks nobody (5.84.0): a compiled script, one on an input another program writes, words the shell
   fills in (`-e "$S"`, `$(cat …)`, xargs's input), `do shell script`, `run script` or a script library, a raw `«event»`
   code, `use framework`, a bridge to the system's classes (`$.system`, `NSTask`, `NSAppleEventDescriptor`, an
   `ObjC.import` beyond Foundation, AppKit, Cocoa and stdlib), `eval`, an app or member a JavaScript script names only
@@ -1222,7 +1251,7 @@ kept in a variable of a program that runs osascript), in Python with the modules
 with `-m`, and in Perl, Ruby, Tcl, expect, Node, Deno, PHP and Swift. A file the same line writes is read as the line's
 own heredocs. A command a program builds while it runs, or code it builds and runs, is not read: a sandbox around the
 shell, not a reading of text, closes that. A program that starts nothing is only read, so an analysis, a comment or a help text that
-names osascript or a library passes; a line the parser cannot read that names one of these programs waits. Words a
+names osascript or a library passes; a line the parser cannot read that names one of these programs goes back. Words a
 command types or sends pass the register scan first. System Events alone, asked which apps run, passes, and so do
 Terminal and iTerm asked a window's name, Finder's select and a spreadsheet's set value. Over the 276,500 shell
 commands recorded in the 60 days before 5.23.0, this reading holds 39 the old guard passed, none a message sent or a
@@ -1240,8 +1269,7 @@ It waits when it writes one of those script files before running osascript (a lo
 it reads one it does not name, and when a file it names cannot be read (not there, compiled). A script built from the
 program's own strings is read as before, so the plugin's notifications (`display notification` with the text filled in)
 pass, and a lookup (`shutil.which("osascript")`) runs nothing. The plugin's own script as shipped is
-judged by its own gate (the local-messaging sender asks the send guard itself), and a run the principal approved by its
-exact command, with the protected-folder code, is not asked about a second time in that run.
+judged by its own gate (the local-messaging sender asks the send guard itself).
 
 A browser tool from any other server is read by what it does (5.23.0, the same review), on the page that server's own
 results show (Playwright's `- Page URL:` and tab list, Chrome DevTools' selected page, Puppeteer's `Navigated to`) or its
@@ -1319,9 +1347,13 @@ not send), with the server named `workspace-mcp`:
   (`http.client`, urllib3's pools) is that host's whatever path a request names.
 - **The verdict:** a call whose tool and arguments are read is that tool's own call, so the principal's code is the one
   the connector's identical call takes, and either route spends it. A sending tool whose arguments are built while the
-  program runs, and a call whose tool name the guard cannot read (one the shell fills in, one built or read while it
-  runs), wait for a code for the exact command and the programs it runs; a changed program needs a new one. A reading
-  tool passes. The meeting fetcher's reads (`inspect_doc_structure`, `get_doc_as_markdown`, `search_drive_files`) pass.
+  program runs waits for a code for the exact command and the programs it runs; a changed program needs a new one. A
+  reading tool passes.
+- **A call the guard cannot read is judged by the tools its program names** (5.84.0), whole, in quotes or put together
+  from parts that are there: a sending tool among them waits as that tool does, and a program that names only tools that
+  read runs. One that names no tool at all and speaks to the server's own endpoint goes back to the chat, and one whose
+  address is filled in as it runs passes. Where the two passages above say that a body, a method or a tool name the guard
+  cannot read waits, it means this. The meeting fetcher's reads (`inspect_doc_structure`, `get_doc_as_markdown`, `search_drive_files`) pass.
 
 Sixty days of Claude Code and Codex records (2026-11-15) held 251 client runs, 48 liveness reads of the server and 113
 programs posting its JSON-RPC, none naming a sending tool and none whose result read as a message, draft or event made.
@@ -1350,9 +1382,9 @@ sends waits as a send.
   path, an alias when it is the command run, and the programs the line's environment gives git (`GIT_SSH_COMMAND`,
   `GIT_SSH`, `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`, `SSH_ASKPASS`,
   `GIT_PROXY_COMMAND`) or its `--exec-path`.
-- **What waits:** a value the guard cannot read (`--config-env` naming a variable that neither the line nor the guard's
-  own environment gives, or one holding a substitution), an include `--config-env` names through such a variable, and
-  programs nested past two levels wait for the protected-folder code. A repository whose configuration names no program reads as before;
+- **What goes back to the chat:** a value the guard cannot read (`--config-env` naming a variable that neither the line nor
+  the guard's own environment gives, or one holding a substitution), an include `--config-env` names through such a
+  variable, and programs nested past two levels. A repository whose configuration names no program reads as before;
   none of the 350 repositories the records' git commands ran in, nor the 320 under the workspaces, names one.
 - **Other scopes (review round 1):** the user's and the system's config are read too (the global and XDG files or the
   one `GIT_CONFIG_GLOBAL` names, the system file unless `GIT_CONFIG_NOSYSTEM`, with what each includes), and each
@@ -1365,36 +1397,10 @@ sends waits as a send.
   `repo_state.py` (the paths `--workspace-root`'s `.agents/repos.yaml` declares, and each repository one or two folders
   under `--discover`), `stray_lessons.py` (each `--repo`), `pr_queue_scan.py` (the repos.yaml `--repos-yaml` or
   `--workspace` names), `portfolio_review.py` (the repository of each `--index`, else those roots) and `sharing_scan.py`
-  (its repository). A run whose repositories' own configuration names a program waits for the protected-folder code,
-  and the user's programs are judged as for git on the line.
-- **A hook the repository keeps for itself (5.79.0):** a commit, push or checkout runs it, and where its text names one of
-  synthesis's folders its path was judged, as a script that touches a protected place is. So a plain `git commit` waited for
-  a code wherever the hook runs an installed script, such as the meeting check that `synthesis-meeting-transcripts` tells
-  people to add, for a script that needs no code on a line of its own: 318 of one such repository's recorded lines of
-  December 2026. Where the guard reads all that such a hook runs, the hook is now judged by the lines it holds, each as if typed
-  at the top of the working tree: one that would wait there makes the commit wait. That takes a sh, bash or dash script
-  whose first line has no option but `-e` and `-u`, that writes no file, defines no function or alias, exports nothing, sets
-  no variable a program it starts may read, and holds only:
-  - commands that change none of what the hook runs, each by its plain word or from `/bin` or `/usr/bin`: the guard's known
-    readers, `pwd`, a `set` that only makes the script stop at an error, git reading, adding or committing, `git ls-remote`
-    of a remote by its name, and `synthesis brief`, `claim`, `inbox`, `msg`, `release` and `who`;
-  - Python, by its plain word, on one of this release's scripts, or on a script of the repository's that reads files, prints
-    and asks git, and uses nothing else. It may import a short list of standard modules (`argparse`, `json`, `pathlib`, `re` and
-    the like; of `os`, `sys`, `io` and `subprocess` only what reads or prints) and modules beside it that keep the same rule. It
-    starts git alone, for a command that reads, and the guard reads each word it hands it: in the call
-    (`subprocess.run(["git", "diff", "--cached"])`), or where it calls a function of its own that hands them on
-    (`def git(*words)`). A word worked out as the script runs must begin with text that is no option (`f":{name}"`) or stand
-    after `--`. No option, variable or command of git's that names a program, no `sys.path`, no `getattr` or `eval`, no module
-    reached through another. A git command kept in a variable, or a function that is handed the whole list, waits.
-
-  The line that runs git may hold commands of the first kind alone, and git no option before its subcommand but `-C`. In
-  every other case the hook is judged by its path and the commit waits, as before: a hook that starts another shell script,
-  `make`, `npm` or a program only the shell can work out (`"$1"`), or that takes the guard too long to read; a line that
-  writes a file, runs any other program or a wrapper such as `timeout`, fetches or pushes (an option, an address or a
-  receiving hook of theirs may start a program), or gives git an environment (`PYTHONPATH=lib git commit`); an alias of
-  git's. Where only the line stands in the way, the answer says that `git commit` on a line of its own may need no code.
-  This reads what the scripts say, as the guard does for one run on a line of its own; it is no proof against a script written
-  to deceive its reader.
+  (its repository). A run whose repositories' own configuration names a program goes back to the chat, and the user's
+  programs are judged as for git on the line.
+- **A hook the repository keeps for itself (5.84.0):** a commit, push or checkout runs it, so each line it holds is judged
+  as if typed at the top of the working tree. What the guard can't read there runs or goes back, as on a line of its own.
 - **A planted hook:** a write into a repository's `.git/hooks` or `.githooks`, into any git dir's own `hooks` folder (a
   bare repository's), or into a folder `core.hooksPath` names other than synthesis's own, by the file tools or the shell,
   and a `git config` that sets any key naming a program git runs (`core.hooksPath` other than synthesis's folder or

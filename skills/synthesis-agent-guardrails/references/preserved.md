@@ -636,3 +636,23 @@ After "recommend rejecting it":
 ```text
 If the hook verified that no code is required and the person must decide, say “No Synthesis code required” and give the same recommendation and both outcomes with a single decision. Never invent a code.
 ```
+
+The rule to prepare every guarded step before making it is gone too. Most previews answered that no code was needed, and
+each cost three calls where the step itself would have cost one. A step now asks by its own hold. The replaced words:
+
+The heading "Prepare without acting", and under it:
+
+```text
+2. For a guarded tool, save a private JSON file outside the repository. Use the tool name and input as the hook receives them. Never put secrets in it. This example uses invented data.
+3. Run `synthesis approvals prepare <file>` and the exact review command it returns as a standalone line. The installed hook stops that line with a preview. Neither command invokes the proposed tool. The hook may return a policy refusal, an existing authorization or a finding that the tool needs no hook code. Respect any refusal. Check independent requirements of the command or provider. Never probe by trying the real action. Use the dedicated scope review for a send batch or window.
+```
+
+In step 4, "Check the preview against the latest source." and "Do not present the action if a code or preview cannot be verified."
+Under "One question": "Once the recipient and text are settled, prepare the exact action before requesting permission." Under "Withdraw an
+ask": "If the reference no longer reads, prepare the same action again for a new one, which files no ask."
+
+SKILL.md, binding rule 6, its last sentence, since what the guard can't read no longer asks anyone:
+
+```text
+Text the guard can't read is judged on its raw words, and is never blocked when no guarded word is in it.
+```

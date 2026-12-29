@@ -7066,17 +7066,17 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("macs", "_brought _deliver _hand_on _learn _look _publish _queued _sent _take _tell arrived join leave look route send"),  # to the other Macs
     ("checkout", "_append _changes _kept _look _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("decisions", "prepare review withdraw"),
+    ("decisions", "_once card leave prepare reply_leave review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_brief cmd_carry cmd_claim cmd_config cmd_doctor cmd_finish cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_wake cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check look main offer told"),  # the daily release check's cache (A88)
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
-    ("hook", "_asked_wakes _batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects idle main pre_tool_use session_start stop "
+    ("hook", "_asked_wakes _astray _batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects idle main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "_folder _into append keep_homes keep_trusted note_wait remove remove_tree touch within write_bytes write_json"),
     ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation brief handoff publish_records resume"),
-    ("finish", "_change _one accept brief command held idle look refresh refusal shown turn_end typed"),  # what it saw of each finish line, and the words typed there
+    ("finish", "_change _crossed _next _one _timed accept brief command held idle look prompted refresh refusal running shown turn_end"),  # what it saw of each finish line, and the words typed there
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
     ("sandbox", "_append _broker _create _delete _hook _remove _rename make_places probes"),  # the seal check's probes (doctor --seal)

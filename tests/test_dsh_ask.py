@@ -62,8 +62,7 @@ def test_a_dsh_session_start_tells_the_model_to_ask_with_the_hold_alone(dsh_home
     assert "the exact command or message, the code, both typed choices" in note and "reply deadline" in note
     assert "Make that hold your reply as it stands" in note
     assert "Run nothing between the hold and that reply, synthesis approvals prepare included" in note
-    assert "use synthesis approvals prepare with a private JSON file" not in note
-    for name in ("DSH_SESSION_ID", "DSH_PROFILE"):  # a Claude Code session on the same Mac keeps the preparation guide
+    for name in ("DSH_SESSION_ID", "DSH_PROFILE"):  # a Claude Code session on the same Mac gets the other guide
         monkeypatch.delenv(name)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S-claude")
     assert hook.session_start({"session_id": "S-claude", "cwd": str(folder)}) == 0
@@ -93,7 +92,6 @@ def test_the_dsh_guide_puts_the_call_first_and_leaves_the_code_to_the_tool_resul
                                            "Make that hold your reply", "Run nothing between the hold and that reply")]
     assert order == sorted(order)  # the call, then the hold it returns, then the reply, with nothing run in between
     assert not re.search(r"\b(?:run|make) no (?:command|call)\b[^.]*\bfirst\b", note, re.I), note  # the wording that held the call back
-    assert "Never run an action to find out whether it needs a code" not in note  # the other harnesses' rule, not this one
 
 
 def test_in_dsh_a_reply_that_asks_too_early_is_sent_back_with_the_dsh_guide(dsh_home):

@@ -73,3 +73,9 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Move work between the principal's Macs and bring a Mac in or out: leave with synthesis handoff, arrive and resume, set up a new Mac, retire an old one. Use for: move work to another Mac, resume on another Mac, machine sync, bootstrap a new Mac, enroll a Mac, retire a Mac."
 ```
+
+## Waking a chat its app just opened (2.1.1, 2026-12-28)
+
+[chats-across-macs.md](chats-across-macs.md) said of the watcher that wakes an idle Claude Code chat, word for word: "small
+watcher stays behind when its turn ends. Without one the message is shown at its next prompt. A Claude Code chat has none in
+three cases:". Since 5.83.1 the watcher stands there from the moment the app opens the chat.

@@ -105,7 +105,8 @@ No preserved text changed. SKILL.md is unchanged.
 ## Changes in 2.14.6 (2026-12-28)
 
 [one-decision.md](one-decision.md) no longer has a chat say that no code is required, and then ask. What needs no code is
-done and reported in one line, and the few answers that are the person's are named. The old words are in
+done and reported in one line, and the few answers that are the person's are named. Nor does it have a chat preview a step to
+find out whether it needs a code: the step is made, and the guard's hold asks. The old words are in
 [preserved.md](preserved.md#replaced-on-2026-12-28).
 
 ## The full description

@@ -19,3 +19,6 @@ The bullets under "The commands" in SKILL.md moved word for word to [commands.md
 The table in [watchers.md](watchers.md) said of Claude Code, word for word: "The app's own session-to-session message.
 `synthesis msg --wake` has no command for it and says so." Since 5.83.0 it has one where chats are messaged across Macs, so
 the row says both.
+
+In 1.5.1 (2026-12-28) that row says that a watcher stands beside a chat when its app opens it, and at each turn's end. The
+words it replaced: "synthesis leaves one behind at each turn's end".
