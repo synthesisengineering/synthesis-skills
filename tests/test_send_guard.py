@@ -256,6 +256,8 @@ def test_the_example_config_is_valid():
     # 2026-10-23: an accepted RSVP with notifications off went out with no code; every RSVP waits (5.0.3).
     ({"action": "rsvp", "event_id": "e1", "response": "accepted", "send_updates": "none"}, False),
     ({"action": "RSVP", "event_id": "e1", "response": "declined", "send_updates": "none"}, False),
+    ({"summary": "Travel hold", "calendarId": "primary"}, True), ({"summary": "Travel hold", "calendarId": "x1@group.calendar.google.com"}, True),
+    ({"summary": "Travel hold", "calendarId": "dana@example.com"}, False),  # someone else's calendar: they read it there
 ])
 def test_a_calendar_write_that_emails_no_one_needs_no_approval(tool_input, quiet):
     """Rajiv's ruling, 2026-10-06: calendar writes wait for approval because invitations email people in his

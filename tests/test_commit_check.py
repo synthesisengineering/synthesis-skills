@@ -108,6 +108,9 @@ def test_the_tests_of_a_project_with_an_end_may_not_outgrow_its_product(repo, tm
         assert (result.returncode != 0) == refused and said in result.stderr and (said or "count" not in result.stderr), (name, lines, result.stderr)
         subprocess.run(["git", "-C", str(repo), "reset", "-q", "--hard"], check=True)
     assert _commit(repo, "tests/test_more.py", "x = 1\n" * 900, {"SYNTHESIS_SESSION": "S2"}).returncode == 0  # a chat held to no finish line
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    assert _commit(repo, "tests/test_fix.py", "x = 1\n" * 50, {"SYNTHESIS_SESSION": "S1"}).returncode == 0  # a fix's test, whatever others added
+    assert "51 lines of tests against 0 lines of product code on this branch" in _commit(repo, "tests/test_fix.py", "x = 1\n" * 51, {"SYNTHESIS_SESSION": "S1"}).stderr
 
 
 def test_file_inside_another_sessions_claim_is_refused(repo):

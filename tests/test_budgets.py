@@ -5705,6 +5705,17 @@ PLUGIN_BUDGET += 688 + 62 + 27 + 22 + 19 + 17 + 12 + 3 + 2 + 1 + 92
 # reply_check.py 4 (check). Two of these lines fit under the ceiling as it stood.
 CORE_BUDGET += 130 + 86 + 77 + 72 + 53 + 19 + 6 + 4 - 2
 PLUGIN_BUDGET += 130 + 86 + 77 + 72 + 53 + 19 + 6 + 4 - 2
+# Its review found ways past the principal that these had opened, closed here. guards.py 114: a folder that holds other chats' work
+# copies (_holds_work 24, _emptied 10, check_destructive 4, _landing 2, PICKS_OUT 1); a key that sends on a page no program named
+# (_repl_reach 4, its six patterns 7, check_desktop 6); a save that moves money, access or what the public is served (GRAVE 5,
+# ACCOUNT_SITES 3, _for_others 3, SETTINGS_PAGE 1); a push to a branch a site is served from (_live_push 7, LIVE_BRANCH 1); a program's own
+# copy, an archive or git over a harness's settings (_self_grant 4, _shows 1, STARTS_HELD 1); a queue that names its tool (DATA_NAME 2,
+# _tools_spelled 2, FROM_DATA 1); someone else's calendar (_quiet_calendar_write 3); a folder named like the synthesis home (HOME_NAMED 1);
+# an AppleScript that only reads or draws (1); 20 of blank lines and comments. sends.py 15: a pipeline by its name, tag and values
+# (_reaches 11, LIVE 1, CHECKS 1, 2 blank lines). commit_check.py 4: a fix with its test beside what other chats added (outgrown). finish.py 3
+# and hook.py 1: a question left open is no work. decisions.py 1: a question goes back once. Three of these lines fit in the core as it stood.
+CORE_BUDGET += 114 + 15 + 4 + 3 + 1 + 1 - 3
+PLUGIN_BUDGET += 114 + 15 + 4 + 3 + 1 + 1
 
 
 def test_core_stays_within_its_budget():

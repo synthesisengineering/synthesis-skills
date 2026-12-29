@@ -964,15 +964,20 @@ its lever.
 
 **What a REPL program can reach** (5.84.0). Until then every messaging app counted as in reach, so a Return in a file chooser
 waited as a message. Now a Return and a typed line break count as a send where this program or its title names a messaging app
-or site, or one of the last hour did, since the REPL binds a tab in one call and acts in another. Words typed and then
-submitted wait on any page where the title names a post. A program that clicks, types or presses keys and has no title runs
-nothing and goes back for one, asking nobody.
+or site, or one of the last hour did, since the REPL binds a tab in one call and acts in another. A site counts however its
+address is written, in a comparison with a tab's address too. Where neither the program nor its title says in which app or on
+which page it acts, a Return or a typed line break runs nothing and goes back to the chat, which says it in the title: a reply
+could go out on a tab picked from a list, with nobody asked. Words typed and then submitted wait on any page where the title
+names a post. A program that clicks, types or presses keys and has no title runs nothing and goes back for one, asking nobody.
 
 **Whose eyes it reaches** (5.84.0). An upload and a form save wait only where someone else reads what they change: in a
 messaging app, on a messaging site, on a document site's page (Google Docs and Drive, Notion, Confluence and Jira,
 SharePoint and Office, Box, Dropbox, Coda, Figma, Canva), or where the action's own words say so (a message, a comment, a
-post, a reply, something shared or published, a document, a deck, a sheet, an agenda, a wiki). On any other page they
-change the principal's own form, and run. An edit of a document waits everywhere, as before.
+post, a reply, something shared or published, a document, a deck, a sheet, an agenda, a wiki). A save waits too where it
+moves money or changes an account, who has access, or what the public is served: by its words (a payout, a price, a password,
+a role, a member, a DNS record, a release) or by its page (Stripe, PayPal, Cloudflare, a domain registrar, an Apple, Google,
+Microsoft or AWS account or console, a repository's settings, access or releases). On any other page they change the
+principal's own form, and run. An edit of a document waits everywhere, as before.
 
 **Uploads, document edits and form saves** (5.26.1, A14), on every computer-use tool. Beside a send, an action waits
 for the principal's code for that exact call, the hold naming what it does, when its summary (or a REPL call's title)
@@ -1245,9 +1250,10 @@ command, as a send does, when it
   automation link or a `.command` file opened by a script;
 - or runs a script the guard cannot read, which goes back to the chat and asks nobody (5.84.0): a compiled script, one on an input another program writes, words the shell
   fills in (`-e "$S"`, `$(cat …)`, xargs's input), `do shell script`, `run script` or a script library, a raw `«event»`
-  code, `use framework`, a bridge to the system's classes (`$.system`, `NSTask`, `NSAppleEventDescriptor`, an
-  `ObjC.import` beyond Foundation, AppKit, Cocoa and stdlib), `eval`, an app or member a JavaScript script names only
-  when it runs, or a string, comment or pattern it never closes.
+  code, a class of the system's that starts something (`$.system`, `NSTask`, `NSWorkspace`, `NSAppleEventDescriptor`), a
+  `use framework` or an `ObjC.import` beyond Foundation, AppKit, Cocoa, stdlib, Vision, PDFKit, CoreImage and ImageIO,
+  `eval`, an app or member a JavaScript script names only when it runs, or a string, comment or pattern it never closes.
+  `osacompile` runs nothing, so what it compiles waits only for what the script sends or presses.
 
 The command is read wherever it runs: its `-e` lines, the file it names (`$HOME` and `~` filled in), a heredoc or pipe,
 `bash -c`, `watch`, `script`, `launchctl asuser`, `arch`, a shell file, a `make` target's recipe, an npm, pnpm, yarn or
@@ -1357,7 +1363,8 @@ not send), with the server named `workspace-mcp`:
   reading tool passes.
 - **A call the guard cannot read is judged by the tools its program names** (5.84.0), whole, in quotes or put together
   from parts that are there: a sending tool among them waits as that tool does, and a program that names only tools that
-  read runs. One that names no tool at all and speaks to the server's own endpoint goes back to the chat, and one whose
+  read runs. One that names no tool at all and speaks to the server's own endpoint goes back to the chat. So does one that
+  takes a tool's name from a row of data (`call(row["tool"], …)`, a queue of mail), whatever else it names. One whose
   address is filled in as it runs passes. Where the two passages above say that a body, a method or a tool name the guard
   cannot read waits, it means this. The meeting fetcher's reads (`inspect_doc_structure`, `get_doc_as_markdown`, `search_drive_files`) pass.
 

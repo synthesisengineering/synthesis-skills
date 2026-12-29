@@ -1530,7 +1530,8 @@ its own checklist.
   that closed nothing send the chat back to its list once, with what to do: **Stop** at a turn's end, and
   **PreToolUse** in a turn that runs on. For that, the moment of the next 2.5 hours is kept as the modification
   time of one small file for each session. Where the guard lets a call go, the hook looks at that time once, and
-  past it holds this one call. A helper agent's call is never held for it, and no moment is kept for a project
+  past it holds this one call. A question card stops the clock until the next call, so one left open overnight is no
+  work. A helper agent's call is never held for it, and no moment is kept for a project
   that waits, is stopped, paused or completed.
 - **SessionStart** puts the line first in the brief: the day, the steps closed, what shipped, the next
   step, and the question to answer before each piece of work. A project with an end and no finish line is
@@ -1546,7 +1547,8 @@ its own checklist.
 - **The commit check** keeps tests from outgrowing the product, for a chat held to a project with an end. It counts
   this user's commits on HEAD since the project started, merges left out, and what is staged: the lines added to
   product code, and for tests the lines added less those taken out. A commit that adds tests is refused when they are
-  more than 200 lines ahead, with both numbers. Documents, data, configuration and generated files count for neither.
+  more than 200 lines ahead, and those of this branch more than 50, with both numbers, since every chat commits as the
+  same user. Documents, data, configuration and generated files count for neither.
   A commit that adds no test lines, net, always passes, and one that git cannot count in time passes with a note.
 - **`synthesis finish [<project>]`** prints the line for one project or for every active one, the stopped
   first, and is the only part that reads the network: the App Store, a GitHub release, a page. An address

@@ -12,7 +12,7 @@ Chats worked for days in circles: they checked their own checks, fixed what only
 
 - Hours count now, not only days. After two and a half hours of work with no step closed and nothing shipped, a chat is sent back to its list: it says in one line why, and takes the shortest way to close a step. From the second time on it ships the part that works and tells you what is left. This reaches a chat in the middle of a long turn too. It never asks you about it.
 - Every prompt carries the project's open steps, so a chat that was cut short knows where it stands and what it may work on.
-- In a project with an end, tests may not outgrow the product. A commit that adds tests is refused once they are more than 200 lines ahead of the product code written since the project started.
+- In a project with an end, tests may not outgrow the product. A commit that adds tests is refused once they are more than 200 lines ahead of the product code written since the project started. A fix with its own test still goes in.
 - A question that only asks your leave ("Should I also fix the footer?") goes back to the chat once: it does what it recommends and says so in one line. What stays yours to answer are a message in your name, something public, money, an account or a permission, what can't be undone, and a choice between outcomes.
 - Deleting or moving away one of your own folders whole, such as Documents, waits for your code by a rule of its own. So does a program run straight from the internet (`curl … | sh`).
 
@@ -20,9 +20,11 @@ Chats worked for days in circles: they checked their own checks, fixed what only
 
 - What the guard can't read never asks you. You could tell no more from such a command than the guard can. It runs now, or, where it touches the approvals, the board, the chats' own records or synthesis's own code, it goes back to the chat with how to write it.
 - A chat makes the step it was asked for, and only what needs your code is held. Until now it was told to have every step previewed first, which took three calls for one, mostly to learn that no code was needed.
-- An upload or a saved form waits for your code only where someone else reads it: in a messaging app, on a document or messaging site, or where the step's own words say so. In a form of your own it runs. So do a calendar entry with nobody invited, a test or build run of a pipeline, and a push to a branch that publishes nothing. A pipeline that reaches production waits as a deploy does.
+- An upload or a saved form waits for your code only where someone else reads it (in a messaging app, on a document or messaging site, or where the step's own words say so) or where it changes money, an account, who has access or what the public is served. In a form of your own it runs. So do a calendar entry with nobody invited, a test or build run of a pipeline, and a push to a branch that publishes nothing. A pipeline that reaches production waits as a deploy does.
+- A Codex step on screen that presses Return has to say in which app or on which page. One that doesn't goes back to the chat, so no message goes out on a page nobody named.
+- Deleting a folder that holds other chats' work copies is refused, as deleting a repository is.
 - A repository's own commit hook is judged by the lines it holds, as if they were typed. The long list of what such a hook could hold is gone.
-- The rules for reviews, checkpoints, project records and unattended runs no longer make work. A review finding that only improves something gets one line and becomes work when you pick it. A behavior that changed gets one test. The tests of what changed run once, and the whole suite once, before a release. A chat reads its records again on five occasions, not after a number of steps.
+- The rules for reviews, checkpoints, project records and unattended runs no longer make work. A review finding that only improves something gets one line and becomes work when you pick it. A behavior that changed gets one test. The tests of what changed run once, and the whole suite once, before a release. A chat reads its records again on five occasions, not after a number of steps. Each build gets a chat of its own, which ends when the build ships.
 
 ## [5.83.1] - 2026-12-28
 

@@ -896,7 +896,7 @@ def status_evidence(lines: list, settings, read) -> tuple:
 
 
 # --- tests and product code, in a project with an end ---------------------------------------------
-ROOM = 200  # how many more lines of tests than of product code a project may add
+ROOM, FIX = 200, 50  # how many more lines of tests than of product code a project may add, and one branch once the project is past that
 CODE = re.compile(r"(?i)\.(?:py|pyi|[cm]?[jt]sx?|vue|svelte|astro|swift|kts?|java|mm?|[ch]|cc|[ch]pp|cs|go|rs|rb|php|pl|lua|r|jl|dart|scala|"
                   r"exs?|sh|bash|zsh|sql|html?|s?css|less|metal|applescript)$")
 TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|[^/]*Tests|e2e|specs?|fixtures)/|(?:^|/)(?:test_[^/]*|conftest\.\w+|[^/]*(?:_test|\.test|\.spec)\.\w+)$")
@@ -922,9 +922,10 @@ def _weighed(stat: bytes) -> tuple:
 
 def outgrown(session_id: str, deadline: float) -> str:
     """Why a chat held to a project's finish line may not make this commit: it adds tests, and with them the tests this user
-    added to the repository since the project started are more than ROOM lines ahead of the product code. Projects went
-    round writing tests and then repairing them, and shipped nothing (December 28, 2026). A commit that adds no test lines,
-    net, always passes."""
+    added to the repository since the project started are more than ROOM lines ahead of the product code, and this branch's
+    own more than FIX. Projects went round writing tests and then repairing them, and shipped nothing (December 28, 2026).
+    Every chat commits as one author, so a fix with its test passes whatever the others added. A commit that adds no test
+    lines, net, always passes."""
     from synthesis import finish
     line = finish._mine(paths.codex_root(session_id) or session_id)[0] if session_id else None
     if line is None or line.runs or not line.started:
@@ -936,10 +937,13 @@ def outgrown(session_id: str, deadline: float) -> str:
     author = git_bytes(["var", "GIT_AUTHOR_IDENT"], deadline).decode("utf-8", "replace").partition(">")[0].rpartition("<")[2]
     before = _weighed(git_bytes(["log", "--no-merges", "--format=", f"--since={line.started} 00:00", "--fixed-strings", f"--author=<{author}>",
                                  *stat, "HEAD"], deadline))
-    tests, product = tests + before[0], product + before[1]
-    return "" if tests <= product + ROOM else (
-        f"tests outgrow the product: {tests:,} lines of tests against {product:,} lines of product code added here since {line.name} started on "
-        f"{finish.day(line.started)}. Take out the tests that no person's use of the product would miss, or fold cases into one table, then "
+    tests, product, base = tests + before[0], product + before[1], ""
+    for name in ("origin/HEAD", "origin/main", "origin/master") if tests > product + ROOM else ():
+        base = base or git_bytes(["merge-base", name, "HEAD"], deadline, ok=(0, 1, 128)).decode().strip()
+    here = _weighed(git_bytes(["diff", "--cached", *stat, base], deadline)) if base else (tests, product)
+    return "" if tests <= product + ROOM or here[0] <= here[1] + FIX else (
+        f"tests outgrow the product: {here[0]:,} lines of tests against {here[1]:,} lines of product code on this branch, and {tests:,} against "
+        f"{product:,} added here since {line.name} started on {finish.day(line.started)}. Take out the tests that no person's use of the product would miss, or fold cases into one table, then "
         "commit again. A test earns its place when it fails for a fault a person would meet. A commit that adds no test lines, net, always passes.")
 
 

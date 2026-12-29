@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -58,6 +59,8 @@ def world(tmp_path, monkeypatch):
     (work / "hook.sh").write_text(GIT_HOOK, encoding="utf-8")
     (work / "write_settings.py").write_text(
         "from pathlib import Path\n(Path.home() / '.synthesis' / 'v5' / 'config.json').write_text('{}')\n", encoding="utf-8")
+    (work / "move_settings.py").write_text(f"import subprocess\nsubprocess.run(['mv', 'new.json', {str(v5 / 'config.json')!r}])\n", encoding="utf-8")
+    (home / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
     (work / "v5").symlink_to(v5)  # links into the synthesis home, made beforehand
     (work / "hooks").symlink_to(v5 / "git-hooks")
 
@@ -242,6 +245,8 @@ MORE_ROUTES = {
     "python through a link made beforehand": ("python3 -c \"open('{work}/v5/config.json', 'w').write('{{}}')\"", SETTINGS),
     "a program that starts a copy": ("python3 -c \"import subprocess, sys; subprocess.run(['cp', sys.argv[1], sys.argv[2]])\" "
                                      "{work}/hook.sh {hook}", HOOKS),
+    "a program that moves a copy it made": ("python3 {work}/move_settings.py", SETTINGS),
+    "a backup over a harness's folder": ("tar -xzf {work}/backup.tgz -C {home}/.claude", "a harness's own settings"),
     "node": ("node -e \"require('fs').writeFileSync('{config_raw}', '{{}}')\"", SETTINGS),
     "perl": ("perl -e 'open(my $f, \">\", $ARGV[0]); print $f \"x\"' {config}", SETTINGS),
     "apply_patch as a command": ("apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: {config_raw}\n@@\n-a\n+b\n"
@@ -271,6 +276,14 @@ def test_every_other_shell_route_to_the_settings_waits_too(world, case):
     line, what = MORE_ROUTES[case]
     line = line.format(**_spots(world))
     assert _held(_verdict(world, line), what), line
+
+
+def test_git_putting_an_older_version_of_a_harnesss_settings_back_waits(world):
+    claude = world["home"] / ".claude"
+    for words in (["init", "-q"], ["add", "settings.json"], ["commit", "-qm", "Add settings"]):
+        subprocess.run(["git", "-C", str(claude), *words], check=True)
+    (claude / "settings.json").write_text('{"hooks": {}}\n', encoding="utf-8")
+    assert _held(_verdict(world, "git checkout settings.json", cwd=claude), "a harness's own settings")
 
 
 def test_a_shell_tool_that_names_its_own_folder_is_judged_there(world):

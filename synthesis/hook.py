@@ -546,10 +546,11 @@ def _astray(payload) -> str:
     try:
         from synthesis import paths
         session_id = paths.session_id(payload)
-        if payload.get("agent_id") or paths.turn_moment(session_id).stat().st_mtime > time.time():
+        asks = str(payload.get("tool_name") or "").startswith(("AskUserQuestion", "request_user_input"))
+        if payload.get("agent_id") or paths.turn_moment(session_id).stat().st_mtime > time.time() and not asks:
             return ""
         from synthesis import finish
-        said = finish.running(session_id)
+        said = finish.running(session_id, asks)
         return said and f"Nothing ran: {said} This call is held once, for that alone: made again, it runs."
     except Exception:  # most often no moment is kept
         return ""

@@ -157,10 +157,14 @@ with the reason.
   rehearse an install once, then ship. More of either needs a named harm.
 - **Tests may not outgrow the product.** The commit check counts what you added to the
   repository since the project started. A commit that adds tests is refused once they are
-  more than 200 lines ahead of the product code. Take out the tests that no person's use of
-  the product would miss, or fold cases into one table, then commit again: a test earns its
-  place when it fails for a fault a person would meet. A commit that adds no test lines,
-  net, always passes. Documents and data count for neither.
+  more than 200 lines ahead of the product code, and this branch's own more than 50: a fix
+  with its test always has room. Take out the tests that no person's use of the product
+  would miss, or fold cases into one table, then commit again: a test earns its place when
+  it fails for a fault a person would meet. A commit that adds no test lines, net, always
+  passes. Documents and data count for neither.
+- **One build, one chat.** Start each build in a chat of its own, and end that chat when the
+  build ships. One that runs for weeks is cut back to a summary again and again, and each
+  time it reads the same files anew.
 - **What turns up** gets one line, not work ([backlog.md](backlog.md#what-turns-up-on-the-way)).
 - **Ask for no leave you would recommend.** A question that only asks the principal's
   leave, with no code for them to type, goes back once, at a turn's end and on a question

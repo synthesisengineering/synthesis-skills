@@ -94,6 +94,27 @@ def test_a_push_from_a_linked_worktree_of_a_site_is_a_deploy(site, tmp_path):
     assert _push(tmp_path / "site-wt", config={"push_deploys": [str(site)]}) is not None
 
 
+def test_a_push_to_a_branch_a_site_is_served_from_is_a_deploy_whatever_its_default_branch_is(site):
+    _git(site, "checkout", "-q", "-b", "develop")
+    _git(site, "push", "-q", "origin", "develop")
+    _git(site, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+    for goal, deploys in (("main", True), ("develop:production", True), ("HEAD:gh-pages", True), ("develop:feature/x", False), ("--dry-run main", False)):
+        said = guards.check("Bash", {"command": f"git push origin {goal}"}, {"push_deploys": [str(site)]}, cwd=str(site))
+        assert ("production" in (said or "")) is deploys, (goal, said)
+
+
+@pytest.mark.parametrize("name, more, asks", [
+    ("deploy-production", {}, True), ("terraform-apply", {}, True), ("run-db-migrations", {}, True), ("plan-apply-prod", {}, True),
+    ("deploy-status-page", {}, True), ("deploy-dev-portal", {}, True), ("promote-to-live", {}, True),
+    ("nightly", {"variables": [{"key": "DEPLOY_TO_PROD", "value": "true"}]}, True), ("nightly", {"variables": [{"key": "STAGE", "value": "production"}]}, True),
+    ("nightly", {}, False), ("deploy-staging", {}, False), ("inspect-prod", {}, False), ("check-release", {}, False), ("rollback-preview", {}, False),
+    ("deploy-non-prod", {}, False), ("nightly", {"variables": [{"key": "DEPLOY_TO_PROD", "value": "false"}]}, False)])
+def test_a_pipeline_that_changes_what_people_use_asks_and_a_check_or_a_test_run_does_not(tmp_path, name, more, asks):
+    given = {"target": {"type": "pipeline_ref_target", "ref_type": "branch", "ref_name": "main", "selector": {"type": "custom", "pattern": name}}, **more}
+    said = guards.check("Bash", {"command": f"bkt api /repositories/acme/shop/pipelines/ --method POST -d '{json.dumps(given)}'"}, {}, cwd=str(tmp_path))
+    assert ("changes what people use" in (said or "")) is asks, said
+
+
 @pytest.mark.parametrize("command", [
     "cat > notes.md <<'EOF'\nrm -rf ~\ngit push origin main\nEOF\nls",       # a file being written, not run
     "git commit -m \"$(cat <<'EOF'\nfix site push\nEOF\n)\"",

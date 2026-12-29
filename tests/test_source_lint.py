@@ -1429,6 +1429,7 @@ NOT_PYTHON = {
     "guards._http_body": ({"_code_of": 2}, "a body curl or an HTTP client sends from a file"),
     "guards._installed": ({"_regular": 1}, "a launcher's first bytes"),
     "guards._launcher": ({"read_text": 1}, "a launcher the runtime wrote"),
+    "guards._holds_work": ({"_regular": 1}, "a work copy's `.git` file, which names its repository"),
     "guards._make_text": ({"_code_of": 1, "_regular": 1}, "Makefiles, their includes and bounded file reads"),
     "guards._marked": ({"_regular": 1}, "the bytes _code_of and _python_text read, each as its kind of file is read"),
     "guards._mcp_calls": ({"_code_of": 2}, "a body an HTTP client reads on its input; the program file of an interpreter other "

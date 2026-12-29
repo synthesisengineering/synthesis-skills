@@ -219,6 +219,19 @@ def test_recursive_delete_of_a_repository_root_is_refused_but_its_build_dir_is_n
     assert guards.check("Bash", {"command": f"rm -rf {repo / 'build'}"}, {}) is None
 
 
+def test_a_folder_that_holds_other_chats_work_copies_is_not_deleted_whole(tmp_path, monkeypatch):
+    """The review of 5.84.0: `rm -rf .worktrees` ran unasked, with another chat's uncommitted work in it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    copy = tmp_path / "acme" / ".worktrees" / "app-fix"
+    copy.mkdir(parents=True)
+    (copy / ".git").write_text("gitdir: /x/app/.git/worktrees/app-fix\n")
+    (tmp_path / "acme" / "app" / ".build" / "checkouts" / "lib" / ".git").mkdir(parents=True)  # what a build fetched
+    said = {line: guards.check("Bash", {"command": line}, {}, cwd=str(tmp_path / "acme")) or "" for line in (
+        "rm -rf .worktrees", "rm -rf .worktrees/*", "find .worktrees -mindepth 1 -delete", "find .worktrees -maxdepth 1 -type d -exec rm -rf {} +",
+        "rm -rf app/.build", "find .worktrees -name .DS_Store -delete")}
+    assert ["refusing a recursive delete" in s for s in said.values()] == [True] * 4 + [False] * 2, said
+
+
 @pytest.mark.parametrize("command,blocked", [("git push --force origin main", True),
                                              ("git push -f origin HEAD:master", True),
                                              ("git push --force origin feature/x", False),
@@ -381,18 +394,17 @@ def test_a_deploys_hold_says_the_approval_binds_to_its_command_and_head(tmp_path
     assert f"site at HEAD {head[:10]}" in said and "run from" not in said, said
 
 
-def test_an_alias_that_deploys_and_a_script_too_large_to_read_are_held(tmp_path):
-    """5.20.1's review, F11: an alias whose value deploys, defined in a sourced script and used there, ran unasked; and
-    a script past the 256 KB this guard reads passed whatever it held. Both are held: what cannot be read is not let
-    through, and an alias is read for what it runs."""
+def test_an_alias_that_deploys_is_held_and_a_script_too_large_to_read_is_no_deploy(tmp_path):
+    """5.20.1's review, F11: an alias whose value deploys, defined in a sourced script and used there, ran unasked. A
+    script past the 256 KB this guard reads was held too until 2026-12-28, though nothing showed that it deploys."""
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     (scripts / "alias.sh").write_text("alias pub='npx wrangler pages deploy dist --project-name=site'\npub\n")
     (scripts / "huge.sh").write_text("#!/bin/sh\n" + "# filler\n" * 40000 + "echo done\n")
-    for command in (". scripts/alias.sh", "source scripts/huge.sh", "bash scripts/huge.sh",
-                    "alias pub='npx wrangler pages deploy dist'; pub"):
+    for command in (". scripts/alias.sh", "alias pub='npx wrangler pages deploy dist'; pub"):
         assert "production" in (guards.check("Bash", {"command": command}, {}, cwd=str(tmp_path)) or ""), command
-    assert guards.check("Bash", {"command": "alias ll='ls -la'; ll"}, {}, cwd=str(tmp_path)) is None
+    for command in ("source scripts/huge.sh", "bash scripts/huge.sh", "alias ll='ls -la'; ll"):
+        assert guards.check("Bash", {"command": command}, {}, cwd=str(tmp_path)) is None, command
 
 
 

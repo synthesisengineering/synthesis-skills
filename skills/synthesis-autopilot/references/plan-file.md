@@ -257,8 +257,8 @@ one line what ships and what is left. The principal is asked nothing for it.
 
 **Tests may not outgrow the product.** In a project with an end, the commit check refuses
 a commit that adds tests once the tests added to the repository since the project started
-are more than 200 lines ahead of its product code. Take out the tests that no person's use
-of the product would miss, or fold cases into one table. A commit that adds no test lines,
+are more than 200 lines ahead of its product code, and this branch's own more than 50. Take
+out the tests that no person's use of the product would miss, or fold cases into one table. A commit that adds no test lines,
 net, always passes. A standing project's run is not counted.
 
 **A list that grew.** A list settles in its first hour. From then on, one item more

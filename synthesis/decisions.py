@@ -141,9 +141,10 @@ def problem(question, session, options=None):
         if any(not approvals.reply_deadline(c, paths.session_id(session)) for c in yes):
             return ("Check the outstanding decision in this chat. A code shown has no current reply window here."
                     + (" " + guide if guide is DSH_GUIDE else ""))  # in dsh, one no call returned, as on 2026-12-21
-    elif ask and not (request or alternative):  # `leave` sent it back once
+    elif ask and not (request or alternative):  # once a prompt, as `leave`, and never one that offers two things to choose from
         return guide + " If it needs no code and you recommend it, do it now, and say so in one line." if (
-            HELD.search(ask[0]) and "no synthesis code" not in text) else ""
+            HELD.search(ask[0]) and "no synthesis code" not in text and not OTHER.search(text[ask.end():].partition("?")[0])
+            and _once(paths.session_id(session))) else ""
     if not (re.search(r"\brecommend (?:approv(?:al|ing|e)|reject(?:ion|ing)?)\b.{0,240}\bbecause\s+\w", text)
             and all(re.search(r"\bif you " + verb + r"\b[,: ]+\s*\w", text) for verb in ("approve", "reject"))):
         return "Explain both outcomes and give your recommendation with a reason. " + guide

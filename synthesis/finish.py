@@ -387,19 +387,22 @@ def _next(session_id: str, now: float, facts: dict | None = None) -> None:
 
 
 @_harmless
-def running(session_id: str) -> str:
+def running(session_id: str, asks: bool = False) -> str:
     """For a turn that goes on: the tool hook's, once its moment has passed, and the turn-end hook's for one it sends on. Its
     time counts up to here and its next moment is kept. What this returns, once for each `BACK`, holds the one call: turns
-    of one to three hours went round inside themselves and met no turn's end (December 28, 2026)."""
+    of one to three hours went round inside themselves and met no turn's end (December 28, 2026). A call that `asks` the
+    person stops the clock until the next one: a question left open overnight counted as two hours of work."""
     now = time.time()
     _next(session_id, now)  # where anything below fails, this turn has no moment left, and no call is held for it
     line, *_ = _mine(session_id)
     if line is None or line.lacks:
         return ""
-    _timed(line, session_id, now, goes=True)
+    _timed(line, session_id, now, goes=not asks)
     facts = look(line, now)
-    said = astray(line, facts) if _crossed(line, facts) else ""
+    said = astray(line, facts) if not asks and _crossed(line, facts) else ""
     _next(session_id, now, facts)
+    if asks and paths.turn_moment(session_id).exists():
+        paths.touch(paths.turn_moment(session_id), now)
     return said
 
 

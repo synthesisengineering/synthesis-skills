@@ -305,8 +305,8 @@ ending in T for a zone, neither of which those commits bear out
 ## Tests that outgrow the product
 
 In a project with an end, a commit that adds test lines is refused once the tests its author added to the repository since
-the project started are more than 200 lines ahead of the product code (5.84.0). The refusal gives both counts. What it
-counts, and the way back under the limit, are in the project skill's
+the project started are more than 200 lines ahead of the product code, and those on this branch more than 50 (5.84.0). So a
+fix with its own test passes, whatever others added. The refusal gives both counts. What it counts, and the way back under the limit, are in the project skill's
 [finish-line reference](../../synthesis-project-management/references/finish-line.md). A count that cannot be made passes
 with a note, since it protects no one's data
 (`test_the_tests_of_a_project_with_an_end_may_not_outgrow_its_product`).

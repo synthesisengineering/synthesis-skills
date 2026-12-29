@@ -269,6 +269,7 @@ REFUSED_ALREADY = {"rsync": "rsync -a {work}/e/ {home}/.claude/", "cp -R": "cp -
 
 def test_the_synthesis_home_handed_whole_to_a_program_the_guard_cannot_follow_goes_back(world):
     assert HELD in (_verdict(world, _lines(world, "tar -C {home}/.synthesis/v5 -xf {work}/e.tar")) or "")
+    assert _verdict(world, "plutil -p \"$(find ~/.synthesis-runs/app-1 -name '*.plist' | head -1)\"") is None  # another folder beside it
 
 
 @pytest.mark.parametrize("name", sorted(REFUSED_ALREADY))

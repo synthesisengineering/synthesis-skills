@@ -483,6 +483,7 @@ def test_a_turn_that_runs_on_is_held_once_at_each_crossing_and_its_helpers_never
     assert not held(119) and not held(2) and "ship the part that works today" in held(24)
     make(home, steps=("[x] 1. Save a note", *STEPS[1:]))
     assert not held(120) and worked() == 0  # a step closed in the middle of the turn
+    assert not held(30, tool_name="AskUserQuestion") and not held(700) and worked() == 0.5  # a question left open overnight is no work
     for steps, status in ((("[ ] 2. [wait: a signature] It is signed",), "active"), (STEPS, "paused")):  # nothing to close: no moment is kept
         make(home, "rests-" + status, steps=steps, status=status)
         finish.prompted("S1")

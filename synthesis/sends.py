@@ -230,10 +230,12 @@ API_VALUED = frozenset({"-X", "--method", "-H", "--header", "-f", "--raw-field",
 PIPELINE = LazyPattern(r"/?(?:2\.0/)?repositories/([^/\s]+/[^/\s?]+)/pipelines/?(?:\?\S*)?")  # where a POST starts a run
 PIPELINE_STOP = LazyPattern(r"/?(?:2\.0/)?repositories/[^/\s]+/[^/\s]+/pipelines/[^/\s]+/stopPipeline/?")
 PIPELINES_ON = LazyPattern(r"/?(?:2\.0/)?repositories/[^/\s]+/[^/\s]+/pipelines_config/?")
-REACHES = frozenset("production prod live promote promotion traffic rollback revert release deploy deployment publish cutover launch migrate "
-                    "migration destroy delete purge teardown restore".split())  # what the public or colleagues use changes
-STAYS = frozenset("preview staging stage dev development qa uat sandbox check checks plan dry simulate rehearse rehearsal inspect status "
-                  "prepare".split())  # and what keeps such a word from it: `rollback-preview`, `deploy-staging`, `check-release`
+LIVE = frozenset("production prod live".split())
+REACHES = LIVE | frozenset("promote promotion traffic rollback rollout revert release deploy deployment publish cutover launch migrate migration "
+                           "migrations apply destroy delete purge teardown restore".split())  # what the public or colleagues use changes
+STAYS = frozenset("preview staging stage dev development qa uat sandbox nonprod preprod check checks plan dry simulate rehearse rehearsal inspect "
+                  "status prepare".split())  # and what keeps such a word from it: `rollback-preview`, `deploy-staging`, `check-release`
+CHECKS = STAYS & frozenset("check checks plan dry simulate rehearse rehearsal inspect status prepare".split())
 
 
 def _api_call(words: list) -> tuple:
@@ -253,6 +255,19 @@ def _api_call(words: list) -> tuple:
         body = value if name in ("-d", "--input") else body
         fields = fields or name in ("-f", "--raw-field", "-F", "--field")
     return method or ("POST" if fields or body is not None else "GET"), path, body
+
+
+def _reaches(name: str) -> bool:
+    """Whether a pipeline's or a variable's name says that it changes what the public or colleagues use. Production counts
+    unless the name opens with a check (`inspect-prod`) or says it is not that (`non-prod`); a site named for a status or for
+    developers is one people use (the review of 5.84.0: `plan-apply-prod` and `deploy-status-page` ran unasked)."""
+    name = re.sub(r"(?i)(?<![a-z])(?:non|pre)[-_ ](?:production|prod|live)(?![a-z])", "staging", name)
+    words = _words(re.sub(r"(?i)(?<![a-z])(?:dev|status)[-_ ](?=(?:portal|page|site|docs|hub|center|blog)(?![a-z]))", "", name))
+    said = set(words)
+    acts = said & {"and", "then"} or "apply" in said and not said & (STAYS - CHECKS)
+    if said & LIVE:
+        return bool(acts) or words[0] not in CHECKS
+    return bool(said & (REACHES - LIVE)) and bool(acts or not said & STAYS)
 
 
 def pipeline_run(words: list, cwd: str, written=frozenset()) -> dict | str | None:
@@ -285,16 +300,16 @@ def pipeline_run(words: list, cwd: str, written=frozenset()) -> dict | str | Non
             rest = handle.read(1_048_576)
     try:
         request = json.loads(rest)
-        target, handed = request.get("target") or {}, [v.get("value") for v in request.get("variables") or []]
+        target, handed = request.get("target") or {}, [(str(v.get("key") or ""), str(v.get("value") or "")) for v in request.get("variables") or []]
         name, kind = (target.get("selector") or {}).get("pattern") or "", (target.get("selector") or {}).get("type") or ""
         branch = target.get("ref_name") or ""
     except (ValueError, AttributeError, TypeError, RecursionError):
         return "its request is not the JSON of a pipeline run"
-    said = set(_words(str(name)))
-    if any(str(v).strip().lower() in ("production", "prod", "live") for v in handed):
+    if any(value.strip().lower() in LIVE or set(_words(key)) & LIVE and set(_words(key)) & (REACHES - LIVE) and value.strip().lower() not in (
+            "", "0", "false", "no", "off") for key, value in handed) or kind == "tags" or target.get("ref_type") == "tag":  # a tag's run is a release's
         reaches = True
-    elif name and kind not in ("branches", "default", "tags"):
-        reaches = bool(said & REACHES) and (not said & STAYS or bool(said & {"and", "then"}))
+    elif name and kind not in ("branches", "default"):
+        reaches = _reaches(str(name))
     else:  # a branch's own pipeline, as a push to it starts
         reaches = "pullrequest" not in str(target.get("type")) and bool(re.fullmatch(r"main|master|trunk|live|(?:prod|release)\b.*|production", str(name or branch), re.I))
     return {"repo": at[1].lower(), "name": str(name or branch or "its default pipeline"), "reaches": reaches, "request": rest}

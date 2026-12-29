@@ -151,7 +151,7 @@ def test_the_first_question_includes_the_decision_and_both_outcomes(tool, sender
         item = {"question" if tool == "AskUserQuestion" else "title": title, "options": choices or []}
         return guards.check(tool, {"questions": [item]}, {}, session=sender_session)
     assert "Ask once" in ask("May I send this message to the other chat?", ["Yes", "No"])
-    assert "Ask once" in ask("May I install the reviewed update?")
+    assert ask("May I install the reviewed update?") is None  # it went back once: asked again after the same prompt, it is asked
     assert ask("Which account should I select?", ["Work", "Personal"]) is None
     reason = guards.check(TOOL, GIVEN, {}, session=sender_session)
     key = code(reason)
@@ -281,7 +281,9 @@ def test_a_question_that_asks_leave_costs_nothing_where_its_answer_cannot_be_kep
 def test_a_guarded_action_asked_for_in_plain_words_is_told_of_its_code(sender_session):
     said = decisions.leave("May I send this note to the other chat?", sender_session)
     assert "For what the guard holds: " + decisions.GUIDE in said
-    assert decisions.GUIDE in decisions.problem("May I send this note to the other chat?", sender_session)
+    assert not decisions.problem("May I send this note to the other chat?", sender_session)  # once after each prompt
+    assert decisions.GUIDE in decisions.problem("May I send this note to the other chat?", {"session_id": "third"})
+    assert not decisions.problem("Should I share the summary with the whole team or only with Dana?", {"session_id": "fourth"})  # theirs to choose
     assert decisions.GUIDE not in decisions.leave("May I rename it?", {"session_id": "another"})
 
 

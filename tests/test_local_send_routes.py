@@ -140,6 +140,8 @@ def test_a_program_file_that_posts_it_waits_and_so_does_the_client_under_another
     "urllib.request.urlopen('http://localhost:8765/mcp', data=json.dumps({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', "
     "'params': {'name': name, 'arguments': {}}}).encode())\nEOF",                             # a name it reads while it runs
     "python3 -c \"import mcp_client; mcp_client.call_tool('send_' + 'gmail_message', {})\"",  # a name it builds
+    "python3 - <<'EOF'\nimport json, mcp_client\nfor row in json.load(open('outbox.json')):\n    mcp_client.call_tool(row['tool'], row['args'])\n"
+    "print(mcp_client.call_tool('search_gmail_messages', {'query': 'in:sent'}))\nEOF",       # a queue of mail, and one reader named beside it
 ])
 def test_a_call_whose_tool_the_guard_cannot_read_waits(command, tmp_path):
     assert held(shell(command, cwd=str(tmp_path))), command

@@ -131,10 +131,15 @@ def test_a_click_that_opens_an_import_dialog_is_no_edit():
     {"code": "await chatTab.pressKey(42, 'Return');", "title": "Pressing Return in the box"},
     {"code": "await chatTab.playwright.keyboard.press('Enter');", "title": "Confirming"},
 ], ids=["return", "enter"])
-@pytest.mark.parametrize("opened", ["const chatTab = await cua.getApp('Slack');", "const chatTab = await cua.createBrowserTab({url: 'https://chat.google.com/room/1'});"])
+@pytest.mark.parametrize("opened", [
+    "const chatTab = await cua.getApp('Slack');", "const chatTab = await cua.createBrowserTab({url: 'https://chat.google.com/room/1'});",
+    "const chatTab = tabs.find(t => t.url.includes('messenger.com'));", "const chatTab = tabs.find(t => /linkedin\\.com\\/messaging/.test(t.url));"])
 def test_a_key_that_sends_waits_once_a_program_of_this_chat_opened_a_messaging_app(call, opened):
-    """The REPL's tabs and apps are bound in one call and used in the next."""
-    assert check(call) is None
+    """The REPL's tabs and apps are bound in one call and used in the next. A key pressed where nothing says goes back: a
+    reply went out on a tab picked from a list, with nobody asked (the review of 5.84.0)."""
+    assert check(call).startswith("Nothing ran") and not held(check(call))
+    assert check(dict(call, title="Confirming the build in App Store Connect")) is None
+    assert held(guards.check(REPL, dict(call, title="Confirming in Signal"), CONFIG, session={"session_id": "S-another"}))
     assert check({"code": opened + " await chatTab.getAXState();", "title": "Reading the room"}) is None
     assert held(check(call)), call
 
@@ -237,6 +242,9 @@ def test_a_browser_action_that_uploads_edits_or_saves_waits_except_on_a_local_ap
         return {**SESSION, "transcript_path": str(path)}
     click = {"action": "left_click", "ref": "ref_9", "action_summary": summary, "tabId": 7}
     assert held(guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("https://docs.google.com/document/d/1/edit")))
+    for grave, url in (("Saves the payout bank account", "https://shop.example/pay"), ("Saves the DNS record", "https://dash.cloudflare.com/x"),
+                       ("Saves the page", "https://github.com/acme/app/settings")):  # money, access and what the public is served
+        assert held(guards.check("mcp__claude-in-chrome__computer", dict(click, action_summary=grave), CONFIG, session=on(url))), grave
     private = guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("https://app.example.com/expenses/1"))
     assert held(private) is ("sheet" in summary), private  # his own form: nobody else reads what it holds
     assert guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("http://localhost:8000/expenses/1")) is None

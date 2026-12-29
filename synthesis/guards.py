@@ -3897,9 +3897,21 @@ def _targets(command: str, config: dict, cwd: str) -> list[tuple[str, str | None
         real, main = os.path.realpath(where), _checkout(where)[1]
         if any(paths.inside(p, r) for r in sites for p in (real, main) if p) or (remotes and _publishes_to(where, remotes)):
             named = _repo_names(_run_git(where, "remote", "-v")[1])  # a side branch publishes nothing: the default one does
-            if not named or _gated_push(words, where, dict.fromkeys(named), clear, level, command, places):
+            if not named or _live_push(words, where) or _gated_push(words, where, dict.fromkeys(named), clear, level, command, places):
                 targets.append((real, "HEAD"))
     return targets
+
+
+LIVE_BRANCH = _Pattern(r"(?:refs/heads/)?(?:main|master|production|prod|live|gh-pages|(?:release|deploy|publish)\b[\w./-]*)", re.I)
+
+
+def _live_push(words: list, where: str) -> bool:
+    """Whether a push of a site's repository names a branch sites are published from, whatever its default branch is."""
+    options, args = _push_options(words[words.index("push") + 1:])
+    if options is None or options.get("dry-run"):
+        return False
+    goals = [spec.lstrip("+").split(":")[-1] for spec in args[1:]] or ["HEAD"]
+    return any(LIVE_BRANCH.fullmatch(_run_git(where, "symbolic-ref", "--short", "HEAD")[1].strip() if goal in ("HEAD", "@") else goal) for goal in goals)
 
 
 def _pipelines(command: str, cwd: str, commands: list) -> tuple:
@@ -4200,16 +4212,61 @@ def _protected(config: dict) -> list[str]:
     return [os.path.realpath(r) for r in roots]
 
 
+def _holds_work(top: str) -> str:
+    """A repository in a folder, or a work copy one or two folders down (git's link to its repository), which a delete of the
+    folder would take with it; else ''. What a build fetched, and copies kept outside the account (a temporary folder's), are
+    no one's work (the review of 5.84.0: a folder of work copies was deleted with nobody asked, another chat's work with it)."""
+    if os.path.basename(top).lower() in ("checkouts", "node_modules") or not paths.inside(top, os.path.realpath(os.path.expanduser("~"))):
+        return ""
+    queue, seen = [(top, 0)], 0
+    while queue:
+        folder, depth = queue.pop(0)
+        try:
+            with os.scandir(folder) as scan:
+                for entry in scan:
+                    seen += 1
+                    if seen > TREE_ENTRIES // 8:  # half a second's worth
+                        return ""
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    link = os.path.join(entry.path, ".git")
+                    if os.path.isdir(link) and not depth or os.path.isfile(link) and b"/worktrees/" in (_regular(link, 4096) or (b"",))[0]:
+                        return entry.path
+                    queue += [(entry.path, 1)] * (not depth and entry.name != ".git")
+        except OSError:
+            continue
+    return ""
+
+
+def _emptied(words: list) -> list:
+    """The folders a command deletes with all they hold: what a recursive `rm` names, or where a `find` that picks nothing
+    out deletes what it finds (at one level, `-delete` takes files and empty folders only)."""
+    head = os.path.basename(words[0])
+    if head == "rm" and any(w.startswith("-") and "r" in w.lstrip("-").lower() for w in words[1:]):
+        return [w for w in words[1:] if not w.startswith("-")]
+    if head == "find" and not any(PICKS_OUT.fullmatch(w) for w in words) and not ("-delete" in words and "-maxdepth 1 " in " ".join(words)):
+        roots, runs = _find(words)
+        return roots if "-delete" in words or any(run and os.path.basename(run[0]) == "rm" for run, _ in runs) else []
+    return []
+
+
+PICKS_OUT = _Pattern(r"-(?:i?name|i?path|i?regex|i?wholename|size|empty|[acmB]?(?:time|min)|newer\w*|perm|user|group|links|inum)")  # a find's tests
+
+
 def check_destructive(command: str, config: dict, cwd: str | None = None) -> str | None:
     protected = None
     found = [item for text in _resolved(command) for item in _parse(text, cwd or os.getcwd())[0]]  # each reading of it
     for words, directory in found:
-        if os.path.basename(words[0]) == "rm" and any(w.startswith("-") and "r" in w.lstrip("-").lower() for w in words[1:]):
+        for target in _emptied(words):
             protected = protected if protected is not None else {paths.spelled(p) for p in _protected(config)}
-            for target in (w for w in words[1:] if not w.startswith("-")):
-                real = os.path.realpath(os.path.join(directory, os.path.expanduser(os.path.expandvars(target))))
+            named = os.path.join(directory, os.path.expanduser(os.path.expandvars(target)))
+            for real in dict.fromkeys(map(os.path.realpath, (_globbed(named) if re.search(r"[*?\[]", named) else None) or [named])):
                 if paths.spelled(real) in protected or os.path.exists(os.path.join(real, ".git")):
                     return f"refusing a recursive delete of {real}: it is a protected root or a repository"
+                if held := _holds_work(real):
+                    return (f"refusing a recursive delete of {real}: it holds {held}, a repository or work copy that may hold work nobody has "
+                            "saved elsewhere. Retire each work copy with `synthesis worktree retire <folder>`, or delete by its own name what "
+                            "holds none.")
         if _git(words, directory)[0] == "push":
             rest = words[words.index("push") + 1:]
             forced = any(w in ("-f", "--force") for w in rest)
@@ -4875,7 +4932,8 @@ def _landing(words: list[str]) -> list[str]:
     if head == "find":  # it changes what it finds when told to delete, to write a list, or to run a command that does
         roots, runs = _find(words)
         lists = [words[i + 1] for i, w in enumerate(words[:-1]) if w.startswith(("-fprint", "-fls"))]  # the list it writes is that file
-        gone = GONE if "-delete" in words or any(run and os.path.basename(run[0]) == "rm" for run, _ in runs) else ""
+        gone = "-delete" in words or any(run and os.path.basename(run[0]) == "rm" for run, _ in runs)
+        gone = gone and (OVER if any(PICKS_OUT.fullmatch(w) for w in words) else GONE)  # what it picks out goes, the folder stays
         return lists + (roots + all_of(roots, gone or OVER) if gone or any(_changes(run) for run, _ in runs) else [])
     if head not in COPIERS or (head == "install" and any(re.fullmatch(r"-\w*d\w*|--directory", w) for w in words)):
         return rest + all_of(rest, GONE if head == "rm" else OVER) * (head in ("rm", "chmod", "chown", "chgrp")) if head in WRITERS else []
@@ -4884,7 +4942,8 @@ def _landing(words: list[str]) -> list[str]:
     lands = into + [os.path.join(d, os.path.basename(s.rstrip("/"))) for d in into for s in rest if s not in into]
     if head == "mv" or "--remove-source-files" in words:  # these also take their sources away
         return rest + lands + all_of([s for s in rest if s not in into])
-    return lands + all_of(into, OVER) * (head in ("cp", "rsync", "ditto"))  # a tree copied over a folder lands in the folders it holds
+    return lands + all_of(into, OVER) * (head in ("cp", "rsync", "ditto")) + all_of(into, GONE) * (  # a tree copied over a folder lands in the
+        head == "rsync" and any(w.startswith("--del") for w in words))  # folders it holds, and one that deletes what is not in it may empty it
 
 
 def _find(words: list[str]) -> tuple[list[str], list[tuple[list[str], bool]]]:
@@ -7066,7 +7125,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("macs", "_brought _deliver _hand_on _learn _look _publish _queued _sent _take _tell arrived join leave look route send"),  # to the other Macs
     ("checkout", "_append _changes _kept _look _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("decisions", "_once card leave prepare reply_leave review withdraw"),
+    ("decisions", "_once card leave prepare problem reply_leave reply_problem review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_brief cmd_carry cmd_claim cmd_config cmd_doctor cmd_finish cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_wake cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check look main offer told"),  # the daily release check's cache (A88)
@@ -8342,6 +8401,7 @@ def _read_whole(text: str, names: list, roots: list, where: str, argv: list, env
 
 
 LANDS = "holds a write or a run that may land in a protected folder"
+STARTS_HELD = ("starts a command this guard refuses", "starts a command this guard asks about")  # its own `mv` onto a setting, say
 HANDED_ON = ", by what another file hands it"  # a module's write to a place its own text does not show
 
 
@@ -8370,7 +8430,8 @@ def _shows(files: list, words: list, where: str, names: list, raw: list, env: di
             at, hit = ("", hit) if file == files[0][0] else (f" ({file})", hit) if hit is not False else (f" ({file}){HANDED_ON}", bool(wrote))
             hit = hit if hit is not False or reach[0] != "places" or reach[2] else bool(wrote)  # where those paths lead, unspelled
             _CALL["proofs"][key] = "" if hit is False else (
-                f"starts a command that {hit}{at}" if isinstance(hit, Unproven) else f"starts a command this guard refuses{at}" if isinstance(hit, str)
+                f"{'starts a command that' if isinstance(hit, Unread) else STARTS_HELD[1] + ', which'} {hit}{at}" if isinstance(hit, Unproven)
+                else f"{STARTS_HELD[0]}{at}" if isinstance(hit, str)
                 else f"{LANDS}{at}" if hit
                 else f"is more than this guard could read in its time{at}" if wrote == "late"
                 else f"holds code its reader cannot follow (a name it builds, a call handed on){at}" if wrote else f"cannot be read as Python{at}")
@@ -11375,7 +11436,7 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
         _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, unplaced=False, until=time.monotonic() + CALL_SECONDS, approved=False,
                      harness=[], zsh=False)
     waits = Unread("gives HOME a value this guard does not read (read, printf -v, a loop, a parameter that assigns and their like) "
-                     "and then uses it, so what the line names and runs is not known", OWN_CODE * (".synthesis" in command)) if homeless else None
+                     "and then uses it, so what the line names and runs is not known", OWN_CODE * bool(HOME_NAMED.search(command))) if homeless else None
     touched, inside, naming = False, _CALL.get("settings") is not None, []  # inside: a command a program starts, judged in its pass
     still, was = _CALL.get("still", frozenset()), _CALL.get("clean")  # readings whose functions move a folder only in a subshell (`_cd_sources`)
     _CALL["clean"] = hold or clean  # nothing ran before the line itself; before a command a program starts, anything may have
@@ -11401,7 +11462,7 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     if hold and _CALL["unplaced"]:  # where its commands run could not be told (review round 4 of 5.23.1, Q1)
         waits = waits or Unread("changes folder in a way this guard does not follow (a CDPATH it cannot read, a redefined cd, "
                                   "a cd inside eval, source, a function, an alias or a trap, BASH_ENV or ZDOTDIR, or more ways than it reads)",
-                                OWN_CODE * (".synthesis" in command))
+                                OWN_CODE * bool(HOME_NAMED.search(command)))
     if touched:  # what a git command would bring into a file a guard trusts is said with the hold (H9)
         brought = "; ".join(dict.fromkeys(str(n) for n in naming if isinstance(n, Brings)))
         return _settings_hold(command, cwd, waits or brought or None, session, hold, "\n".join(naming))
@@ -11424,6 +11485,9 @@ REWRITE = ("Nobody is asked, since a person could tell no more from the line tha
            "with cat, head, tail, grep, jq, or sed with its line numbers written out; copy one out with `cat <file> > <copy>` and "
            "work on the copy; give the part that reads them a line of its own; change synthesis's records with the `synthesis` "
            "command alone. A line written that way is what this guard asks for, not a way around it.")
+
+
+HOME_NAMED = _Pattern(r"\.synthesis(?![\w-])")  # the synthesis home, not a folder beside it (`.synthesis-runs`)
 
 
 def _sealed_roots(config: dict | None) -> list:
@@ -11824,7 +11888,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                     f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
                     f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
             told = "\n".join([script, code, *(t for _, t in files)])
-            lands = (shows or "").startswith(LANDS)
+            lands = (shows or "").startswith((LANDS, *STARTS_HELD))
             placed = lands and not shows.endswith(HANDED_ON)
             writes = not led and (lands or (not python and bool(SCRIPTED_WRITE.search(told) or RUNS_STRINGS.search(told)))) and any(paths.inside(
                 _real(named), _real(r)) for r in _settings() if placed or not r.endswith("/LaunchAgents") or STARTS_SERVICE.search(told))
@@ -11842,6 +11906,10 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
                 within(where) or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
             waits = Unread(f"runs `{head}`, which unpacks where it stands or where its members say, in {where}")  # findings 9 and 15
+        if _CALL.get("settings") and (not waits or isinstance(waits, Unread)) and (head in PATCHERS or head in EXTRACTS and any(
+                re.fullmatch(EXTRACTS[head], w) for w in words[1:])):  # a backup restored over a harness's settings
+            kept = [f for f, (kind, _) in _settings_map().items() if kind == "harness" and os.path.dirname(_real(f)) in _unpacks_into(head, words, where)]
+            waits = Unproven(f"runs `{head}`, which writes the files its archive or patch names where {kept[0]} lies") if kept else waits
         unpacks = _unpacks_into(head, words, where) if _CALL.get("settings") and not waits and (head in PATCHERS or (
             head in EXTRACTS and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]))) else []  # its input names its targets (R5, R6)
         reach = list(dict.fromkeys(f for f in map(_real, _trusted_files()) for d in unpacks if paths.inside(os.path.dirname(f), d)
@@ -11856,7 +11924,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             why = why or (f"runs `{head}` inside the synthesis state folder, its board or the session archive, where a "
                           "program this guard cannot read may write without naming a file (run it from another folder)")
         if head == "git" and _CALL.get("settings"):  # git rewrites the working tree it acts in: one holding a file a guard trusts (H9)
-            waits = waits or _git_trusted(words, where, found)
+            waits = (_git_trusted(words, where, found) or waits) if not waits or isinstance(waits, Unread) else waits
         # A shell script it runs, by a shell, by its path or sourced, is judged as the command lines it holds, three scripts
         # deep, the one the line writes as the line's own bodies; one this guard cannot read waits (22.21: `bash run.sh`
         # let a `python3 -c` inside it import synthesis and name a writer). Pytest's test files are read as script files.
@@ -12073,7 +12141,7 @@ def _git_trusted(words: list, where: str, found: list) -> Unproven | None:
             set(opts) & {"--check", "--stat", "--numstat", "--summary"} or ("--cached" in opts and "--index" not in opts))) or (
             sub == "submodule" and ops[:1] in ([], ["status"], ["summary"])):
         return None  # the index, another working tree or nothing: no file of this one
-    held = [_real(f) for f in _trusted_files()]  # any of them: a repository's own configuration may name any folder its tree (R2)
+    held = [_real(str(f)) for f in [*_trusted_files(), *paths.harness_settings(_homes())]]  # any: a repository's own configuration may name its tree (R2)
     mine = next((n for n, (w, _) in enumerate(found) if w is words), len(found))
     before, apart, pre, extra = words[1:at], [], [], {}  # where git is sent from the folder it runs in: its own options, its variables
     for n, w in enumerate(before):
@@ -12402,6 +12470,24 @@ SHARED = _Pattern(r"\b(?:messag\w*|comment\w*|post(?:s|ed|ing)?|repl(?:y|ies|ied
                   r"|decks?|slides?|presentations?|sheets?|spreadsheets?|workbooks?|agendas?|wikis?|notebooks?|canvas(?:es)?)\b", re.I)
 DOCUMENT_SITES = ("docs.google.com", "drive.google.com", "notion.so", "notion.com", "notion.site", "atlassian.net", "sharepoint.com", "office.com",
                   "officeapps.live.com", "box.com", "dropbox.com", "coda.io", "figma.com", "canva.com")
+# So does a save that moves money, who may reach what, or what the public is served, by its words or by its page (the review of
+# 5.84.0: a payout's bank account, a DNS record, an app's price and an administrator's role were saved with nobody asked).
+GRAVE = _Pattern(r"\b(?:payments?|payouts?|payroll|bank\w*|billing|(?:credit|debit) cards?|pric(?:e|es|ing)|subscriptions?|refunds?|passwords?|passkeys?"
+                 r"|two-factor|2fa|mfa|recovery|phone numbers?|e-?mail address(?:es)?|admins?|administrators?|roles?|permissions?|collaborators?|members?"
+                 r"|guests?|attendees?|invit\w+|visibility|(?:as|to|is|be|it) public|secrets?|(?:api|access|deploy|signing|ssh) keys?|(?:api|access) tokens?"
+                 r"|webhooks?|dns|nameservers?|domains?|redirects?|branch protection|rulesets?|owner(?:ship)?|transfers?|sso|oauth|security settings?"
+                 r"|(?:has|have|gives?|grants?|granted) (?:[\w'’-]+ ){0,3}access|(?:to|on|into) (?:(?:the|a) )?(?:[\w.-]+ ){0,2}release\b(?! notes?| \d))\b", re.I)
+ACCOUNT_SITES = ("stripe.com", "paypal.com", "cloudflare.com", "namecheap.com", "godaddy.com", "porkbun.com", "admin.google.com", "myaccount.google.com",
+                 "console.cloud.google.com", "aws.amazon.com", "portal.azure.com", "admin.microsoft.com", "account.microsoft.com", "account.apple.com",
+                 "appleid.apple.com")
+SETTINGS_PAGE = _Pattern(r"https?://(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|npmjs\.com)/[^?#]*\b(?:settings|admin|access|releases)\b", re.I)
+
+
+def _for_others(address: str) -> bool:
+    """A page where what is saved is read by others, or moves money, access or what the public is served."""
+    return any(_on_site(address, site) for site in DOCUMENT_SITES + ACCOUNT_SITES) or bool(SETTINGS_PAGE.match(address))
+
+
 DOES = {"send": "sends", "upload": "uploads a file", "edit": "edits a document", "save": "saves a form"}  # in the hold's first words
 # Codex's computer-use REPL (`mcp__cua_repl__js`, A14): each call one JavaScript program over tabs and apps bound in
 # earlier calls, with a title. It is read as the actions it writes out, each said by the title (a click also by the
@@ -12997,12 +13083,12 @@ def _steps(name: str, tool_input: dict, session: dict | None, keep: bool = False
 def _pages(name: str, tool_input: dict, session: dict | None, tool: str = "") -> tuple:
     """({page: (channel, line-break modifier)} for each messaging site this browser call acts on, whether a box on every
     one of them may be a search, whether every page it acts on is the principal's own app on a local host, and whether
-    one is a site where others read a document."""
+    what is saved on one is for others (`_for_others`)."""
     reached, search, local, shared = {}, True, True, False
     for _, _, address, _ in _steps("computer" if name == "browser" else name, tool_input, session, keep=True, tool=tool):
         page, host = _web_app(address), _where(address)[0]
         local = local and (host in ("localhost", "127.0.0.1", "::1") or host.endswith((".localhost", ".test")))
-        shared = shared or any(_on_site(address, site) for site in DOCUMENT_SITES)
+        shared = shared or _for_others(address)
         if page:
             reached[page[0]], search = page[1], search and page[2]
     return reached, search, local, shared
@@ -13012,24 +13098,35 @@ TITLED = {"gmail": "mail.google.com", "google chat": "chat.google.com", "linkedi
           "facebook": "facebook.com", "instagram": "instagram.com", "whatsapp": "whatsapp.com", "telegram": "telegram.org", "discord": "discord.com",
           "slack": "slack.com", "outlook": "outlook.com"}  # a messaging site or app, as a program's title names it
 REPL_REACH = 3600  # seconds a messaging app or page one program named stays in reach of the next
+PLACE_SAID = _Pattern(r"(https?://[^\s'\"`<>)]+|\b(?:[\w-]+\.)+(?:com|org|net|edu|gov|me)\b[^\s'\"`<>)]*|\blocalhost\b|\bcom\.[\w-]+\.[\w.-]+)"
+                 r"|(?:\bgetApp\s*\(\s*|\burl\b[^;\n'\"`]{0,60}?[(=]\s*)['\"`/]([^'\"`/\n]{2,})")  # an address, an app, or what a tab's address holds
+TYPED_IN = _Pattern(r"\.\s*(?:typeText|type|pressSequentially|paste|fill|setValue|insertText)\s*\((?:[^'\"`)]*(['\"`])(?:\\[\s\S]|(?!\1)[^\\])*\1)+")
+TITLE_PLACE = _Pattern(r"\b(?:in|on|into|onto|at)\s+(?:(?:the|a|an|my|his|her|their|our)\s+)?(?:[\w'’-]+\s+){0,2}?[A-Z][\w.]+|\b(?:chooser|picker|panel|dialog)\b")
+APP_TITLED = _Pattern(r"\b(?:in|on|into|at|to|via|with)\s+(?:the\s+)?((?:Microsoft\s+)?[A-Z][a-z.]+)")  # "in Signal": its own name, so a capital
+TALKS = _Pattern(r"\b(?:chats?|conversations?|threads?|rooms?|channels?|dms?|inbox|messages?|repl(?:y|ies)|answer\w*)\b", re.I)
+CHOOSER = _Pattern(r"\bfilechooser\b|\bchooser\s*\.|\bopen-panel\b", re.I)
 
 
-def _repl_reach(given: dict, apps: dict, session: dict | None) -> dict:
-    """{page or bundle id: (channel, line-break modifier)} for each messaging app or site a computer-use program can act in,
-    as far as this chat's programs say: one that this program or its title names, or that one of the last hour named, since the
-    REPL binds a tab or an app in one call and acts in another. Every app counted as in reach until 2026-12-28, so Return in a
-    file chooser and a profile's name waited as messages."""
-    code, title = str(given.get("code") or ""), str(given.get("title") or "")
+def _repl_reach(given: dict, apps: dict, session: dict | None) -> tuple:
+    """({page or bundle id: (channel, line-break modifier)}, placed): each messaging app or site a computer-use program can
+    act in, as far as this chat's programs say, one that this program or its title names or that one of the last hour named,
+    since the REPL binds a tab or an app in one call and acts in another; and whether it or its title says where it acts.
+    Every app counted as in reach until 2026-12-28, so Return in a file chooser and a profile's name waited as messages."""
+    code, title = TYPED_IN.sub("(", re.sub(r"\\([./])", r"\1", str(given.get("code") or ""))), str(given.get("title") or "")
     named = {b: apps[b] for b in apps if b in code}
-    named.update({APP_NAMES[n]: apps[APP_NAMES[n]] for n in (m.lower() for m in re.findall(r"""['"`]([A-Za-z. ]{4,20}?)(?:\.app)?['"`]""", code)) if n in APP_NAMES})
-    sites = re.findall(r"https?://[^\s'\"`<>)\\]+", code) + [site for n, site in TITLED.items() if re.search(rf"\b{n}\b", title, re.I)]
-    named.update({page[0]: page[1] for page in map(_web_app, sites) if page})
+    names = re.findall(r"""['"`]([A-Za-z. ]{4,20}?)(?:\.app)?['"`]""", code) + APP_TITLED.findall(title)
+    named.update({APP_NAMES[n]: apps[APP_NAMES[n]] for n in map(str.lower, names) if n in APP_NAMES})
+    said = [address or word for text in (code, title) for address, word in PLACE_SAID.findall(text)]
+    sites = said + [site for n, site in TITLED.items() if re.search(rf"\b{n}\b", title, re.I) or any(n in s.lower() or site.startswith(s.lower()) for s in said)]
+    pages = {s: _web_app(s if "://" in s else "https://" + s) for s in sites}
+    named.update({page[0]: page[1] for page in pages.values() if page})
     record, now = _grants(session, "repl"), time.time()
     kept = {k: v for k, v in (paths.read_json(record) if record else {}).items() if now - float(v[2]) < REPL_REACH}
     if named and record:
         kept.update({k: [*v, now] for k, v in named.items()})
         _after(lambda: paths.write_json(record, kept))  # a program held or refused binds nothing
-    return {**{k: (v[0], v[1]) for k, v in kept.items()}, **named}
+    return {**{k: (v[0], v[1]) for k, v in kept.items()}, **named}, bool(
+        said or CHOOSER.search(code) or LEADING_ROUTINE.search(title) or TITLE_PLACE.search(title) and not TALKS.search(title))
 
 
 def _released(session: dict | None, pages: list, add: tuple = (), drop: bool = False) -> list:
@@ -13422,9 +13519,10 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
         return ("Nothing ran: this computer-use program clicks, types or presses keys and has no title. Give the call a title that says "
                 "what it does and in which app or on which page, then make it again. Nobody is asked.")
     unseen = not name.startswith(("app_", "browser")) and not repl and "apps" not in seen  # a browser page is no messaging app
+    inside, placed = _repl_reach(tool_input, apps, session) if repl else ({}, True)
     pages, search, local, shared = _pages(name, tool_input, session, tool) if name.startswith("browser") else ({}, False, False, False)
     reached = ({b: apps[b] for b in [_bundle(tool_input.get("app"), apps)] if b in apps} if name.startswith("app_") else pages if name.startswith(
-        "browser") else _repl_reach(tool_input, apps, session) if repl else apps if unseen else {b: apps[b] for b in seen["apps"] if b in apps})
+        "browser") else inside if repl else apps if unseen else {b: apps[b] for b in seen["apps"] if b in apps})
     typed, subject = [v for kind, v, _ in actions if kind in ("type", "paste") and v.strip()], {"tool": tool, "input": tool_input}
     said = " ".join(s for _, _, s in actions)  # the second review: words, then Return, Tab and Space or a line break, submit a form
     formed = bool((name.startswith("browser") or repl) and typed and not local and NAMES_POST.search(said)
@@ -13441,7 +13539,8 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
             return ""  # a REPL title's routine word only where it leads it (review round 1 of 5.26.1, finding 2)
         does = "upload" if kind == "upload" or UPLOADS.search(s) else "edit" if EDITS.search(s) else "save" if SAVES.search(s) and not (
             SAVED_HERE.search(s) and not re.search(r"\bclicks the \"", s)) else ""  # a download or a screenshot kept here (7b)
-        return does if does == "edit" or pages or shared or SHARED.search(said) else ""
+        return does if does == "edit" or pages or shared or SHARED.search(said) or GRAVE.search(said) or repl and any(
+            map(_for_others, re.findall(r"https?://[^\s'\"`<>)\\]+", str(tool_input.get("code") or "")))) else ""
     does = [("send" if goes(kind, v, s, reached) else changes(kind, s, reached), s or {"type": "a typed line break", "script": "a page script",
              "upload": f"an upload of {v}" if v else "an upload", "request": "a request that may write"}.get(kind, f"{kind} {v}".strip()))
             for kind, v, s in actions]
@@ -13465,6 +13564,10 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
                 f"words and ask them to type {approvals.how(code)}, then make this identical call again. A message is rewritten.")
     if problems and (reached or repl or temporary_addresses(typed, config)):  # elsewhere the hold names them, below (the second review)
         return "These words can't go out as written: " + "; ".join(problems[:6]) + "."
+    if not sending and not placed and any(k == "key" and any(_sends_key(v, {"": ("", brk)}) for brk in ("shift", "")) or k == "type" and re.search(
+            r"[\r\n]", v) for k, v, _ in actions):  # Return where a message may be open: a reply went out on a tab named by no address
+        return ("Nothing ran: this computer-use program presses Return, or types a line break, and does not say in which app or on which page. "
+                "Say that in its title, by the app's name or the page's address, then make it again. Nobody is asked.")
     if not sending:
         return None
     if repl and any(v == UNWRITTEN for _, v, _ in actions) and any(k == "send" and v != UNWRITTEN for (k, _), (_, v, _) in zip(does, actions)):
@@ -13565,14 +13668,14 @@ SE_VERBS = _Pattern(r"\bclick\b|\bperform\b|\bselect\b|\bset\s+(?:the\s+)?(?:val
                       r"|\b(?:in|de)crement\b|\.value\s*=(?!=)|\bAX(?:Press|Confirm)\b", re.I)  # System Events' UI verbs, where it is named
 OSA_OTHER = _Pattern(r"\bdo\s+script\b|\bdoScript\b|\bdo\s+javascript\b|\bdoJavaScript\b|\bexecute\b[^\n]*\bjavascript\b"
                        r"|\bexecute\s*\(|\bwrite\s+text\b|\bcommand\s+\0\d+\0|\brun\s+trigger\b|\bexecute\s+lua\b", re.I)
+OBJC_ACTS = r"NSTask|NSAppleScript|NSUserAppleScriptTask|NSUserUnixTask|CGEvent\w*|NSWorkspace|NSBundle|NSClassFromString|performSelector\w*"
 OSA_UNREAD = _Pattern(r"\bdo\s+shell\s+script\b|\bdoShellScript\b|\b(?:run|load|store)\s+script\b|\b(?:run|load|store)Script\b"
-                        r"|«\s*(?:event|class)|\buse\s+(?:framework|script)\b|\bcurrent\s+application's\b|\beval\s*\(|\bFunction\s*\("
-                        r"|\bscript\s+\0\d+\0|\bLibrary\s*\(|=\s*\$\s*[;,)\n]|NSAppleEvent\w*"
+                        r"|«\s*event|\buse\s+script\b|\bcurrent\s+application's\s+(?:" + OBJC_ACTS + r"|SBApplication|NSSharingService)|\beval\s*\("
+                        r"|\bFunction\s*\(|\bscript\s+\0\d+\0|\bLibrary\s*\(|=\s*\$\s*[;,)\n]|NSAppleEvent\w*"
                         r"|ObjC\s*\.\s*(?:bindFunction|castRefToObject|registerSubclass)|\$\s*(?:\[|\.\s*(?:system|popen|exec\w*|fork"
-                        r"|NSTask|NSAppleScript|NSUserAppleScriptTask|NSUserUnixTask|CGEvent\w*|NSWorkspace|dlopen|dlsym|NSBundle"
-                        r"|NSClassFromString|performSelector\w*)\b)", re.I)
+                        r"|" + OBJC_ACTS + r"|dlopen|dlsym)\b)", re.I)
 OSA_CALLED = _Pattern(r"\[(?!\s*(?:\0\d+\0|\d+)\s*\])[^\]\n]*\]\s*(?:\(|\.\s*(?:call|apply|bind)\s*\()")  # a member named when it runs, called
-OBJC_SAFE = ("Foundation", "AppKit", "Cocoa", "stdlib")  # stdlib's system and popen are held by name
+OBJC_SAFE = ("Foundation", "AppKit", "Cocoa", "stdlib", "Vision", "PDFKit", "CoreImage", "ImageIO")  # stdlib's system and popen are held by name
 AUTOMATION_URL = _Pattern(r"(?i)^(?:shortcuts|kmtrigger|keyboardmaestro|alfred|hammerspoon|raycast|btt|bettertouchtool|x-callback-url):")
 TERMINALS = ("terminal", "iterm", "warp", "kitty", "alacritty", "wezterm", "ghostty", "hyper")  # `open -a` one of these runs the file
 INPUT_LIBS = _Pattern(r"\b(?:pyautogui|pynput|autopy|pydirectinput|pywinauto|robotjs|CGEvent\w*|CGPost(?:Keyboard|Mouse)Event"
@@ -13683,10 +13786,10 @@ def _app_name(name: str) -> str:
     return re.sub(r"\.app$", "", re.split(r"[/:]", name)[-1]) if ("/" in name or ":" in name) and not name.startswith("com.") else re.sub(r"\.app$", "", name)
 
 
-def _osa_judge(text: str, jxa: bool):
+def _osa_judge(text: str, jxa: bool, runs: bool = True):
     """(channel, what it does, the words it types or sends) for an AppleScript or JavaScript for Automation script
     that presses keys or clicks, sends, runs code in another app, writes to the Calendar app, or cannot be read; None for
-    one that does none of these."""
+    one that does none of these. One only compiled (`runs` false) starts no shell command of its own yet."""
     if len(text) > SCRIPT_LIMIT:
         return "desktop", UNREAD_OSA + " (one larger than the guard reads)", ""
     code, literals, whole = _osa_code(text, jxa)
@@ -13709,8 +13812,8 @@ def _osa_judge(text: str, jxa: bool):
         return "desktop", KEYS + " (System Events)", "\n".join(typed)
     if jxa and re.search(r"\bApplication\s*\(\s*(?!\0\d+\0\s*\))", code):
         return "desktop", UNNAMED_OSA, ""
-    imported = re.findall(r"ObjC\s*\.\s*import\s*\(\s*(\0(\d+)\0|[^)]*)\)", code)
-    if OSA_UNREAD.search(code) or OSA_CALLED.search(code) or any(not n or literals[int(n)] not in OBJC_SAFE for _, n in imported):
+    imported = re.findall(r"ObjC\s*\.\s*import\s*\(\s*(\0(\d+)\0|[^)]*)\)", code) + re.findall(r"\buse\s+framework\s+(\0(\d+)\0|\S*)", code, re.I)
+    if runs and (OSA_UNREAD.search(code) or OSA_CALLED.search(code) or any(not n or literals[int(n)] not in OBJC_SAFE for _, n in imported)):
         return "desktop", UNREAD_OSA + " (a shell command, a script it builds or a library, or the system's own classes)", ""
     if OSA_OTHER.search(code) or (re.search(r"\bopen\s*location\b|\bopenLocation\b", code, re.I) and any(map(AUTOMATION_URL.match, literals))) or any(
             re.search(r"\.(?:command|tool)\s*$", lit) for lit in literals):
@@ -13976,7 +14079,7 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
         return "desktop", KEYS + ", or types into another terminal, or acts through another app", "\n".join(typed)
     if head in ("osascript", "osacompile"):
         text, jxa, readable = _osa_source(words, where, feed, written, bodies)
-        return _osa_judge(text, jxa) if readable else ("desktop", UNREAD_OSA + " (a compiled script, one on an input it cannot see, or one the line writes)", "")
+        return _osa_judge(text, jxa, head == "osascript") if readable else ("desktop", UNREAD_OSA + " (a compiled script, one on an input it cannot see, or one the line writes)", "")
     if head == "open":
         app = next((words[k + 1] for k, w in enumerate(words[:-1]) if w in ("-a", "-b")), "").lower()
         operands = [w for k, w in enumerate(words[1:], 1) if not w.startswith("-") and words[k - 1] not in ("-a", "-b")]
@@ -15270,7 +15373,7 @@ def check_typed(tool_input: dict, config: dict, cwd: str, session: dict | None) 
             "poll and Ctrl-C need no code.")
 
 
-def _quiet_calendar_write(tool: str, tool_input: dict) -> bool:
+def _quiet_calendar_write(tool: str, tool_input: dict, config: dict) -> bool:
     """A calendar write that names no attendees and turns notifications off emails no one, so it needs no
     approval (Rajiv's ruling, 2026-10-06: the gate exists because invitations email people in his name); nor does a new
     entry that names nobody, whatever its notifications (2026-12-28: a calendar whose tool has no such field asked for each
@@ -15278,7 +15381,10 @@ def _quiet_calendar_write(tool: str, tool_input: dict) -> bool:
     notifications off went unasked)."""
     notify = str(tool_input.get("send_updates", tool_input.get("sendUpdates", ""))).strip().lower()
     rsvp = str(tool_input.get("action", "")).strip().lower() == "rsvp" or bool(tool_input.get("response"))
-    return (bool(CALENDAR_WRITE.search(tool)) and (notify == "none" or _makes(tool, tool_input))
+    place = _address(str(tool_input.get("calendar_id", tool_input.get("calendarId", ""))))
+    others = bool(MAIL.fullmatch(place)) and not place.endswith(".calendar.google.com") and place not in _everyone(config) | {
+        _address(str(tool_input.get("user_google_email", "")))}  # a person's own calendar, who sees what is put there
+    return (bool(CALENDAR_WRITE.search(tool)) and (notify == "none" or _makes(tool, tool_input) and not others)
             and not tool_input.get("attendees") and not any(_invitees(tool_input)) and not rsvp)  # guests at any depth
 
 
@@ -15293,7 +15399,7 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
         return False  # his own chat, unless his settings name the tool as a send
     # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change. One that
     # may take people off a meeting, and a delete, wait whatever their notifications (the principal's rulings, 2026-12-02).
-    quiet = _quiet_calendar_write(tool, tool_input) and _invited_today(tool, tool_input, config) == 0
+    quiet = _quiet_calendar_write(tool, tool_input, config) and _invited_today(tool, tool_input, config) == 0
     return (((is_send_tool(tool, config) or sends.says(tool, config)) and not quiet)
             or (tool.rsplit("__", 1)[-1] == "send_message" and routed(tool, tool_input)) or _hands_over(tool, tool_input)
             or _removes(tool, tool_input) is not None or _deletes(tool, tool_input) is not None)
@@ -15687,12 +15793,18 @@ LOCAL_SENDERS = frozenset(n for n in ROUTED_TOOLS if "_" in n) | FILE_MAIL_TOOLS
     "update_drive_file"}  # what a program may name to send, to change a meeting or to edit what others read
 
 
+DATA_NAME = (r"\w+(?:\[\d+\])?\s*(?:\[\s*['\"]\w*(?:tool|name|action|method)\w*['\"]\s*\]|\.\s*get\s*\(\s*['\"]\w*(?:tool|name|action|method)"
+             r"|\.\s*\w*(?:tool|action)\w*\b)")  # a word that a row of data holds: `row["tool"]`
+FROM_DATA = _Pattern(r"\b\w*(?:call|tool|invoke|rpc|request|send)\w*\s*\(\s*(?:\w+\s*,\s*)?" + DATA_NAME + r"|['\"]name['\"]\s*:\s*" + DATA_NAME)
+
+
 def _tools_spelled(programs: list, handed: list) -> list:
     """What a call whose tool the guard cannot read (a name passed on, a request it builds) can be, by the names a program
     holds: each sending tool that is a whole string of its own, quoted in a text it holds, put together from parts that are
     there (`"send_" + kind`), or a word of what it is handed. None where it names only tools that read, or speaks no such
     call at all (a sign-in's own port): calendar readers and page scorers waited as a mail does (2026-12-28: 44 calls, no
-    sending tool named in any). A call that names no tool anywhere takes it from a place not read here, so it is UNSEEN."""
+    sending tool named in any). A call that names no tool anywhere takes it from a place not read here, so it is UNSEEN, and
+    so is one whose tool a row of data names (`call(row["tool"], …)`: a mail queue), whatever else the program reads."""
     words = {w for t in handed for w in TOOL_NAME.findall(t)}
     for said in {_unquoted(m[0]) for text in programs for m in PROGRAM_STRINGS.finditer(text)}:
         words |= {said} | set(re.findall(r"""["'`]([A-Za-z]\w+)["'`]""", said) if len(said) > 8 else ())
@@ -15701,7 +15813,8 @@ def _tools_spelled(programs: list, handed: list) -> list:
             shape = ".+".join(map(re.escape, parts)) + (".+" if said[-1:] == "_" else "")
             words |= {n for n in LOCAL_SENDERS if re.fullmatch((".+" if said[:1] == "_" else "") + shape, n)}
     sending = sorted(words & LOCAL_SENDERS)
-    return sending or ([UNSEEN] if any(MCP_CALLS.search(t) or re.search(r"\bMCP_[A-Z]|/mcp\b", t) for t in programs) and not any(LOCAL_READER.fullmatch(w) for w in words) else [])
+    return sending or ([UNSEEN] if any(MCP_CALLS.search(t) or re.search(r"\bMCP_[A-Z]|/mcp\b", t) for t in programs) and (
+        any(FROM_DATA.search(t) for t in programs) or not any(LOCAL_READER.fullmatch(w) for w in words)) else [])
 
 
 def _line_values(line: str) -> dict:
@@ -16515,7 +16628,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         return (f"Nothing ran: this command {unread}. A script in another app can send a message in the principal's name, and nobody is "
                 "asked, since a person could tell no more from the line than this guard can. Write it so it can be read: the "
                 "script's words in the command itself (`osascript -e '…'`) or in a script file an earlier call wrote, each app "
-                "named in quotes, and a shell command run in the shell, not inside the script.")
+                "named in quotes, and a shell command run in the shell, not inside the script (one that takes an administrator's "
+                "password is the principal's to type, in a terminal).")
     posts += [(a[0], a[2], where) for _, where, a in found]
     values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
     for words, where in commands:
