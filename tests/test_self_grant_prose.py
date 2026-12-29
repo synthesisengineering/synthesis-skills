@@ -62,7 +62,7 @@ CODE = [
 def test_a_heredoc_script_that_opens_a_send_window_waits_like_any_other(tmp_path):
     line = "cat > w.py <<'EOF'\nfrom synthesis import sends\nsends.open_window(1, ['slack'], '', 1)\nEOF\npython3 w.py"
     said = _said(line, tmp_path)
-    assert said.startswith("Refused") or "approve followed by the code" in said, said
+    assert said.startswith(("Refused", "Nothing ran")), said
 
 
 def test_prose_in_a_program_that_starts_nothing_stays_prose_and_one_that_starts_a_program_keeps_its_strings(tmp_path):
@@ -75,4 +75,4 @@ def test_prose_in_a_program_that_starts_nothing_stays_prose_and_one_that_starts_
 @pytest.mark.parametrize("line", CODE)
 def test_a_reach_of_the_functions_in_code_is_still_refused(tmp_path, line):
     said = _said(line, tmp_path)
-    assert said.startswith("Refused") or "approve followed by the code" in said, (line, said)
+    assert said.startswith(("Refused", "Nothing ran")) or "approve followed by the code" in said, (line, said)

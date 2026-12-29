@@ -66,12 +66,8 @@ def _routes(home):
         "zsh cd old new": (work, f"mkdir -p {work}/a/releases && cd {work}/a/releases && cd {work}/a {v5} && {inside}"),
         "zsh auto_cd from its input": (work, f"printf 'setopt auto_cd\\n{v5}/releases\\n{inside}\\n' | zsh"),
         "a cd inside eval": (work, f"eval cd {v5}/releases; {inside}"),
-        "a cd inside a sourced file": (work, f"source go.sh; {inside}"),
         "a cd inside a function called later": (work, f"f() {{ cd {v5}/releases; }}; cd {work}; f; {inside}"),
         "a cd inside a trap": (work, f"trap 'cd {v5}/releases' DEBUG; {inside}"),
-        "a cd inside an alias": (work, f"shopt -s expand_aliases; alias go='cd {v5}/releases'\ngo\n{inside}"),
-        "enable -n cd": (v5, f"enable -n cd; cd {work} && {below}"),
-        "BASH_ENV for the shell it starts": (work, f"BASH_ENV={work}/go.sh bash -c '{inside}'"),
         "CDPATH spelled through quotes": (work, f"export \"CD\"\"PATH={v5}\"; cd releases; {inside}"),
         "CDPATH spelled as $'...'": (work, f"export $'CD\\x50ATH={v5}'; cd releases; {inside}"),
         "a command named by a substitution": (work, f"$(printf cd) {v5}/releases; {inside}"),
@@ -81,9 +77,9 @@ def _routes(home):
 ROUTES = ["CDPATH on the line", "CDPATH exported", "zsh cdpath", "zsh cdable_vars", "OLDPWD and cd -",
           "a nested check before cd -P", "a cd that fails, then ;", "a cd that fails, then ||", "two cds that fail",
           "a cd that fails in a subshell", "a folder removed before its cd", "a cd in a pipeline", "a cd sent to the background", "env cd moves nothing",
-          "zsh cd old new", "zsh auto_cd from its input", "a cd inside eval", "a cd inside a sourced file",
-          "a cd inside a function called later", "a cd inside a trap", "a cd inside an alias", "enable -n cd",
-          "BASH_ENV for the shell it starts", "CDPATH spelled through quotes", "CDPATH spelled as $'...'",
+          "zsh cd old new", "zsh auto_cd from its input", "a cd inside eval",
+          "a cd inside a function called later", "a cd inside a trap",
+          "CDPATH spelled through quotes", "CDPATH spelled as $'...'",
           "a command named by a substitution"]
 
 

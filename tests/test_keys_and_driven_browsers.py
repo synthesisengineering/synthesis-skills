@@ -29,7 +29,8 @@ def shell(command: str, cwd: str = "/tmp", session: dict = SESSION) -> str:
 
 
 def held(reason: str) -> bool:
-    return "approve" in reason
+    """It did not run: the principal is asked, or it goes back to the chat with how to write it."""
+    return "approve" in reason or reason.startswith("Nothing ran")
 
 
 # --- the shell -------------------------------------------------------------------------------------------------------

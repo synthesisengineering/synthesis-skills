@@ -80,6 +80,8 @@ def test_a_tool_that_reads_or_names_no_upload_is_none(tool):
 ], ids=["file-upload", "upload-image"])
 def test_a_chrome_upload_waits_for_a_code_naming_it_and_is_logged(principal, tmp_path, tool, given, named):
     session = on_tab(tmp_path, "https://app.example.com/expenses/1", principal.transcript)
+    assert guards.check(tool, given, CONFIG, session=session) is None  # his own form: nobody else reads what it holds
+    session = on_tab(tmp_path, "https://drive.google.com/drive/folders/1", principal.transcript)
     reason = guards.check(tool, given, CONFIG, session=session)
     assert held(reason) and "This call uploads a file" in reason and named in reason, reason
     principal(reason)
@@ -94,15 +96,15 @@ def test_a_chrome_upload_on_the_principals_own_local_app_needs_no_code(tmp_path)
 
 def test_an_upload_step_in_a_browser_batch_waits(tmp_path):
     batch = {"actions": [{"name": "file_upload", "input": {"paths": ["/tmp/receipt.pdf"], "ref": "ref_4", "tabId": 7}}]}
-    reason = guards.check("mcp__claude-in-chrome__browser_batch", batch, CONFIG, session=on_tab(tmp_path, "https://app.example.com/"))
+    reason = guards.check("mcp__claude-in-chrome__browser_batch", batch, CONFIG, session=on_tab(tmp_path, "https://drive.google.com/drive/folders/1"))
     assert held(reason) and "/tmp/receipt.pdf" in reason, reason
 
 
 def test_a_driven_browsers_upload_waits_but_not_on_a_local_app_or_when_it_cancels_the_chooser(tmp_path):
     upload = PLAYWRIGHT + "browser_file_upload"
-    reason = guards.check(upload, {"paths": ["/tmp/receipt.pdf"]}, CONFIG, session=on_page(tmp_path, "https://app.example.com/expenses"))
+    reason = guards.check(upload, {"paths": ["/tmp/receipt.pdf"]}, CONFIG, session=on_page(tmp_path, "https://drive.google.com/drive/folders/1"))
     assert held(reason) and "/tmp/receipt.pdf" in reason, reason
-    assert guards.check(upload, {}, CONFIG, session=on_page(tmp_path, "https://app.example.com/expenses")) is None  # no file: it cancels
+    assert guards.check(upload, {}, CONFIG, session=on_page(tmp_path, "https://drive.google.com/drive/folders/1")) is None  # no file: it cancels
     (tmp_path / "local").mkdir()
     assert guards.check(upload, {"paths": ["/tmp/receipt.pdf"]}, CONFIG, session=on_page(tmp_path / "local", "http://localhost:3000/")) is None
 

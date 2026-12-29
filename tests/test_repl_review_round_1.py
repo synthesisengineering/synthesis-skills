@@ -48,9 +48,9 @@ def on_page(tmp_path: Path, url: str) -> dict:
 @pytest.mark.parametrize("code,title", [
     ("await press(chatTab, 'Send message');", "Sending Pat's reply"),
     ("await sendReply(chatTab, 'Thanks, Pat. The deck is ready.');", "Sending Pat's reply"),
-    ("await saveIt(formTab);", "Saving the first expense"),
+    ("await saveIt(formTab);", "Saving the comment on the deck"),
     ("await submitIt(formTab);", "Submitting the expense"),
-    ("await attachIt(formTab, receipt);", "Uploading the receipt"),
+    ("await attachIt(formTab, receipt);", "Uploading the receipt to the shared folder"),
     ("await importSlides(deckTab);", "Copying the five slides into the team's shared deck"),
 ], ids=["send-helper", "send-helper-with-words", "save-helper", "submit-helper", "upload-helper", "edit-helper"])
 def test_a_title_that_says_the_call_acts_holds_a_helper_it_calls(code, title):
@@ -108,7 +108,7 @@ def test_a_patterns_exec_is_no_process():
     "await chatTab.playwright.click('text=Send');",
     "await chatTab.playwright.locator('button:has-text(\"Send\")').click();",
     "await chatTab.playwright.getByRole('button').filter({hasText: 'Send'}).click();",
-    "const kb = chatTab.playwright.keyboard; await kb.down('Enter'); await kb.up('Enter');",
+    "const chatTab = await cua.getApp('Slack'); const kb = chatTab.playwright.keyboard; await kb.down('Enter'); await kb.up('Enter');",
 ], ids=["bound-to-a-name", "chain-over-two-lines", "chain-over-three-lines", "test-id", "css-aria-label", "text-selector",
         "has-text", "filter-has-text", "keyboard-alias-down"])
 def test_a_named_send_control_or_key_holds_by_an_ordinary_spelling(code):
@@ -126,7 +126,7 @@ def test_a_control_the_guard_cannot_place_holds_when_the_title_says_the_call_act
 @pytest.mark.parametrize("code,title", [
     ("await chatTab.playwright.getByRole('button', {name: 'Send', exact: true}).click();",
      "Searching for Pat's thread, then sending the deck link"),
-    ("await formTab.playwright.getByRole('button', {name: 'Save and close', exact: true}).click();", "Saving the filtered expense list"),
+    ("await formTab.playwright.getByRole('button', {name: 'Save and close', exact: true}).click();", "Saving the filtered list to the shared page"),
     ("await sheetTab.typeText(null, '4200');", "Adding the lookup totals to the team budget sheet"),
     ("await chatTab.playwright.getByRole('button', {name: 'Send', exact: true}).click();", "Searching for the thread"),
 ], ids=["send-after-a-search", "save-of-a-filtered-list", "sheet-edit-with-lookup", "named-send-under-a-search-title"])
@@ -174,7 +174,7 @@ def test_a_program_that_reaches_the_process_by_another_name_never_passes(code):
 
 def test_a_drop_of_local_files_is_an_upload(tmp_path):
     given = {"target": "e12", "element": "receipt drop zone", "paths": ["/tmp/receipt.pdf"]}
-    reason = guards.check(PW + "browser_drop", given, CONFIG, session=on_page(tmp_path, "https://app.example.com/expenses/1"))
+    reason = guards.check(PW + "browser_drop", given, CONFIG, session=on_page(tmp_path, "https://drive.google.com/drive/folders/1"))
     assert verdict(reason) == "hold" and "/tmp/receipt.pdf" in reason, reason
     (tmp_path / "local").mkdir()
     assert guards.check(PW + "browser_drop", given, CONFIG, session=on_page(tmp_path / "local", "http://localhost:3000/")) is None
@@ -187,7 +187,7 @@ def test_a_drop_of_local_files_is_an_upload(tmp_path):
     ("async (page) => { await page.getByRole('button', {name: 'Save and close'}).click(); }", "saves a form"),
 ], ids=["setInputFiles", "file-chooser", "save"])
 def test_a_driven_browsers_own_code_that_uploads_or_saves_holds(tmp_path, code, does):
-    reason = guards.check(PW + "browser_run_code_unsafe", {"code": code}, CONFIG, session=on_page(tmp_path, "https://app.example.com/expenses/1"))
+    reason = guards.check(PW + "browser_run_code_unsafe", {"code": code}, CONFIG, session=on_page(tmp_path, "https://docs.google.com/document/d/1/edit"))
     assert verdict(reason) == "hold" and does in reason, reason
 
 

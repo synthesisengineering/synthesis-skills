@@ -225,6 +225,81 @@ def _web_call(words: list) -> str:
                                        for p in parts) else "web"
 
 
+API_VALUED = frozenset({"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "-d", "--input", "-P", "--param", "-q", "--jq",
+                        "-t", "--template", "--hostname", "-p", "--preview", "--cache", "-c", "--context", "--format", "-w", "--workspace"})
+PIPELINE = LazyPattern(r"/?(?:2\.0/)?repositories/([^/\s]+/[^/\s?]+)/pipelines/?(?:\?\S*)?")  # where a POST starts a run
+PIPELINE_STOP = LazyPattern(r"/?(?:2\.0/)?repositories/[^/\s]+/[^/\s]+/pipelines/[^/\s]+/stopPipeline/?")
+PIPELINES_ON = LazyPattern(r"/?(?:2\.0/)?repositories/[^/\s]+/[^/\s]+/pipelines_config/?")
+REACHES = frozenset("production prod live promote promotion traffic rollback revert release deploy deployment publish cutover launch migrate "
+                    "migration destroy delete purge teardown restore".split())  # what the public or colleagues use changes
+STAYS = frozenset("preview staging stage dev development qa uat sandbox check checks plan dry simulate rehearse rehearsal inspect status "
+                  "prepare".split())  # and what keeps such a word from it: `rollback-preview`, `deploy-staging`, `check-release`
+
+
+def _api_call(words: list) -> tuple:
+    """(method, path, body) of a host's API call (`bkt api <path> --method POST -d '{...}'`), the body as the line writes
+    it or None. A method the shell fills in may be any, so it counts as a write; one with fields or a body is a POST."""
+    rest, method, path, body, fields = list(words[words.index("api") + 1:]), "", "", None, False
+    while rest:
+        word = rest.pop(0)
+        if word[:1] != "-":
+            path = path or word
+            continue
+        name, given, value = word.partition("=") if word.startswith("--") else (word[:2], word[2:], word[2:].lstrip("="))
+        if name not in API_VALUED:
+            continue
+        value = value if given else rest.pop(0) if rest else ""
+        method = value.upper() if name in ("-X", "--method") else method
+        body = value if name in ("-d", "--input") else body
+        fields = fields or name in ("-f", "--raw-field", "-F", "--field")
+    return method or ("POST" if fields or body is not None else "GET"), path, body
+
+
+def pipeline_run(words: list, cwd: str, written=frozenset()) -> dict | str | None:
+    """The pipeline a `bkt api` call starts on Bitbucket: {"repo", "name", "reaches": whether by its name, its branch or a
+    value it is handed it changes what the public or colleagues use, "request": the text it hands over}; why its request
+    cannot be read, as text; None for any other command. Test and build runs waited as a post to colleagues did, since
+    every write to that API counted as words in the principal's name (2026-12-28)."""
+    if os.path.basename(words[0]) != "bkt" or not re.match(rf"bkt{OPTS}\s+api\b", " ".join(["bkt"] + words[1:])):
+        return None
+    method, path, body = _api_call(words)
+    at = PIPELINE.fullmatch(path)
+    if not at or method in ("GET", "HEAD"):
+        return None
+    if body is None:
+        return "it hands over no request with `-d`"
+    try:
+        commands, rest = _substitutions(body)
+    except ValueError as exc:
+        return f"its request cannot be read ({exc})"
+    cat = CAT.fullmatch(commands[0]) if len(commands) == 1 and not rest.strip() else None
+    if commands and not cat:
+        return f"its request comes from a command ({commands[0].strip()[:60]}) whose output is not known"
+    if cat:
+        file = paths.real(os.path.join(cwd, os.path.expanduser(cat.group(2))))
+        if "$" in cat.group(2) or not os.path.isfile(file):
+            return f"its request comes from {cat.group(2)}, which is not there to read"
+        if file in written:
+            return f"it writes {cat.group(2)} and hands it over in one command"
+        with open(file, encoding="utf-8", errors="replace") as handle:
+            rest = handle.read(1_048_576)
+    try:
+        request = json.loads(rest)
+        target, handed = request.get("target") or {}, [v.get("value") for v in request.get("variables") or []]
+        name, kind = (target.get("selector") or {}).get("pattern") or "", (target.get("selector") or {}).get("type") or ""
+        branch = target.get("ref_name") or ""
+    except (ValueError, AttributeError, TypeError, RecursionError):
+        return "its request is not the JSON of a pipeline run"
+    said = set(_words(str(name)))
+    if any(str(v).strip().lower() in ("production", "prod", "live") for v in handed):
+        reaches = True
+    elif name and kind not in ("branches", "default", "tags"):
+        reaches = bool(said & REACHES) and (not said & STAYS or bool(said & {"and", "then"}))
+    else:  # a branch's own pipeline, as a push to it starts
+        reaches = "pullrequest" not in str(target.get("type")) and bool(re.fullmatch(r"main|master|trunk|live|(?:prod|release)\b.*|production", str(name or branch), re.I))
+    return {"repo": at[1].lower(), "name": str(name or branch or "its default pipeline"), "reaches": reaches, "request": rest}
+
+
 def command_send(words: list, cwd: str, config: dict) -> str | None:
     """The channel a shell command posts to, or None. Own repositories (`own_repos`) are not sends."""
     head = os.path.basename(words[0])
@@ -237,11 +312,13 @@ def command_send(words: list, cwd: str, config: dict) -> str | None:
         from synthesis import guards
         return guards.osa_send(words, cwd)
     if head in API and re.match(rf"{head}{OPTS}\s+api\b", line):
-        if not re.search(r"\s(?:-X|--method)[=\s]*(?:POST|PUT|PATCH|DELETE)\b|\s(?:-f|-F|--field|--raw-field|--input)\b",
-                         " " + line) or ("graphql" in words and "mutation" not in line):
+        method, path, body = _api_call(words)
+        if method in ("GET", "HEAD") or ("graphql" in words and "mutation" not in line):
             return None
-        path = next((w for w in words[2:] if re.match(r"/?repos/", w)), "")
-        repo = "/".join(path.lstrip("/").split("/")[1:3])
+        if head == "bkt" and (PIPELINE.fullmatch(path) or PIPELINE_STOP.fullmatch(path) or PIPELINES_ON.fullmatch(path) and re.fullmatch(
+                r'\s*\{\s*"enabled"\s*:\s*true\s*\}\s*', body or "")):
+            return None  # it runs, stops or allows tests and builds and says nothing to anyone; one that reaches production is a deploy
+        repo = "/".join(path.lstrip("/").split("/")[1:3]) if re.match(r"/?repos/", path) else ""
         return None if head == "gh" and own_repo(repo, config) else API[head]
     found = next((c for c, p in COMMANDS + [(c, p) for c, p in config.get("send_commands", [])] if re.match(p, line)), None)
     if found == "github":

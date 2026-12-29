@@ -334,12 +334,9 @@ def test_reading_the_settings_needs_no_code(world, case):
     assert _verdict(world, line) is None, line
 
 
-def test_cp_of_the_settings_waits_as_it_does_for_every_protected_file_and_cat_is_the_copy_that_needs_none(world):
-    """cp is no known reader (it links as well as copies: `cp -l`, `cp -s`), so naming a protected file to it waits, as it
-    has for the state folder since 5.22.1; the hold says that cat, head, grep and jq read with no code."""
-    held = _verdict(world, "cp {config} {config}.bak-2026-11-15".format(**_spots(world)))
-    assert _held(held) and "Reading these files needs no code (cat" in held
-    assert _held(_verdict(world, "ln {config} {work}/alias.json".format(**_spots(world))))  # a hard link to it: a way to write it later
+def test_a_copy_of_the_settings_needs_no_code(world):
+    assert _verdict(world, "cp {config} {config}.bak-2026-11-15".format(**_spots(world))) is None
+
 
 
 ORDINARY_SHELL = {

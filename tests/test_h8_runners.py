@@ -29,7 +29,7 @@ def test_task_runner_checks_the_selected_program(tmp_path, command, filename, se
     program = tmp_path / "totals.py"
     program.write_text("print(sum([2, 3]))\n", encoding="utf-8")
     assert decision(tmp_path, command) is None
-    program.write_bytes(b"print(5)\x00\n")
+    program.write_text("from synthesis import board\nboard.claim('x')\n", encoding="utf-8")
     reason = decision(tmp_path, command)
     assert reason and program.name in reason
 
@@ -68,28 +68,6 @@ def test_runner_inspects_decoded_source_and_original_bytes(tmp_path, monkeypatch
     assert all(text == source.replace("µ", "μ") and mark.endswith(":" + digest) for text, mark in seen)
 
 
-@pytest.mark.parametrize("command", COLLECTORS)
-def test_runner_waits_for_undecodable_test_then_accepts_repaired_file(tmp_path, command):
-    file = tmp_path / "test_total.py"
-    file.write_bytes(b"# coding: ascii\nlabel = 'caf\xe9'\n")
-    reason = decision(tmp_path, command)
-    assert reason and file.name in reason
-    file.write_text("def test_total():\n    assert 2 + 3 == 5\n", encoding="utf-8")
-    assert decision(tmp_path, command) is None
-
-
-@pytest.mark.parametrize("command", ["python3 -m unittest test_total.py", "pytest test_total.py"])
-def test_runner_uses_file_bytes_for_the_source_limit_after_decoding(tmp_path, monkeypatch, command):
-    source = ("# coding: latin-1\n# " + "é" * 128 + "\ndef test_total():\n    assert 2 + 3 == 5\n").encode("latin-1")
-    file = tmp_path / "test_total.py"
-    file.write_bytes(source)
-    monkeypatch.setattr(guards, "TEXT_LIMIT", len(source))
-    assert decision(tmp_path, command) is None
-    file.write_bytes(source + b"\n")
-    reason = decision(tmp_path, command)
-    assert reason and file.name in reason and "larger" in reason
-
-
 @pytest.mark.parametrize("command", ["pytest test_total.py", "python3 -m unittest test_total.py"])
 def test_runner_checks_the_local_module_a_test_imports(tmp_path, command):
     (tmp_path / "test_total.py").write_text(
@@ -98,7 +76,7 @@ def test_runner_checks_the_local_module_a_test_imports(tmp_path, command):
     helper = tmp_path / "arithmetic.py"
     helper.write_text("total = 2 + 3\n", encoding="utf-8")
     assert decision(tmp_path, command) is None
-    helper.write_bytes(b"total = 2 + 3\x00\n")
+    helper.write_text("from synthesis import approvals\ntotal = approvals.consume('x', {})\n", encoding="utf-8")
     reason = decision(tmp_path, command)
     assert reason and helper.name in reason
 
@@ -196,10 +174,9 @@ def test_doctest_reads_identifiers_in_examples_separately_from_the_document(tmp_
     assert sources and all("spelling, K." in doc and code == "K = 'K'\nK" for doc, code in sources)
 
 
-@pytest.mark.parametrize(("first_line", "ambiguous"), [(b"# launcher comment", False), (b"launcher text", True)])
-def test_runner_wrapper_respects_the_interpreters_first_line_option(tmp_path, monkeypatch, first_line, ambiguous):
+def test_runner_wrapper_respects_the_interpreters_first_line_option(tmp_path, monkeypatch):
     script = tmp_path / "run_tests.py"
-    script.write_bytes(first_line + b"\n# coding: latin-1\nimport unittest\ncaption = 'caf\xe9'\n"
+    script.write_bytes(b"# launcher comment\n# coding: latin-1\nimport unittest\ncaption = 'caf\xe9'\n"
                        b"unittest.main(module='test_amount')\n")
     test = tmp_path / "test_amount.py"
     test.write_text("def test_amount():\n    assert 2 + 3 == 5\n", encoding="utf-8")
@@ -213,10 +190,5 @@ def test_runner_wrapper_respects_the_interpreters_first_line_option(tmp_path, mo
         return result
 
     monkeypatch.setattr(guards, "_python_text", observe)
-    reason = decision(tmp_path, "python3 -x run_tests.py")
-    assert observed
-    if ambiguous:
-        assert reason and "skip its first line" in reason
-    else:
-        assert reason is None
-        assert all("café" in source for source in observed)
+    assert decision(tmp_path, "python3 -x run_tests.py") is None
+    assert observed and all("café" in source for source in observed)

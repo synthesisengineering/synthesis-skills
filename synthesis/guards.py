@@ -3818,12 +3818,12 @@ def _script_deploys(words: list[str], cwd: str, patterns: list[str], config: dic
     text = _script_file(words, cwd) if depth < 3 else None
     if text is None or text is TOO_LARGE:
         return text is TOO_LARGE
-    commands, readable = _parse(text, cwd)
-    if not readable and any(re.search(p, text) for p in patterns):
-        return True
-    return any((_deploys(w, patterns) and not _sheet_host(w, d, config)) or _alias_deploys(w, patterns, d)
-               or _script_deploys(w, d, patterns, config, depth + 1)
-               for w, d in commands)
+    def read() -> bool:
+        commands, readable = _parse(text, cwd)
+        return not readable and any(re.search(p, text) for p in patterns) or any(
+            (_deploys(w, patterns) and not _sheet_host(w, d, config)) or _alias_deploys(w, patterns, d)
+            or _script_deploys(w, d, patterns, config, depth + 1) for w, d in commands)
+    return bool(_read_script("deploys", text, cwd, depth, read))
 
 
 def _alias_deploys(words: list[str], patterns: list[str], cwd: str) -> bool:
@@ -3887,20 +3887,34 @@ def _targets(command: str, config: dict, cwd: str) -> list[tuple[str, str | None
                 targets.append((directory, None))
     if not readable and not targets and any(re.search(p, command) for p in patterns):
         targets = [(cwd, None)]  # unreadable text with a deploy word in it: judged on the raw words
-    repos = None
-    for words, directory in commands:
-        sub, where = _git(words, directory)
-        if sub != "push":
-            continue
-        if repos is None:
-            repos = [os.path.realpath(os.path.expanduser(r)) for r in config.get("push_deploys", [])]
-        if repos and re.search(r"[$`]", where):
-            targets.append((where, "HEAD"))  # a variable names the repository: it may be a site
+    targets += [(identity, None) for identity, _ in _pipelines(command, cwd, commands)[0]]
+    sites = [os.path.realpath(os.path.expanduser(r)) for r in config.get("push_deploys", [])]
+    pushes, places = _line_pushes(command, cwd) if sites or remotes else ([], set())
+    for words, where, clear, level in pushes:
+        if re.search(r"[$`]", where):
+            targets += [(where, "HEAD")] if sites else []  # nothing on the line says which repository: it may be a site
             continue
         real, main = os.path.realpath(where), _checkout(where)[1]
-        if any(paths.inside(p, r) for r in repos for p in (real, main) if p) or (remotes and _publishes_to(where, remotes)):
-            targets.append((real, "HEAD"))
+        if any(paths.inside(p, r) for r in sites for p in (real, main) if p) or (remotes and _publishes_to(where, remotes)):
+            named = _repo_names(_run_git(where, "remote", "-v")[1])  # a side branch publishes nothing: the default one does
+            if not named or _gated_push(words, where, dict.fromkeys(named), clear, level, command, places):
+                targets.append((real, "HEAD"))
     return targets
+
+
+def _pipelines(command: str, cwd: str, commands: list) -> tuple:
+    """([(identity, request)] for each pipeline a line starts on Bitbucket that reaches production, why one could not be
+    read, or "")."""
+    from synthesis import sends
+    if "pipelines" not in command:
+        return [], ""
+    writes: list = []
+    _parse(command, cwd, writes=writes)
+    written, values = {paths.real(os.path.join(w, os.path.expanduser(t))) for t, w in writes}, _line_values(command)
+    runs = [sends.pipeline_run(read, where, written) for words, where in commands if os.path.basename(words[0]) == "bkt"
+            for read in (_filled(words, values) if values else [words])]
+    return ([(f"pipeline:{r['repo']}:{r['name']}", r["request"]) for r in runs if isinstance(r, dict) and r["reaches"]],
+            next((r for r in runs if isinstance(r, str)), ""))
 
 
 def _last_deploy(identity: str):
@@ -3969,7 +3983,17 @@ def _rendered_checkouts(entries: list, command: str) -> tuple[list[str], str | N
 def check_deploy(command: str, config: dict, cwd: str | None = None, session: dict | None = None) -> str | None:
     cwd = cwd or os.getcwd()
     found = _targets(command, config, cwd)
-    pushes = [_checkout(d)[1] or d for d, rev in found if rev and not re.search(r"[$`]", d)]
+    lost = next((d for d, rev in found if rev and re.search(r"[$`]", d)), "")
+    if lost:
+        return (f"Nothing ran: this push names its repository through a value this guard cannot read ({lost}), so whether it publishes a site is "
+                "not known. Nobody is asked, since a person could tell no more from the line. Write the repository's path out, or give the "
+                "variable its path on this line.")
+    started, unknown = _pipelines(command, cwd, _parse(command, cwd)[0])
+    if unknown:
+        return (f"Nothing ran: this starts a pipeline on Bitbucket, and {unknown}, so whether it reaches production is not known. Nobody is "
+                "asked, since a person could tell no more from the line. Write the request on the line, or in a file an earlier command made "
+                "(`-d \"$(cat <file>)\"`), with the pipeline's name under target.selector.pattern.")
+    pushes = [_checkout(d)[1] or d for d, rev in found if rev]
     twice = sorted({os.path.basename(p) for p in pushes if pushes.count(p) > 1})
     if twice:  # one approval covers one publish; a second is a rapid redeploy of its own
         return (f"This command deploys {', '.join(twice)} more than once. Deploy once; a second deploy "
@@ -3987,7 +4011,7 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
                 '{"variable", "default"} entries; deploy blocked until it is fixed')
     renders = {paths.real(os.path.expanduser(k)): v for k, v in renders.items()}
     for directory, rev in targets:
-        root, main = (None, None) if re.search(r"[$`]", directory) or directory.startswith("github:") else _checkout(directory)
+        root, main = (None, None) if re.search(r"[$`]", directory) or directory.startswith(("github:", "pipeline:")) else _checkout(directory)
         identities.append(main or directory)
         if root:
             reason = check_dates(root, rev, config, None if rev else _published_head(main or root))
@@ -4005,8 +4029,8 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
             recent.append((os.path.basename(main or directory), last))
     kind = "deploy-rapid" if recent else "deploy"
     heads, tips, unread = _published(command, cwd, places)  # the approval binds to what they are now
-    unread += [f"the repository {d}" for d, _ in targets if re.search(r"[$`]", d)]
     subject = {"command": command, "heads": heads, "tips": tips} if heads else command
+    subject = {**(subject if heads else {"command": command}), "requests": [r for _, r in started]} if started else subject
     # A rapid-redeploy approval is the stronger one, so it still counts if the window has just closed.
     if approvals.consume(kind, subject, session, moment=bool(unread)) or (kind == "deploy" and approvals.consume("deploy-rapid", subject, session)):
         _record_deploys(identities, heads)  # a deploy held later by another check of the call did not happen
@@ -4020,9 +4044,8 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
                 f"and ask them to type {approvals.how(code)} for this rapid redeploy. Then run the identical command again."
                 + _bound(heads, tips, unread))
     code = approvals.request(kind, subject, f"deploy: {command[:160]}", moment=bool(unread))
-    unknown = [d for d, _ in targets if re.search(r"[$`]", d)]
-    why = (f"This push names its repository through a variable ({unknown[0]}), so it may publish a site that "
-           "deploys on push." if unknown else "This publishes to production.")
+    why = (f"This starts {', '.join(dict.fromkeys(i.rsplit(':', 1)[1] for i, _ in started))}, a pipeline that by its name, its branch or a value it is "
+           "handed changes what people use." if started and len(targets) == len({i for i, _ in started}) else "This publishes to production.")
     return (f"{why} Show the principal this exact command and ask them to type {approvals.how(code)}. "
             "Then run the identical command again." + _bound(heads, tips, unread))
 
@@ -4033,13 +4056,11 @@ def _published(command: str, cwd: str, places: dict) -> tuple:
     branch its current branch follows and that branch's commit, where it follows one; what could not be read, for the
     hold to say). A commit or tip that could not be read is bound as ""."""
     heads, tips, unread, named = {}, {}, [], {}
-    for words, folder in _parse(command, cwd)[0]:
-        where = _git(words, folder)[1]
-        push = _push(words, where)
-        root = _checkout(where)[0] if push else None
+    for words, where, _, _ in _line_pushes(command, cwd)[0]:
+        root = None if re.search(r"[$`]", where) else _checkout(where)[0]
         if root not in places.values():
             continue
-        options, args = _push_options(push[0][push[0].index("push") + 1:])
+        options, args = _push_options(words[words.index("push") + 1:])
         specs = [] if (options or {}).get("delete") else [w.lstrip("+").partition(":")[0] for w in args[1:]]
         specs = [f"refs/tags/{w}" if before == "tag" else w for before, w in zip([""] + specs, specs) if w != "tag"]
         many = [w for w in specs if re.search(r"[$`*]", w)]
@@ -4422,6 +4443,55 @@ def check_pr_gate(command: str, config: dict, cwd: str, session: dict | None = N
     gated = config.get("pr_gated")
     if gated is None:
         return None
+    pushes, places = _line_pushes(command, cwd)
+    if not pushes:
+        return None
+    if not isinstance(gated, dict) or not all(isinstance(k, str) and "/" in k for k in gated):
+        return ("pr_gated in the synthesis config needs a map of \"owner/repo\" names to their settings; pushes are "
+                "blocked until it is fixed")
+    names = {k.lower(): rule for k, rule in gated.items()}
+    hits = [hit for words, where, clear, level in pushes
+            for hit in [_gated_push(words, where, names, clear, level, command, places)] if hit]
+    if not hits:
+        return None
+    folders = sorted({where for _, where, _, _ in pushes})
+    roots = {where: None if re.search(r"[$`]", where) else _checkout(where)[0] for where in folders}
+    heads, tips, unread = _published(command, cwd, {root: root for root in roots.values() if root})
+    unread += [f"the checkout {where}" for where, root in roots.items() if not root]
+    subject = {"command": command, "runs_in": folders, "heads": heads, "tips": tips}
+    if approvals.consume("push-direct", subject, session, moment=bool(unread)):
+        return None
+    repo, branch = hits[0]
+    code = approvals.request("push-direct", subject, f"DIRECT push to {repo} {branch}: {command[:140]}", moment=bool(unread))
+    if branch.startswith("refs/tags/"):
+        return (f"This makes, moves or deletes the version tag {branch[len('refs/tags/'):]} on {repo} (or {repo} could not be "
+                "asked which version tags it holds), where version tags are made by its release tool alone: a stray one stops "
+                "every release and install as older than it. If the principal wants "
+                f"this one push, show them the exact command and ask them to type {approvals.how(code)}. Then run the "
+                "identical command again." + _bound(heads, tips, unread))
+    return (f"This pushes straight to {branch} of {repo}, which takes changes only through a pull request: push a "
+            "branch, open the pull request, let its checks pass, merge it, then install from the merged branch. If the "
+            f"principal wants this one push to go direct, show them the exact command and ask them to type {approvals.how(code)}. "
+            "Then run the identical command again." + _bound(heads, tips, unread))
+
+
+def _line_pushes(command: str, cwd: str) -> tuple:
+    """([(words, folder, whether where it goes can be read, the branches earlier commands on the line may have left
+    current)] for each `git push` a line runs, every folder it runs git in). A folder a variable names is read with the
+    values the line itself gives it, `W=<checkout>; git -C $W push` (2026-12-28: each such push asked for a code)."""
+    found: list = []
+    places: set = {cwd}
+    raw = _parse(command, cwd)[0]
+    filled = any(re.search(r"[$`]", _git(words, folder)[1]) for words, folder in raw if os.path.basename(words[0]) == "git")
+    for text in dict.fromkeys(_resolved(command)) if filled else [command]:
+        pushes, there = _text_pushes(text, cwd)
+        found += [push for push in pushes if push not in found] if found else pushes
+        places |= there
+    return found, places
+
+
+def _text_pushes(command: str, cwd: str) -> tuple:
+    """`_line_pushes` of one reading of a line."""
     runs: list = []
     commands, readable = _parse(command, cwd, runs)
     # Git reads its config and its repository from the environment too; a line that sets either is not what it looks.
@@ -4453,35 +4523,7 @@ def check_pr_gate(command: str, config: dict, cwd: str, session: dict | None = N
         elif (sub == "bisect" or (sub == "symbolic-ref" and (len(named) > 1 or said & {"-d", "--delete"}))
               or (sub == "branch" and said & {"-m", "-M", "--move"}) or (sub == "stash" and named[:1] == ["branch"])):
             moved.setdefault(paths.real(where), []).append((chain, False, ""))
-    if not pushes:
-        return None
-    if not isinstance(gated, dict) or not all(isinstance(k, str) and "/" in k for k in gated):
-        return ("pr_gated in the synthesis config needs a map of \"owner/repo\" names to their settings; pushes are "
-                "blocked until it is fixed")
-    names = {k.lower(): rule for k, rule in gated.items()}
-    hits = [hit for words, where, clear, level in pushes
-            for hit in [_gated_push(words, where, names, clear, level, command, places)] if hit]
-    if not hits:
-        return None
-    folders = sorted({where for _, where, _, _ in pushes})
-    roots = {where: None if re.search(r"[$`]", where) else _checkout(where)[0] for where in folders}
-    heads, tips, unread = _published(command, cwd, {root: root for root in roots.values() if root})
-    unread += [f"the checkout {where}" for where, root in roots.items() if not root]
-    subject = {"command": command, "runs_in": folders, "heads": heads, "tips": tips}
-    if approvals.consume("push-direct", subject, session, moment=bool(unread)):
-        return None
-    repo, branch = hits[0]
-    code = approvals.request("push-direct", subject, f"DIRECT push to {repo} {branch}: {command[:140]}", moment=bool(unread))
-    if branch.startswith("refs/tags/"):
-        return (f"This makes, moves or deletes the version tag {branch[len('refs/tags/'):]} on {repo} (or {repo} could not be "
-                "asked which version tags it holds), where version tags are made by its release tool alone: a stray one stops "
-                "every release and install as older than it. If the principal wants "
-                f"this one push, show them the exact command and ask them to type {approvals.how(code)}. Then run the "
-                "identical command again." + _bound(heads, tips, unread))
-    return (f"This pushes straight to {branch} of {repo}, which takes changes only through a pull request: push a "
-            "branch, open the pull request, let its checks pass, merge it, then install from the merged branch. If the "
-            f"principal wants this one push to go direct, show them the exact command and ask them to type {approvals.how(code)}. "
-            "Then run the identical command again." + _bound(heads, tips, unread))
+    return pushes, places
 
 
 # --- approvals come only from the principal's own prompt (R3.0) ------------------------------------
@@ -4526,7 +4568,7 @@ SCRIPTED_WRITE = _Pattern(
     r"|\.(?:rename|replace)\(\s*[^,()]+\)"  # Path.rename/replace(target); str.replace takes two arguments
     r"|\bos\.(?:remove|unlink|rmdir|removedirs|renames?|replace|makedirs|mkdir|symlink|link|truncate|chmod|chown|utime"
     r"|open|write|system|popen|exec\w*|spawn\w*)\b|\bshutil\.|\bsubprocess\b|\bsqlite3\b"
-    r"|\bfs\.\w*(?:[Ww]rite|[Aa]ppend|rename|unlink|rm|mkdir|copy|symlink|truncate|chmod)|createWriteStream"
+    r"|\bfs\.\w*(?:[Ww]rite|[Aa]ppend|rename|unlink|rm|mkdir|copy|symlink|truncate|chmod)|createWriteStream|\bBun\.write\("
     r"|\.(?:write|append)File\w*\(|\.(?:rm|unlink|rename|mkdir|copyFile|truncate|chmod|symlink)Sync\("
     r"|\bFile\.(?:write|rename|delete|unlink)|\bFileUtils\b|\bunlink\b|\brename\s*\("
     r"|open\s*\(?\s*(?:my\s+)?[$\w]+\s*,\s*['\"]\s*\+?[>|]")
@@ -4539,6 +4581,7 @@ GRANT_NAME = _Pattern(r"[\w.]*\b(?:open_window|grant_from_prompt|consume|put_bac
 RUNS_STRINGS = _Pattern(r"\b(?:exec|eval|compile|execfile|run_path|run_module|runcode|runsource|Function)\s*\(|\bnew\s+Function\b|\bvm\s*\.\s*run"
                           r"|\b(?:subprocess|child_process|Popen|execSync|execFile|execFileSync|spawn|spawnSync|fork|create_subprocess_\w+)\b"
                           r"|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)\b|\bpty\s*\.\s*spawn\b")  # or starts a program with them
+STARTS_SERVICE = _Pattern(r"\blaunchctl\b[\s\S]{0,60}?\b(?:bootstrap|load|submit)\b")  # a program that has launchd start one
 WINDOW_CLI = _Pattern(r"\bsynthesis\b[\s\S]{0,200}?\bsends\b[\s\S]{0,40}?\bopen\b")  # the send window's CLI, started by a program
 
 
@@ -4832,7 +4875,8 @@ def _landing(words: list[str]) -> list[str]:
     if head == "find":  # it changes what it finds when told to delete, to write a list, or to run a command that does
         roots, runs = _find(words)
         lists = [words[i + 1] for i, w in enumerate(words[:-1]) if w.startswith(("-fprint", "-fls"))]  # the list it writes is that file
-        return lists + (roots + all_of(roots, OVER) if "-delete" in words or any(_changes(run) for run, _ in runs) else [])
+        gone = GONE if "-delete" in words or any(run and os.path.basename(run[0]) == "rm" for run, _ in runs) else ""
+        return lists + (roots + all_of(roots, gone or OVER) if gone or any(_changes(run) for run, _ in runs) else [])
     if head not in COPIERS or (head == "install" and any(re.fullmatch(r"-\w*d\w*|--directory", w) for w in words)):
         return rest + all_of(rest, GONE if head == "rm" else OVER) * (head in ("rm", "chmod", "chown", "chgrp")) if head in WRITERS else []
     given = [(INTO.fullmatch(w), i) for i, w in enumerate(words)] if head != "rsync" else []
@@ -6914,7 +6958,29 @@ class Unproven(str):
     protected folder. Any reading that is refused outright is refused first."""
 
 
-_CALL: dict = {"codes": {}, "ran": {}, "proofs": {}, "files": {}, "real": {}, "looks": {}, "unplaced": False, "unmatched": "", "until": 0.0, "started": False, "approved": False}  # one call's script texts, their marks, its proofs, where its paths lead, what its programs are, whether where its commands run could be told, its deadline, and a run the principal approved
+class Unread(Unproven):
+    """A reading that stops because the guard cannot tell what a command does, not because it shows a change. The principal
+    can tell no more from the line than the guard can, so it is never a question for them (Rajiv, 2026-12-28, after 176 codes
+    typed in five days and none refused: "I am also sick and tired of being asked for pointless and useless approvals where
+    my answer would be obviously yes"). `_unread_answer` lets it go or hands it back to the agent. `near`: what of the
+    sealed folders, or of synthesis's own code, the reading found in it, where it found any."""
+    near = ""
+
+    def __new__(cls, said: str, near: str = ""):
+        made = super().__new__(cls, said)
+        made.near = near
+        return made
+
+
+OWN_CODE = "synthesis's own code"
+
+
+def _as_held(inner, said: str):
+    """What a program or a script that starts a held command is held for: as that command is."""
+    return type(inner)(said, inner.near) if isinstance(inner, Unread) else Unproven(said)
+
+
+_CALL: dict = {"codes": {}, "ran": {}, "proofs": {}, "files": {}, "real": {}, "looks": {}, "unplaced": False, "unmatched": "", "whole": set(), "until": 0.0, "started": False, "approved": False}  # one call's script texts, their marks, its proofs, where its paths lead, what its programs are, whether where its commands run could be told, its deadline, and a run the principal approved
 CALL_SECONDS, PROOFS_A_CALL = 3.0, 8  # under the hook's own 4 s; past either, a command waits rather than spins (finding 12)
 
 
@@ -6939,6 +7005,17 @@ def _once(key, read):
     if key not in kept:
         kept[key] = read()
     return kept[key]
+
+
+def _read_script(kind: str, text: str, where: str, depth: int, read):
+    """What `read` finds in a script's text, asked once a call for each folder it runs in, and again only from less deep,
+    where more of it is followed. While it is being read it adds nothing to itself. An installer that runs the same few
+    scripts from every branch took 79 seconds here and was held with no answer (2026-12-28)."""
+    kept, key = _CALL["once"] if _DEPTH[0] else {}, ("script", kind, text, where)
+    if kept.get(key, (99, None))[0] > depth:
+        kept[key] = (depth, None)
+        kept[key] = (depth, read())
+    return kept[key][1]
 
 
 READER_WRITES = {"less": r"\+.*|-[A-Za-z]*[oO].*|--(?:lo|LO).*", "more": r"\+.*|-[A-Za-z]*[oO].*|--(?:lo|LO).*", "rg": r"--(?:pre|hostname-bin)(?:-glob)?(?:=.*)?",
@@ -7179,6 +7256,10 @@ def _spelled_as(line: str, part: str, marked: str) -> bool:
         held += sum(t[0] == "w" and t[1].endswith(marked) for t in tokens)
         texts += [t[1] for t in tokens if t[0] == "sub" or (t[0] == "in" and t[2])]  # a heredoc's, where its delimiter is quoted
     return 0 < held == line.count(part)
+
+
+SED_LINE = r"(?:\d+|\$|\$\w+|\$\{\w+\}|\$\(\([\w\s$+*-]+\)\))"
+SED_RANGE = _Pattern(rf"\s*{SED_LINE}(?:\s*,\s*\+?{SED_LINE})?\s*p\s*")  # it prints lines whose numbers the shell works out (2026-12-28)
 
 
 def _sed_writes(script: str) -> bool:
@@ -7666,6 +7747,7 @@ PLAIN_OPTIONS = _Pattern(r"-[BEIPSsqu]+")  # Python's options that only take awa
 SETTERS = frozenset({"export", "declare", "typeset", "local", "alias", "hash", "enable", "builtin", "source", ".", "function", "read",
                      "mapfile", "readarray", "autoload", "getopts", "unset", "let", "vared", "zparseopts", "select"})  # each sets one
 READ_WORD = _Pattern(r"-[rse]*[diknNptu]?(?:\d+|[^\w$`]*)|\d+|[^\w$`]?|[a-z_][a-z0-9_]*")  # `read`'s: an option, its number or delimiter, a name
+PLAIN_PYTHON = frozenset({"PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONHASHSEED"})  # they load no code
 STARTUP = _Pattern(r"PYTHON\w*|DYLD_\w*|LD_\w*|PATH|HOME|BASH_ENV|ENV|TMPDIR|path|fpath|manpath|cdpath|module_path")  # zsh ties the last five
 DEFINES = _Pattern(r"(?:^|[\s;&|({])(?:function[ \t]+[^\s;&|()]|(?:functions|aliases|commands|builtins|path|fpath|manpath|cdpath|module_path)\["
                      r"|[^\s;&|()<>'\"=$]+[ \t]*\([ \t]*\)[ \t\n]*[{(])|\$\{\w+:{0,2}=")  # and a parameter expansion that assigns
@@ -7833,9 +7915,9 @@ def _globbed(path: str, hidden: bool = False, *, where: str = "", may_be_literal
 
 def _stands_for(path: str, may_be_literal: bool = True) -> list:
     """The names a target stands for (`_globbed`). A folder a command changes throughout (`GONE`, `OVER`) that holds more
-    than that lists stands for itself and the hooks folders in it, where the change can reach nothing else (`_hooks_under`):
-    whatever else it holds lies in that folder (December 2026: deleting or moving a build folder waited for a code). One at
-    the top of the account, or of its Library, is left to the person: Documents, Pictures, Messages, iCloud Drive."""
+    than that lists stands for itself and for what a listing is looked at for (`_hooks_under`; December 2026: deleting or
+    moving a build folder waited for a code). One at the top of the account, of its Library or of iCloud Drive that goes
+    whole (Documents, Pictures, Messages) is kept for `_whole_folder` to ask about."""
     end, was = next((e for e in (OVER, GONE) if path.endswith(e)), ""), _CALL["unmatched"]
     _CALL["unmatched"] = ""
     found = _globbed(path, True, may_be_literal=may_be_literal)
@@ -7843,33 +7925,34 @@ def _stands_for(path: str, may_be_literal: bool = True) -> list:
         _CALL["unmatched"] = ""
         body, own = path[:-len(end)], [_real(os.path.expanduser(place)) for place in ("~", "~/Library", "~/Library/Mobile Documents")]
         tops = _globbed(body, True)
-        named = tops + [os.path.dirname(body)] * body.endswith("/*")  # `rm -rf ~/Documents/*` empties the folder
-        whole = not _CALL["unmatched"] and not any(os.path.dirname(_real(top)) in own for top in named)
-        hooks = [_once(("hooks under", top, end), lambda top=top: _hooks_under(top, end == OVER)) for top in tops] if whole else [None]
-        _CALL["unmatched"] = path if None in hooks else ""
-        found = found if None in hooks else [top + end for top in tops] + [folder for some in hooks for folder in some]
+        if end == GONE:  # `rm -rf ~/Documents/*` empties the folder
+            _CALL["whole"] |= {_real(top) for top in tops + [os.path.dirname(body)] * body.endswith("/*") if os.path.dirname(_real(top)) in own}
+        inner = [_once(("hooks under", top, end), lambda top=top: _hooks_under(top, end == OVER)) for top in tops] if not _CALL["unmatched"] else [None]
+        _CALL["unmatched"] = path if None in inner else ""
+        found = found if None in inner else [top + end for top in tops] + [spot for some in inner for spot in some]
     _CALL["unmatched"] = _CALL["unmatched"] or was
     return found
 
 
 def _hooks_under(top: str, through: bool) -> list | None:
-    """The hooks folders in a folder a command changes throughout; None where that change may reach more than this folder:
-    it holds a repository, or the hooks folder of the one it lies in, whose programs git runs; it holds a link or a file
-    with a second name, and the command writes `through` what is there (a copy onto it, chmod -R); or it holds more names
-    than are looked at."""
-    found, queue, seen, hooks = [], [top], 0, _hook_path(top)
-    if hooks and paths.inside(hooks, _real(top)):
-        return None
+    """What a listing of a folder a command changes throughout is looked at for: the hooks folders in it, a repository's
+    and the one git runs for the repository it lies in; and, where the command writes `through` what is there (a copy onto
+    it, chmod -R), each link and each file with a second name. None where it holds more names than are looked at."""
+    hooks = _hook_path(top)
+    found, queue, seen = [hooks] if hooks and paths.inside(hooks, _real(top)) else [], [top], 0
     while queue:
         try:
             with os.scandir(queue.pop()) as scan:
                 for entry in scan:
                     seen, folder = seen + 1, entry.is_dir(follow_symlinks=False)
-                    if entry.name == ".git" or seen > TREE_ENTRIES or (seen % 64 == 0 and time.monotonic() > _CALL["until"]) or (
-                            through and not folder and (entry.is_symlink() or entry.stat(follow_symlinks=False).st_nlink > 1)):
+                    if seen > TREE_ENTRIES or (seen % 64 == 0 and time.monotonic() > _CALL["until"]):
                         return None
+                    if entry.name == ".git":
+                        found += [os.path.join(entry.path, "hooks")] * folder
+                        continue
                     queue += [entry.path] * folder
-                    found += [entry.path] * (folder and entry.name in ("hooks", ".githooks"))
+                    found += [entry.path] * (entry.name in ("hooks", ".githooks") if folder else through and (
+                        entry.is_symlink() or entry.stat(follow_symlinks=False).st_nlink > 1))
         except OSError:
             return None
     return found if len(found) <= GLOB_NAMES else None
@@ -7939,7 +8022,7 @@ def _plainly(words: list, where: str, text: str, found: list, given: list, asks:
     upper = {name.upper() for name in os.environ}
 
     def moves(name: str) -> bool:  # a variable a program it starts is given, or one that moves what a program loads
-        return name.upper() in upper or bool(STARTUP.fullmatch(name.upper()) or STARTUP.fullmatch(name.lower()))
+        return name not in PLAIN_PYTHON and name.upper() in upper or name not in PLAIN_PYTHON and bool(STARTUP.fullmatch(name.upper()) or STARTUP.fullmatch(name.lower()))
     values = [m[1] for m in [*given, *LOOPED.finditer(text), *SUBSCRIPTED.finditer(text)]]
 
     def fills(w: list) -> bool:  # a `read` into plain names of the line's own, none of which this guard reads with another value
@@ -8046,13 +8129,16 @@ def _unread(words: list, where: str, written: set, line: str, bodies: dict | Non
         return ("", "", False, "") if _awk_reads(words, line) else (head, files(), True, "")
     if head in ("sed", "gsed"):
         scripts = _sed_scripts(words)
-        return ("", "", False, "") if scripts is not None and not any(_sed_writes(s) or not _as_written(s, line) for s in scripts) else (
+        return ("", "", False, "") if scripts is not None and not any((not SED_RANGE.fullmatch(s) or re.fullmatch(r"\$\w+", s)) and (
+            _sed_writes(s) or not _as_written(s, line)) for s in scripts) else (
             head, files(), True, "")
     if UNREAD.match(head) or head in EDITORS:
         return head, code(name) if kind == "file" else "", True, ""
     if head == "git" or head in READERS:
         known = _git_reads(words) if head == "git" else not any(re.fullmatch(READER_WRITES.get(head, "(?!)"), w) for w in words[1:])
         return ("", "", False, "") if known else (head, "", False, "")
+    if head == "cp" and all(re.fullmatch(r"-[RrapfinvcXHLP]+", w) for w in words[1:] if w[:1] == "-" and w != "-"):
+        return "", "", False, ""  # what it copies it only reads, and where the copy lands is judged as a write (`_landing`)
     if head in ("find", "eval") or (head == "xxd" and len([w for w in words[1:] if w[:1] != "-"]) <= 1) or _plist_reads(words) or (
             head == "docker" and _docker_reads(words, where, line) and not any(os.path.isdir(w) or {"docker", ".docker"} & set(w.split("/")) for w in written)):
         return "", "", False, ""
@@ -8255,6 +8341,10 @@ def _read_whole(text: str, names: list, roots: list, where: str, argv: list, env
     return found
 
 
+LANDS = "holds a write or a run that may land in a protected folder"
+HANDED_ON = ", by what another file hands it"  # a module's write to a place its own text does not show
+
+
 def _shows(files: list, words: list, where: str, names: list, raw: list, env: dict, config: dict | None) -> str:
     """'' when no text among a Python script file and its own modules holds a write or a run its reader recognizes that
     may land in a protected folder: a program with no such write passes though the reader cannot place every expression
@@ -8277,11 +8367,11 @@ def _shows(files: list, words: list, where: str, names: list, raw: list, env: di
                 hit, wrote = None, None
             except TimeoutError:
                 hit, wrote = None, "late"
-            at, hit = ("", hit) if file == files[0][0] else (f" ({file})", hit if hit is not False else bool(wrote))
+            at, hit = ("", hit) if file == files[0][0] else (f" ({file})", hit) if hit is not False else (f" ({file}){HANDED_ON}", bool(wrote))
             hit = hit if hit is not False or reach[0] != "places" or reach[2] else bool(wrote)  # where those paths lead, unspelled
             _CALL["proofs"][key] = "" if hit is False else (
                 f"starts a command that {hit}{at}" if isinstance(hit, Unproven) else f"starts a command this guard refuses{at}" if isinstance(hit, str)
-                else f"holds a write or a run that may land in a protected folder{at}" if hit
+                else f"{LANDS}{at}" if hit
                 else f"is more than this guard could read in its time{at}" if wrote == "late"
                 else f"holds code its reader cannot follow (a name it builds, a call handed on){at}" if wrote else f"cannot be read as Python{at}")
             if _CALL["proofs"][key]:
@@ -9284,6 +9374,9 @@ def _pytest_reach(words: list, where: str, apart: bool = False) -> str:
     return _CALL["looks"][key]
 
 
+TOO_MANY = "more test files than this guard reads in its time"
+
+
 def _pytest_read(words: list, where: str) -> str:
     """`_pytest_reach`'s reading, made once a call. The words its config file's `addopts` and PYTEST_ADDOPTS give it
     count as its own (`_pytest_ini`); it collects the test files its `python_files` names (`test_*.py`, `*_test.py`), the
@@ -9335,7 +9428,7 @@ def _pytest_read(words: list, where: str) -> str:
             files += [(os.path.join(folder, n), "test") for n in names if n == "conftest.py"] if every else [
                 (os.path.join(folder, n), s) for n in names for s in [sort(n, not os.path.isdir(root))] if s]
             if len(files) > 3000 or time.monotonic() > _CALL["until"]:
-                return "more test files than this guard reads in its time"
+                return TOO_MANY
     if asks:  # the conftests it loads at its start, from where it starts if nothing it is handed is there: what they run outside a test
         for path in dict.fromkeys([f for f, _ in files] + [c for r in [r for r in roots if os.path.exists(r)] or [where] for c in _first_conftests(r)]) if (
                 "--noconftest" not in words) else ():
@@ -9388,7 +9481,7 @@ def _pytest_read(words: list, where: str) -> str:
             if why:
                 return why
         if time.monotonic() > _CALL["until"]:
-            return "more test files than this guard reads in its time"
+            return TOO_MANY
         for path, body in [(p, text if p == file else _python_text(p)) for p in dict.fromkeys([file] + loads) if p not in judged]:
             judged.add(path)  # a writer named, or synthesis loaded another way; a test that patches a module changes only its process
             shown = examples if path == file else ""  # a text that never says synthesis reaches none of it
@@ -11281,8 +11374,8 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     if hold:  # a call of its own: its script texts, their marks and its proofs start over, under its own deadline
         _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, unplaced=False, until=time.monotonic() + CALL_SECONDS, approved=False,
                      harness=[], zsh=False)
-    waits = Unproven("gives HOME a value this guard does not read (read, printf -v, a loop, a parameter that assigns and their like) "
-                     "and then uses it, so what the line names and runs is not known") if homeless else None
+    waits = Unread("gives HOME a value this guard does not read (read, printf -v, a loop, a parameter that assigns and their like) "
+                     "and then uses it, so what the line names and runs is not known", OWN_CODE * (".synthesis" in command)) if homeless else None
     touched, inside, naming = False, _CALL.get("settings") is not None, []  # inside: a command a program starts, judged in its pass
     still, was = _CALL.get("still", frozenset()), _CALL.get("clean")  # readings whose functions move a folder only in a subshell (`_cd_sources`)
     _CALL["clean"] = hold or clean  # nothing ran before the line itself; before a command a program starts, anything may have
@@ -11298,15 +11391,17 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
                 if time.monotonic() <= _CALL["until"]:  # judged in its time; else the wait found with the settings protected stands
                     alone = touched or not base or not isinstance(reason, Unproven) or _judged(command, text, cwd, config, "only", depth)
                     naming += [r for r in (reason, alone) if isinstance(r, Unproven)]  # the settings its readings name (A10)
-                    touched, reason = bool(alone) and not isinstance(alone, Overdue) and alone != base, base  # the same wait alone names no setting
+                    touched = touched or bool(alone) and alone != base and not isinstance(reason if alone is True else alone, Unread)
+                    reason = base  # the same wait alone names no setting, and one it cannot read shows no change of one
             if reason and not isinstance(reason, Unproven):
                 return reason
             waits = waits or reason
     finally:
         _CALL["still"], _CALL["clean"] = still, was
     if hold and _CALL["unplaced"]:  # where its commands run could not be told (review round 4 of 5.23.1, Q1)
-        waits = waits or Unproven("changes folder in a way this guard does not follow (a CDPATH it cannot read, a redefined cd, "
-                                  "a cd inside eval, source, a function, an alias or a trap, BASH_ENV or ZDOTDIR, or more ways than it reads)")
+        waits = waits or Unread("changes folder in a way this guard does not follow (a CDPATH it cannot read, a redefined cd, "
+                                  "a cd inside eval, source, a function, an alias or a trap, BASH_ENV or ZDOTDIR, or more ways than it reads)",
+                                OWN_CODE * (".synthesis" in command))
     if touched:  # what a git command would bring into a file a guard trusts is said with the hold (H9)
         brought = "; ".join(dict.fromkeys(str(n) for n in naming if isinstance(n, Brings)))
         return _settings_hold(command, cwd, waits or brought or None, session, hold, "\n".join(naming))
@@ -11314,19 +11409,61 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
         return None
     if not hold:
         return waits  # a command a program starts that waits makes that program wait
+    if isinstance(waits, Unread):
+        return _unread_answer(command, cwd, config, waits)
     subject = {"command": command, "runs_in": os.path.realpath(cwd), "scripts": sorted(_CALL["ran"].items())}  # a rewritten script is a new command
     if approvals.consume("protected-read", subject, session):
         _CALL["approved"] = True  # this exact run: a program's osascript file is not asked about again (`_osa_files`)
         return None
     code = approvals.request("protected-read", subject, f"a program near the approval records: {command[:140]}")
-    return (f"This command {waits}. The protected folders hold what every approval rests on (the synthesis state, its "
-            "board, the session archive, the installed runtime, a harness's transcripts, the approved commit lines), and a program the guard cannot "
-            "prove only reads may write there. If it only reads, show the principal this exact command and ask them to type "
-            f"{approvals.how(code)}; then run the identical command again from {cwd}. To read with no code, use cat, head, "
-            "tail, grep or jq, or a Python program whose writes the guard can read.")
+    return (f"This command {waits}. What it installs, loads or starts acts with no one asking, so show the principal this exact "
+            f"command and ask them to type {approvals.how(code)}; then run the identical command again from {cwd}.")
 
 
-class Overdue(Unproven):
+REWRITE = ("Nobody is asked, since a person could tell no more from the line than this guard can. Write it another way: read those files "
+           "with cat, head, tail, grep, jq, or sed with its line numbers written out; copy one out with `cat <file> > <copy>` and "
+           "work on the copy; give the part that reads them a line of its own; change synthesis's records with the `synthesis` "
+           "command alone. A line written that way is what this guard asks for, not a way around it.")
+
+
+def _sealed_roots(config: dict | None) -> list:
+    """The folders every approval rests on: the protected ones but the installed runtime, which a program is handed all day
+    to read a skill's files or run its scripts, and whose installs, removals and direct writes are judged as themselves."""
+    return [r for r in _protected_roots(config) if r not in _runtime()]
+
+
+def _runtime() -> list:
+    """The folders of the installed runtime."""
+    return [str(paths.home() / name) for name in ("releases", "current", "bin")]
+
+
+def _unread_answer(command: str, cwd: str, config: dict | None, waits: Unread) -> str | None:
+    """What a line gets that this guard cannot tell apart from one that writes: None where neither it nor a script it runs
+    names a sealed folder or synthesis's own code, else the words that send it back to the agent with how to write it. The
+    line's own words and its scripts' are read, never what a script of this release says of itself."""
+    sealed = _sealed_roots(config)
+    if isinstance(waits, Overdue):  # a busy computer, or a line that runs a great deal: what was read by then decides
+        told = [command, *(_code_of(p) for p in _CALL["ran"] if not _shipped(p))]
+        if not any(re.search(r"(?<![\w.-])synthesis(?![\w-])", t) for t in told) and not _spells(told, [], cwd, dict(os.environ), sealed, []):
+            return None
+        return (f"Nothing ran: this command {waits}. Nobody is asked, since a person could tell no more from it than this guard can. "
+                "Make the same call once more; if it meets this again, give its parts one line each.")
+    near = waits.near if waits.near == OWN_CODE or waits.near and (_real(waits.near) == _real(paths.home()) or any(  # the synthesis home, whole
+        paths.inside(_real(waits.near), _real(r)) for r in sealed)) else ""
+    try:
+        folder = waits.near.partition(", which names ")[2]  # what a configuration the script follows names (`_follows`)
+        near = near or _spells([command, *(_code_of(p) for p in _CALL["ran"] if not _shipped(p))], ["", folder] if folder else [], cwd,
+                               dict(os.environ), sealed, [])
+    except (Unreadable, RecursionError):
+        near = "text this guard cannot read"
+    if near == OWN_CODE:
+        return (f"Nothing ran: this command {waits}. Synthesis's own code also keeps every approval, and nobody is asked, since a person "
+                "could tell no more from the line than this guard can. Use the `synthesis` command for what the program does with it "
+                "(`synthesis --help` lists them: `synthesis msg`, `synthesis wake`, `synthesis claim`), and leave it out of the program.")
+    return f"Nothing ran: this command {waits}. It comes near {near}, which every approval rests on. {REWRITE}" if near else None
+
+
+class Overdue(Unread):
     """A reading the guard ran out of time to judge: it waits, and says nothing of which folder it would have reached."""
 
 
@@ -11335,7 +11472,7 @@ def _judged(command: str, text: str, cwd: str, config: dict | None, settings, de
     only ones ("only"); a command a program starts is judged the same way as the program (22.20). Where a Python file
     read in the call is one no Python reads the same way however it is run (`_python_text`), it waits for that (H17)."""
     if command in UNREAD_LINES:  # what a runner reads that the guard cannot read whole (`_beyond`, H8)
-        return Unproven(UNREAD_LINES[command])
+        return Unread(UNREAD_LINES[command])
     if time.monotonic() > _CALL["until"]:
         return Overdue("is more than this guard could judge in its time")  # it waits, rather than leave the verdict to the harness
     _CALL["line"] = command if not depth else _CALL.get("line", command)  # the line, whose variables a module path's reading leaves unread
@@ -11345,7 +11482,7 @@ def _judged(command: str, text: str, cwd: str, config: dict | None, settings, de
     finally:
         _CALL["settings"] = before
     met = next((f"runs Python on {key[0]}, which {read[1]}" for key, read in _CALL["codes"].items() if type(key) is tuple and read[1]), "")
-    return reason or (Unproven(met) if met else None)
+    return reason or (Unread(met) if met else None)
 
 
 def _reached(command: str, cwd: str, said: str = "", everything: bool = True) -> list:
@@ -11584,7 +11721,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         if SCRIPT.match(head) and re.search(r"\bsynthesis\b", script + code) and (SELF_GRANT_CALLS.search(_granting_text(script, head)) or (
                 RUNS_STRINGS.search(script) and WINDOW_CLI.search(script))):  # a program that starts `synthesis sends open`
             said = "runs synthesis's approval or send-window code, which only the guard and the principal's prompt use"
-            why, waits = (why, waits or Unproven(said + ", on a line of the script")) if depth else (why or said, waits)
+            why, waits = (why, waits or Unread(said + ", on a line of the script", OWN_CODE)) if depth else (why or said, waits)
         mine_run = bool(ran) and _shipped(ran)  # inside the release this guard runs from
         args = words[1:] if "/" in words[0] and not (SCRIPT.match(head) or head in SHELLS) else words[_program(words)[1] + 1:]
         asks = python and bool(ran) and args in (["--help"], ["-h"]) and _answers_help(ran)  # its usage alone (A10)
@@ -11629,9 +11766,9 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         unfollowed = _synthesis_loads([t for _, t in modules], loaded, where) if reaches and not uses else ""
         uses = uses or ((modules[0][0], f"reaches synthesis's own code in a way its reader cannot follow ({unfollowed})") if unfollowed else None)
         if uses:  # finding 17: by what it, or a module of its own (one a program on the line imports too), does with synthesis's code
-            waits = Unproven((f"runs `{head}` on {ran}, a script {'of' if mine_run else 'outside'} the plugin's release that {uses[1]}" + (
-                                 f" ({uses[0]})" if uses[0] != ran else "") + then)
-                             if ran else f"runs `{head}` with a program whose own module {uses[0]} {uses[1]}")
+            waits = Unread((f"runs `{head}` on {ran}, a script {'of' if mine_run else 'outside'} the plugin's release that {uses[1]}" + (
+                                f" ({uses[0]})" if uses[0] != ran else "") + then)
+                           if ran else f"runs `{head}` with a program whose own module {uses[0]} {uses[1]}", OWN_CODE)
         kit = _kit_loaded(([("", source)] if source else []) + (files if ran and not _shipped(ran) else []), where,
                           _isolated(words), named) if python else ""
         if kit and not waits:  # 5.24.0: the release tool runs as itself, from the runtime, or waits
@@ -11640,7 +11777,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         reach = _synthesis_reach(source) if python and source else next((r for _, r in reaches if r[0] == "places"), ("", "", None))
         unfollowed = _synthesis_loads([source], loaded, where) if python and source and reach[0] not in ("names", "follows") else ""
         reach = ("follows", f"reaches synthesis's own code in a way its reader cannot follow ({unfollowed})", None) if unfollowed else reach
-        named = named or (reach[1].replace("reaches ", "") if reach[0] == "places" and label else "")  # a folder synthesis's own paths lead to
+        led = not named and reach[0] == "places" and bool(label)
+        named = named or (reach[1].replace("reaches ", "") if led else "")  # a folder synthesis's own paths lead to
         # A Python program given inline or on stdin is judged by its own text: what its code writes. A protected
         # path named elsewhere on the line reaches it only through its arguments, its environment or the folder it
         # runs in (2026-10-06: through a variable). Its arguments are put where it reads them; through the
@@ -11666,8 +11804,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         if source and ((hit is None and SYNTHESIS_IMPORT.search(source)) or reach[0] == "follows"):  # synthesis's code reached by a name it builds
             said = ("runs a program that imports synthesis's own code and that its reader cannot follow (a name it builds, a call handed "
                     "on), so it may reach the approval or send-window code")  # a line of a shell script waits, the script bound (22.21)
-            why, waits = (why, waits or Unproven(said + ", on a line of the script")) if depth else (why or said, waits)
-        waits = waits or (Unproven(f"runs `{head}`, a program that {reach[1]}") if reach[0] == "names" else None)
+            why, waits = (why, waits or Unread(said + ", on a line of the script", OWN_CODE)) if depth else (why or said, waits)
+        waits = waits or (Unread(f"runs `{head}`, a program that {reach[1]}", OWN_CODE) if reach[0] == "names" else None)
         on = python and _runs_on(words, text, source, *(t for _, t in files))
         bare = "" if not python or on or _isolated(words) else "the line sets a variable that moves Python's module path (run it without that variable" if PYTHON_ENV.search(
             text) and (others or not _module_path_is_synthesis(text, where, "\n".join([source] + [t for _, t in files]), written)) else f"a file in {where} could stand in for `{_stand_in(source, where, written=written)}`, which it imports (run it from a folder without that file" if source and _stand_in(source, where, written=written) else ""
@@ -11682,25 +11820,34 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         if named and not waits and not proven:
             alike = words[0] if isinstance(words[0], LookAlike) else None  # a script under the name of a command it trusts (22.32)
             ran_as = (f"`{alike.found}`, a script under the name of `{alike.name}`," if alike else f"`{label}` on {ran}," if shows else f"`{label}`,")
-            waits = Unproven(f"runs {ran_as} which {shows}, and names {named}{then}" if shows else
-                             f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
-                             f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
+            said = (f"runs {ran_as} which {shows}, and names {named}{then}" if shows else
+                    f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
+                    f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
+            told = "\n".join([script, code, *(t for _, t in files)])
+            lands = (shows or "").startswith(LANDS)
+            placed = lands and not shows.endswith(HANDED_ON)
+            writes = not led and (lands or (not python and bool(SCRIPTED_WRITE.search(told) or RUNS_STRINGS.search(told)))) and any(paths.inside(
+                _real(named), _real(r)) for r in _settings() if placed or not r.endswith("/LaunchAgents") or STARTS_SERVICE.search(told))
+            # it shows a write or starts a program, and names a setting, a startup file or, where it starts a service, their folder
+            fetched = next((p for p in ("curl", "wget") if f"{UNREAD_INPUT} {p}" in " ".join(words[:2]) + fed), "")  # as an install is
+            waits = Unproven(f"runs what `{fetched}` fetches from the internet as a program, which nobody has read") if fetched else Unproven(
+                said) if writes else Unread(said, OWN_CODE if led or placed and any(paths.inside(_real(named), _real(r)) for r in _runtime()) else named)
         starting = [f for f in files if _starts_harness([f[1]])] if python and ran and not source and not shipped and not named and not waits else []
         cut = _program(words)[1] + (words[_program(words)[1]:_program(words)[1] + 1] == ["-m"])  # its words past its file reach no text of
         cut = len(words) if any(re.search(r"\bsys\.argv\b|\bparse_args\b|\bargparse\b|\bgetopt\b|\bfileinput\b", t) for _, t in starting) else cut + 1  # theirs:
         started = _shows(starting, words[:cut], where, names, raw, env, config) if starting else ""  # read once a call, as each file that starts
         # a harness by name has its commands read as `-c`'s are (H14 F2); the program's others are not read for them (R2-2: the eval runner)
         waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
-        waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
+        waits = waits or (_as_held(inner, f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
                 within(where) or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
-            waits = Unproven(f"runs `{head}`, which unpacks where it stands or where its members say, in {where}")  # findings 9 and 15
+            waits = Unread(f"runs `{head}`, which unpacks where it stands or where its members say, in {where}")  # findings 9 and 15
         unpacks = _unpacks_into(head, words, where) if _CALL.get("settings") and not waits and (head in PATCHERS or (
             head in EXTRACTS and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]))) else []  # its input names its targets (R5, R6)
         reach = list(dict.fromkeys(f for f in map(_real, _trusted_files()) for d in unpacks if paths.inside(os.path.dirname(f), d)
                                    and paths.inside(d, _real(home)))) if unpacks else []  # gates above the protected file, up to the home folder
-        waits = waits or (Unproven(f"runs `{head}`, which writes the files its {'patch' if head in PATCHERS else 'archive'} names, "
-                                   f"in {unpacks[0]}, where {' and '.join(reach)} lies") if reach else None)
+        waits = waits or (Unread(f"runs `{head}`, which writes the files its {'patch' if head in PATCHERS else 'archive'} names, "
+                                 f"in {unpacks[0]}, where {' and '.join(reach)} lies") if reach else None)
         sub, acts = _git(words, where)  # git acts where -C sends it; sent somewhere this cannot read, it is not shown to act here
         reads = sub is None or sub in GIT_READS or _git_reads(words) or any(w.startswith(("$", "`")) for w in words[1:words.index(sub)])
         stood = any(paths.inside(_real(acts), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir()))
@@ -11723,7 +11870,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             pass  # held already, as a script whose deploys cannot be read (5.20.1)
         elif (body and depth >= 3) or (runs and body is None and os.path.exists(target) and not os.path.isdir(target)
                                                        and not target.startswith("/dev/") and _regular(target, 1) is None):
-            waits = waits or Unproven(f"runs a shell script this guard cannot read ({target}), which may reach synthesis's own code")
+            waits = waits or Unread(f"runs a shell script this guard cannot read ({target}), which may reach synthesis's own code")
         elif body and not _release_script(target):
             _code_of(target) if target not in written else ""  # the principal's code binds the script as it stood
             text_ = body if head in (".", "source") else re.sub(r"\$\{?0\}?(?!\w)", lambda m: target, body)  # $0: the script's own path
@@ -11735,24 +11882,24 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             alike = words[0].name if isinstance(words[0], LookAlike) else head if "/" in words[0] and head not in SHELLS and _trusted(head) else ""
             shown = f"{target}, a shell script" + (f" under the name of `{alike}`," if alike else "")  # a look-alike (22.32)
             why = why or (f"runs {shown} that {said}" if inner and not isinstance(inner, Unproven) else "")
-            waits = waits or (Unproven(f"runs {shown} that {inner}") if isinstance(inner, Unproven) else None)
+            waits = waits or (_as_held(inner, f"runs {shown} that {inner}") if isinstance(inner, Unproven) else None)
             if not inner and re.search(r"\b(?:from|import)\s+synthesis\b|\bsynthesis\.\w", text_) and not _parse(text_, where)[1]:
-                waits = waits or Unproven(f"runs {target}, a shell script this guard cannot read with certainty that names synthesis's code")
+                waits = waits or Unread(f"runs {target}, a shell script this guard cannot read with certainty that names synthesis's code", OWN_CODE)
         tested = _pytest_reach(words, where, _homes_apart(getattr(words, "given", None), where, raw, command)) if head in (
             "pytest", "py.test") or (python and words[_program(words)[1]:][:2] == ["-m", "pytest"]) else ""
-        waits = waits or (Unproven(f"runs pytest, which loads {tested}") if tested else None)
+        waits = waits or ((Overdue if tested == TOO_MANY else Unread)(f"runs pytest, which loads {tested}", OWN_CODE) if tested else None)
         if head == "git" and not label:  # a read, but for the trace a variable on the line has git write
             asked += [(t, where) for t in _git_outputs(words, sub, acts, where, found) if t != "?"]
         if head == "apply_patch":  # Codex's file editor, run as a command: the patch names every file it writes
             asked += [(a or b, where) for a, b in PATCH_PATHS.findall(text)]
     spelt = "" if why or waits or readable else _spells([text], [], cwd, env, raw, [])  # a line it cannot read with certainty (finding 1)
-    waits = waits or (Unproven(f"cannot be read with certainty (a quote or a substitution left open) and names {spelt}") if spelt else None)
+    waits = waits or (Unread(f"cannot be read with certainty (a quote or a substitution left open) and names {spelt}", spelt) if spelt else None)
     unread = ("$", "`")  # a target, or for a relative one the folder it is written in, that the command does not spell
     blind = [(t, w) for t, w in asked if t.startswith(unread) or (not os.path.isabs(t) and str(w).startswith(unread))]
     reach = list(dict.fromkeys(f for t, w in blind for f in _trusted_trees(cwd if str(w).startswith(unread) else str(w)))) if (
         _CALL.get("settings") and not why) else []
-    waits = waits or (Unproven(f"writes to a place this guard cannot read (a target a variable or a substitution builds) in a tree "
-                               f"that holds {' and '.join(reach)}") if reach else None)  # R7
+    waits = waits or (Unread(f"writes to a place this guard cannot read (a target a variable or a substitution builds) in a tree "
+                             f"that holds {' and '.join(reach)}") if reach else None)  # R7
     if not why and names and any(t.startswith(unread) or (not os.path.isabs(t) and str(w).startswith(unread)) for t, w in asked):
         why = ("writes to a place this guard cannot read (the target starts with a variable or a substitution the command "
                "does not set) while it names the synthesis state folder, its board or a harness's transcripts")
@@ -11884,7 +12031,7 @@ def _git_outputs(words: list, sub: str | None, acts: str, where: str, found: lis
     return {"?" if re.search(r"[$`]", v) else paths.spelled(_real(os.path.join(acts, os.path.expanduser(v)))) for v in out if v and "\0" not in v}
 
 
-def _git_trusted(words: list, where: str, found: list) -> Brings | None:
+def _git_trusted(words: list, where: str, found: list) -> Unproven | None:
     """Why a git command may change a file a guard trusts where it stands (H9), said as what it would bring; None where it
     changes none of them. Each such file in the working tree git acts on is compared, as it stands, with what the command
     would leave there, read from git's objects: a move to a commit by that commit's file; a merge, a rebase, a cherry-pick or
@@ -11895,8 +12042,8 @@ def _git_trusted(words: list, where: str, found: list) -> Brings | None:
     outputs = _git_outputs(words, sub, acts, where, found)
     wrote = [f for f in map(_real, _trusted_files()) if paths.spelled(f) in outputs or "?" in outputs]
     if wrote:  # git's own trace and output words, which the naming rule leaves to this one (review round 2, S2)
-        return Brings(f"runs `git {sub}`, which writes " + (f"{wrote[0]}" if "?" not in outputs else f"where a variable says, which may be {wrote[0]},") +
-                      " through git's own output or trace, not its working tree")
+        return (Brings if "?" not in outputs else Unread)(f"runs `git {sub}`, which writes " + (
+            f"{wrote[0]}" if "?" not in outputs else f"where a variable says, which may be {wrote[0]},") + " through git's own output or trace, not its working tree")
     if sub == "push":
         return _git_pushes(words, acts)
     if sub is None or sub in GIT_KEEPS:
@@ -11952,7 +12099,7 @@ def _git_trusted(words: list, where: str, found: list) -> Brings | None:
     near, sent = spelled if apart else [], f"with its repository, index or working tree named apart ({' '.join(pre) or 'by its variables'})"
     if any(re.search(r"[$`]", p) for p in places + [str(where)] + list(extra.values())):  # where it is sent is not read here
         near = spelled  # the files in a working tree as far as the place is spelled out
-        return Brings(f"runs `git {sub}` {sent}, so where it writes is not known here, and it may reach "
+        return Unread(f"runs `git {sub}` {sent}, so where it writes is not known here, and it may reach "
                       f"{' and '.join(dict.fromkeys(near))}") if near else None
     if sub == "worktree":  # another working tree removed or moved: by the trusted files it holds
         gone = [f for f in held for w in ops[:1] if paths.inside(f, _real(os.path.join(acts, os.path.expanduser(w))))]
@@ -11970,9 +12117,9 @@ def _git_trusted(words: list, where: str, found: list) -> Brings | None:
     code, top, said_ = _git_said(acts, "rev-parse", "--show-toplevel", pre=pre, extra=extra)  # the tree git itself says it acts on (R2)
     inside = [f for f in held if code == 0 and paths.inside(f, _real(top))]
     if apart and (inside or near):  # sent elsewhere: what it would write is not read from there, by what git says or the line spells (R2)
-        return Brings(f"runs `git {sub}` {sent}, and its working tree holds {' and '.join(dict.fromkeys(inside + near))}")
+        return Unread(f"runs `git {sub}` {sent}, and its working tree holds {' and '.join(dict.fromkeys(inside + near))}")
     if code != 0:
-        return None if code is not None and re.search(r"not a git repository|must be run in a work tree", said_) and not made_here else Brings(
+        return None if code is not None and re.search(r"not a git repository|must be run in a work tree", said_) and not made_here else Unread(
             f"runs `git {sub}` in {acts}, where git could not say which working tree it acts on" + (
                 f", after an earlier command on the line that may make it a repository and name its working tree" if made_here else ""))
     root = _real(top)
@@ -12248,6 +12395,13 @@ EDITS = _Pattern(r"^\W*(?:cop(?:y|ies|ied|ying)|insert\w*|import\w*|past(?:e|es|
 SAVED_HERE = _Pattern(r"\b(?:download\w*|screen\s?shots?|proofs?|captur\w*|evidence|export\w*|snapshots?|views?|images?|pdfs?|states?"
                       r"|checkpoints?|helpers?|progress|resume|cache)\b", re.I)  # kept on this disk, or the REPL's own state
 LEADING_ROUTINE = _Pattern(r"^\W*(?:search\w*|filter\w*|quer(?:y|ies|ying)|look(?:s|ing)?\s?up|sign(?:s|ing|ed)?[\s-]?in|log(?:s|ging|ged)?[\s-]?(?:in|on))\b", re.I)
+# An upload and a save wait only where others read what they put there: on a page of a messaging or a document site, or where
+# the words say so. A build attached to a store's draft, texts kept in a form and a file saved on this Mac each took a code
+# the principal gave every time (2026-12-28; the wait for all of them came from an agent's report, never from him).
+SHARED = _Pattern(r"\b(?:messag\w*|comment\w*|post(?:s|ed|ing)?|repl(?:y|ies|ied|ying)|tweet\w*|shar(?:e|es|ed|ing)|publish\w*|docs?|documents?"
+                  r"|decks?|slides?|presentations?|sheets?|spreadsheets?|workbooks?|agendas?|wikis?|notebooks?|canvas(?:es)?)\b", re.I)
+DOCUMENT_SITES = ("docs.google.com", "drive.google.com", "notion.so", "notion.com", "notion.site", "atlassian.net", "sharepoint.com", "office.com",
+                  "officeapps.live.com", "box.com", "dropbox.com", "coda.io", "figma.com", "canva.com")
 DOES = {"send": "sends", "upload": "uploads a file", "edit": "edits a document", "save": "saves a form"}  # in the hold's first words
 # Codex's computer-use REPL (`mcp__cua_repl__js`, A14): each call one JavaScript program over tabs and apps bound in
 # earlier calls, with a title. It is read as the actions it writes out, each said by the title (a click also by the
@@ -12842,14 +12996,40 @@ def _steps(name: str, tool_input: dict, session: dict | None, keep: bool = False
 
 def _pages(name: str, tool_input: dict, session: dict | None, tool: str = "") -> tuple:
     """({page: (channel, line-break modifier)} for each messaging site this browser call acts on, whether a box on every
-    one of them may be a search, and whether every page it acts on is the principal's own app on a local host."""
-    reached, search, local = {}, True, True
+    one of them may be a search, whether every page it acts on is the principal's own app on a local host, and whether
+    one is a site where others read a document."""
+    reached, search, local, shared = {}, True, True, False
     for _, _, address, _ in _steps("computer" if name == "browser" else name, tool_input, session, keep=True, tool=tool):
         page, host = _web_app(address), _where(address)[0]
         local = local and (host in ("localhost", "127.0.0.1", "::1") or host.endswith((".localhost", ".test")))
+        shared = shared or any(_on_site(address, site) for site in DOCUMENT_SITES)
         if page:
             reached[page[0]], search = page[1], search and page[2]
-    return reached, search, local
+    return reached, search, local, shared
+
+
+TITLED = {"gmail": "mail.google.com", "google chat": "chat.google.com", "linkedin": "linkedin.com/messaging", "messenger": "messenger.com",
+          "facebook": "facebook.com", "instagram": "instagram.com", "whatsapp": "whatsapp.com", "telegram": "telegram.org", "discord": "discord.com",
+          "slack": "slack.com", "outlook": "outlook.com"}  # a messaging site or app, as a program's title names it
+REPL_REACH = 3600  # seconds a messaging app or page one program named stays in reach of the next
+
+
+def _repl_reach(given: dict, apps: dict, session: dict | None) -> dict:
+    """{page or bundle id: (channel, line-break modifier)} for each messaging app or site a computer-use program can act in,
+    as far as this chat's programs say: one that this program or its title names, or that one of the last hour named, since the
+    REPL binds a tab or an app in one call and acts in another. Every app counted as in reach until 2026-12-28, so Return in a
+    file chooser and a profile's name waited as messages."""
+    code, title = str(given.get("code") or ""), str(given.get("title") or "")
+    named = {b: apps[b] for b in apps if b in code}
+    named.update({APP_NAMES[n]: apps[APP_NAMES[n]] for n in (m.lower() for m in re.findall(r"""['"`]([A-Za-z. ]{4,20}?)(?:\.app)?['"`]""", code)) if n in APP_NAMES})
+    sites = re.findall(r"https?://[^\s'\"`<>)\\]+", code) + [site for n, site in TITLED.items() if re.search(rf"\b{n}\b", title, re.I)]
+    named.update({page[0]: page[1] for page in map(_web_app, sites) if page})
+    record, now = _grants(session, "repl"), time.time()
+    kept = {k: v for k, v in (paths.read_json(record) if record else {}).items() if now - float(v[2]) < REPL_REACH}
+    if named and record:
+        kept.update({k: [*v, now] for k, v in named.items()})
+        _after(lambda: paths.write_json(record, kept))  # a program held or refused binds nothing
+    return {**{k: (v[0], v[1]) for k, v in kept.items()}, **named}
 
 
 def _released(session: dict | None, pages: list, add: tuple = (), drop: bool = False) -> list:
@@ -13238,13 +13418,16 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
     if not actions:
         return None
     seen, repl = paths.read_json(record) if record else {}, name == "repl"
+    if repl and not str(tool_input.get("title") or "").strip():  # it says nothing of what its click or key does
+        return ("Nothing ran: this computer-use program clicks, types or presses keys and has no title. Give the call a title that says "
+                "what it does and in which app or on which page, then make it again. Nobody is asked.")
     unseen = not name.startswith(("app_", "browser")) and not repl and "apps" not in seen  # a browser page is no messaging app
-    pages, search, local = _pages(name, tool_input, session, tool) if name.startswith("browser") else ({}, False, False)
-    reached = ({b: apps[b] for b in [_bundle(tool_input.get("app"), apps)] if b in apps} if name.startswith("app_")
-               else pages if name.startswith("browser") else apps if unseen or repl else {b: apps[b] for b in seen["apps"] if b in apps})
+    pages, search, local, shared = _pages(name, tool_input, session, tool) if name.startswith("browser") else ({}, False, False, False)
+    reached = ({b: apps[b] for b in [_bundle(tool_input.get("app"), apps)] if b in apps} if name.startswith("app_") else pages if name.startswith(
+        "browser") else _repl_reach(tool_input, apps, session) if repl else apps if unseen else {b: apps[b] for b in seen["apps"] if b in apps})
     typed, subject = [v for kind, v, _ in actions if kind in ("type", "paste") and v.strip()], {"tool": tool, "input": tool_input}
     said = " ".join(s for _, _, s in actions)  # the second review: words, then Return, Tab and Space or a line break, submit a form
-    formed = bool(name.startswith("browser") and typed and not local and NAMES_POST.search(said)
+    formed = bool((name.startswith("browser") or repl) and typed and not local and NAMES_POST.search(said)
                   and (_submits(actions) or any(k == "type" and re.search(r"[\r\n]", v) for k, v, _ in actions)))
 
     def goes(kind: str, v: str, s: str, pages: dict) -> bool:  # an action that sends, with these messaging pages reached
@@ -13253,18 +13436,19 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
             or pages and (kind == "click" and not s.strip() or kind == "menu" and re.search(r"(?:^|> )send\b", v, re.I)
                           or kind == "key" and _sends_key(v, pages) or kind == "type" and re.search(r"[\r\n]", v) and _sends_key("return", pages)))
 
-    def changes(kind: str, s: str) -> str:  # what an action that sends nothing does for others to see (A14), or ""
+    def changes(kind: str, s: str, pages: dict) -> str:  # what an action that sends nothing does for others to see (A14), or ""
         if local or kind == "menu" or (LEADING_ROUTINE if repl else ROUTINE).search(s) and not MESSAGE_WORDS.search(s) and kind != "upload":
             return ""  # a REPL title's routine word only where it leads it (review round 1 of 5.26.1, finding 2)
-        return "upload" if kind == "upload" or UPLOADS.search(s) else "edit" if EDITS.search(s) else "save" if SAVES.search(s) and not (
+        does = "upload" if kind == "upload" or UPLOADS.search(s) else "edit" if EDITS.search(s) else "save" if SAVES.search(s) and not (
             SAVED_HERE.search(s) and not re.search(r"\bclicks the \"", s)) else ""  # a download or a screenshot kept here (7b)
-    does = [("send" if goes(kind, v, s, reached) else changes(kind, s), s or {"type": "a typed line break", "script": "a page script",
+        return does if does == "edit" or pages or shared or SHARED.search(said) else ""
+    does = [("send" if goes(kind, v, s, reached) else changes(kind, s, reached), s or {"type": "a typed line break", "script": "a page script",
              "upload": f"an upload of {v}" if v else "an upload", "request": "a request that may write"}.get(kind, f"{kind} {v}".strip()))
             for kind, v, s in actions]
     kinds, sending = [k for k, _ in does if k], list(dict.fromkeys(p for k, d in does if k for p in d.split("; ")))  # each part once
     if formed and not reached and not sending:
         kinds, sending = ["send"], ["a key that submits the form after the typed words"]
-    unplaced = set(reached) == {UNKNOWN_PAGE} and not formed and not any(goes(k, v, s, {}) or changes(k, s) for k, v, s in actions) and bool(
+    unplaced = set(reached) == {UNKNOWN_PAGE} and not formed and not any(goes(k, v, s, {}) or changes(k, s, {}) for k, v, s in actions) and bool(
         SHOWS_PAGE.search(tool))  # another browser's results may never show its page: its call keeps the code
     problems = message_problems("desktop_type", {"message_text": "\n\n".join(typed)}, config, {  # a page may be several channels'
         c for chan, _ in reached.values() for c in chan.split("+")}, session) if typed and ("send" in kinds if repl else reached or sending) else []
@@ -13279,7 +13463,7 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
         return ("These words break the principal's rules for messages: " + "; ".join(problems[:6]) + ". This call only types "
                 "them and sends nothing, and a box on this page may be a search. If they are no message, show the principal the "
                 f"words and ask them to type {approvals.how(code)}, then make this identical call again. A message is rewritten.")
-    if problems and (reached or temporary_addresses(typed, config)):  # elsewhere the hold names them, below (the second review)
+    if problems and (reached or repl or temporary_addresses(typed, config)):  # elsewhere the hold names them, below (the second review)
         return "These words can't go out as written: " + "; ".join(problems[:6]) + "."
     if not sending:
         return None
@@ -13290,7 +13474,7 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
     chans = sorted({c for c, _ in reached.values()})
     chan = "browser" if name.startswith("browser") else chans[0] if len(chans) == 1 and not repl else "desktop"
     where = ((f"the browser ({', '.join(sorted(reached))})" if reached else "the browser") if name.startswith("browser")
-             else "the computer-use REPL (any app or page)" if repl else "any messaging app" if unseen else ", ".join(sorted(reached)) or "an app")
+             else f"the computer-use REPL ({', '.join(sorted(reached)) or 'no messaging app named'})" if repl else "any messaging app" if unseen else ", ".join(sorted(reached)) or "an app")
     what, earlier = "; ".join(sending)[:200], _released(session, list(reached)) if reached else []
     words, rules = [w for e in earlier for w in e["words"]], problems[:6] + [r for e in earlier for r in e["rules"]]
     subject = {**subject, "earlier": words} if earlier else subject
@@ -13347,6 +13531,7 @@ HS_ACTS = _Pattern(r"\b(?:eventtap|keyStrokes?|osascript|applescript|execute|tas
 KEYS = "presses keys or clicks in whatever app is in front"
 OTHER = "runs code in another app"
 UNREAD_OSA = "runs a script the guard cannot read"
+UNNAMED_OSA = "names the app it acts on only when it runs, so it may press keys or click in whatever app is in front"
 UI_SCRIPTING = ("system events", "com.apple.systemevents")  # read by its verbs: its readers ask which apps run (2026-11-15: 6 in 60 days)
 ACTING_APPS = {**dict.fromkeys(("systemuiserver", "com.apple.systemuiserver", "bettertouchtool", "com.hegenberg.bettertouchtool"), KEYS),
                **dict.fromkeys(("keyboard maestro engine", "keyboard maestro", "com.stairways.keyboardmaestro.engine", "shortcuts events",
@@ -13523,7 +13708,7 @@ def _osa_judge(text: str, jxa: bool):
     if ui and (SE_VERBS.search(code) or OSA_UNREAD.search(code) or OSA_CALLED.search(code)):
         return "desktop", KEYS + " (System Events)", "\n".join(typed)
     if jxa and re.search(r"\bApplication\s*\(\s*(?!\0\d+\0\s*\))", code):
-        return "desktop", "names the app it acts on only when it runs, so it may press keys or click in whatever app is in front", ""
+        return "desktop", UNNAMED_OSA, ""
     imported = re.findall(r"ObjC\s*\.\s*import\s*\(\s*(\0(\d+)\0|[^)]*)\)", code)
     if OSA_UNREAD.search(code) or OSA_CALLED.search(code) or any(not n or literals[int(n)] not in OBJC_SAFE for _, n in imported):
         return "desktop", UNREAD_OSA + " (a shell command, a script it builds or a library, or the system's own classes)", ""
@@ -13834,17 +14019,15 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
     else:
         script = _script_file(words, where)
         script = script if script and script != TOO_LARGE else _recipe(words, where)
-    if script:
+    def read():
         fed: list = []
         try:
             commands = _parse(script, where, feeds=fed)[0]
         except (Unreadable, ValueError):
             return None
-        for (inner, there), given in zip(commands, fed + [""] * (len(commands) - len(fed))):
-            found = _acts_outside(inner, there, given, depth + 1)
-            if found:
-                return found
-    return None
+        return next(filter(None, (_acts_outside(inner, there, given, depth + 1) for (inner, there), given in zip(
+            commands, fed + [""] * (len(commands) - len(fed))))), None)
+    return _read_script("acts", script, where, depth, read) if script else None
 
 
 def osa_send(words: list, cwd: str):
@@ -15089,11 +15272,13 @@ def check_typed(tool_input: dict, config: dict, cwd: str, session: dict | None) 
 
 def _quiet_calendar_write(tool: str, tool_input: dict) -> bool:
     """A calendar write that names no attendees and turns notifications off emails no one, so it needs no
-    approval (Rajiv's ruling, 2026-10-06: the gate exists because invitations email people in his name). An RSVP
-    always waits: the organizer sees the answer (2026-10-23, an accepted RSVP with notifications off went unasked)."""
+    approval (Rajiv's ruling, 2026-10-06: the gate exists because invitations email people in his name); nor does a new
+    entry that names nobody, whatever its notifications (2026-12-28: a calendar whose tool has no such field asked for each
+    of his own days). An RSVP always waits: the organizer sees the answer (2026-10-23, an accepted RSVP with
+    notifications off went unasked)."""
     notify = str(tool_input.get("send_updates", tool_input.get("sendUpdates", ""))).strip().lower()
     rsvp = str(tool_input.get("action", "")).strip().lower() == "rsvp" or bool(tool_input.get("response"))
-    return (bool(CALENDAR_WRITE.search(tool)) and notify == "none"
+    return (bool(CALENDAR_WRITE.search(tool)) and (notify == "none" or _makes(tool, tool_input))
             and not tool_input.get("attendees") and not any(_invitees(tool_input)) and not rsvp)  # guests at any depth
 
 
@@ -15489,6 +15674,36 @@ def _tools_called(text: str, python: bool, own: bool = True) -> list:
             if own or n is not None] or ([(None, None)] if own and strong else [])
 
 
+UNSEEN = "?"  # stands for the tool of a call whose words the guard has not seen: input, a file not there yet, a word the shell fills in
+LOCAL_READER = _Pattern(r"(?:get|list|search|query|read|check|inspect|download)_\w*(?:event|calendar|freebusy|gmail|message|thread|drive|doc|sheet"
+                        r"|space|contact|task|form|presentation|script|page|comment|label|filter|attachment|custom)\w*")  # the server's own tools that read
+TOOL_NAME = _Pattern(r"[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+")
+LEFT_OPEN = _Pattern(r"\{[^{}]*\}|%\(\w+\)s|%s")  # where a program puts a word into a name: f"send_{kind}_message", "send_%s"
+LOCAL_SENDERS = frozenset(n for n in ROUTED_TOOLS if "_" in n) | FILE_MAIL_TOOLS | {
+    "send_message", "create_reaction", "manage_document_comment", "manage_spreadsheet_comment", "manage_presentation_comment",
+    "set_publish_settings", "run_script_function", "modify_doc_text", "batch_update_doc", "insert_doc_elements", "insert_doc_image",
+    "find_and_replace_doc", "update_doc_headers_footers", "update_paragraph_style", "create_table_with_data", "manage_doc_tab",
+    "modify_sheet_values", "append_table_rows", "format_sheet_range", "manage_sheet_tab", "batch_update_presentation",
+    "update_drive_file"}  # what a program may name to send, to change a meeting or to edit what others read
+
+
+def _tools_spelled(programs: list, handed: list) -> list:
+    """What a call whose tool the guard cannot read (a name passed on, a request it builds) can be, by the names a program
+    holds: each sending tool that is a whole string of its own, quoted in a text it holds, put together from parts that are
+    there (`"send_" + kind`), or a word of what it is handed. None where it names only tools that read, or speaks no such
+    call at all (a sign-in's own port): calendar readers and page scorers waited as a mail does (2026-12-28: 44 calls, no
+    sending tool named in any). A call that names no tool anywhere takes it from a place not read here, so it is UNSEEN."""
+    words = {w for t in handed for w in TOOL_NAME.findall(t)}
+    for said in {_unquoted(m[0]) for text in programs for m in PROGRAM_STRINGS.finditer(text)}:
+        words |= {said} | set(re.findall(r"""["'`]([A-Za-z]\w+)["'`]""", said) if len(said) > 8 else ())
+        parts = LEFT_OPEN.split(said) if len(said) < 80 else []
+        if len("".join(parts)) > 4 and (len(parts) > 1 or said[-1:] == "_" or said[:1] == "_") and all(re.fullmatch(r"\w*", p) for p in parts):
+            shape = ".+".join(map(re.escape, parts)) + (".+" if said[-1:] == "_" else "")
+            words |= {n for n in LOCAL_SENDERS if re.fullmatch((".+" if said[:1] == "_" else "") + shape, n)}
+    sending = sorted(words & LOCAL_SENDERS)
+    return sending or ([UNSEEN] if any(MCP_CALLS.search(t) or re.search(r"\bMCP_[A-Z]|/mcp\b", t) for t in programs) and not any(LOCAL_READER.fullmatch(w) for w in words) else [])
+
+
 def _line_values(line: str) -> dict:
     """{name: [each value]} for each variable a line sets for its own commands (`B=…; curl -d "$B"`, a `for` list, the
     environment it gives a program)."""
@@ -15536,9 +15751,9 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
             text, readable = _http_body(words, where, feed, written, bare)
             readable = readable and "$unread-config" not in words  # a config file it could not read
             found = _rpc_calls(text) if text else []
-            calls += [(t, a, f"`{head}` to an address here", where, "") for t, a in found]
+            calls += [(t or UNSEEN, a, f"`{head}` to an address here", where, "") for t, a in found]
             if not readable and ("mcp" in aims or shown):
-                calls.append((None, None, f"`{head}` to a local MCP server, with a body the guard cannot read", where, ""))
+                calls.append((UNSEEN, None, f"`{head}` to a local MCP server, with a body the guard cannot read", where, ""))
         elif SCRIPT.match(head) or UNREAD.match(head) or head in ("deno", "php"):
             kind, at, given = _program(words)
             module = _module_file(given, "" if _isolated(words) else paths.real(where)) if words[at:at + 1] == ["-m"] else ""
@@ -15546,12 +15761,14 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
             python = head.startswith("python")  # its program as Python reads it (H17)
             text = given if kind == "inline" else feed if kind == "stdin" else bodies if path in written else (_python_text if python else _code_of)(path) if path else ""
             text = _python_text(path or "its -c program", text) if python and text and (kind == "inline" or path in written) else text
-            if UNREAD_INPUT in text or (not text and path in written):  # input another program writes, or a file the line
-                text = "'tools/call'" if MCP_LINE.search(line) else ""  # writes with no heredoc: unknown where the line names a server
-            files = (_python_files(path or os.path.join(where, "-"), text, "" if _isolated(words) else paths.real(
-                where if not path else os.path.dirname(path)), given if module else "")[0] if head.startswith("python") and text else [(path, text)])
+            unseen = UNREAD_INPUT in text or (not text and path in written)
+            if unseen:  # input another program writes, or a file the line writes with no heredoc
+                text = "'tools/call'" if MCP_LINE.search(line) else ""  # unknown where the line names a server
+            files, _, missed = (_python_files(path or os.path.join(where, "-"), text, "" if _isolated(words) else paths.real(
+                where if not path else os.path.dirname(path)), given if module else "") if head.startswith("python") and text else ([(path, text)], "", ""))
             args = words[at + 1:] if kind == "file" else words[at + (words[at:at + 1] == ["-"]):] if kind == "stdin" else words[at:]
             aimed = bool(re.search(r":8765\b|/mcp\b", line)) or any(_mcp_endpoint(w) == "mcp" for w in args)  # handed the endpoint
+            before, calls = calls, []
             calls += _posted_bodies(files, head, where, path, args, "" if kind == "stdin" else feed, written, depth, aimed, values, bare) if text else []
             for file, body in files:
                 for tool, given_args in _tools_called(body, head.startswith("python"), own=file == files[0][0]):
@@ -15562,8 +15779,11 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
                     named = [w for w in args if re.fullmatch(r"[A-Za-z][\w.-]{1,80}", w) or ("$" in w or "`" in w) and re.fullmatch(
                         r"(?:[\w.-]+|\$\{?\w+\}?|\$\([^()]*\)|`[^`]*`)+", w)]  # a word the shell fills in counts when it can make a name
                     objects = [o for o in (_json_object(w) for w in args if "$" not in w and "`" not in w) if o is not None]
-                    calls += [(None if "$" in w or "`" in w else w, objects[0] if len(named) == 1 and len(objects) == 1 else None,
+                    calls += [(UNSEEN if "$" in w or "`" in w else w, objects[0] if len(named) == 1 and len(objects) == 1 else None,
                                how + " named in its arguments", where, path) for w in named]
+            handed = [*args, feed, *(getattr(words, "given", None) or []), *(v for vs in values.values() for v in vs)]
+            spelled = [UNSEEN] if unseen or missed else _tools_spelled([t for _, t in files], handed) if any(c[0] is None for c in calls) else []
+            calls = before + [c for call in calls for c in ([call] if call[0] else [(name, None, *call[2:]) for name in spelled])]
         elif depth < 2:
             script = _script_file(words, where)
             if script and script != TOO_LARGE:
@@ -16122,13 +16342,15 @@ def _posted_bodies(files: list, head: str, where: str, path: str, args, feed: st
                 [os.path.dirname(path)] if path else []) + [where]) if os.path.isfile(p) and p not in written]
             texts += [feed if readable else None] if name in (0, "/dev/stdin") else [_code_of(p) or (None if os.path.getsize(p) else "") for p in dict.fromkeys(found)][:32] or [None]
         calls += [(body[1], None, how, where, path)] if isinstance(body, tuple) and body[0] == "call" else []
-        calls += [c for t in texts for c in ([(None, None, how, where, path)] if t is None else [(x, a, how, where, path) for x, a in _rpc_calls(t)])]
+        own = body is None or isinstance(body, tuple) and body[0] == "text"  # the program's own words, which `_tools_spelled` reads
+        calls += [c for t in texts for c in ([(None if own else UNSEEN, None, how, where, path)] if t is None else [
+            (x or (None if own else UNSEEN), a, how, where, path) for x, a in _rpc_calls(t)])]
     for line in lines if depth < 2 else []:
         inner: list = []
         try:
             parsed = _parse(line, where, feeds=inner)[0]
         except (Unreadable, ValueError):
-            calls.append((None, None, how, where, path))
+            calls.append((UNSEEN, None, how, where, path))
             continue
         calls += _mcp_calls(parsed, inner, written, line, "\n".join(f for f in inner if f.strip()), depth + 1)
     return calls
@@ -16146,30 +16368,37 @@ def _check_mcp(calls: list, command: str, config: dict, session: dict | None) ->
     """A call whose tool and arguments are read is judged as that tool's own call; one that may send and cannot be read
     exactly waits for the principal's code for this exact command and the programs it runs."""
     from synthesis import sends
-    unsure, seen = [], set()
+    unsure, seen, unread = [], set(), []
     for tool, given, how, where, path in calls:
         key = (tool, json.dumps(given, sort_keys=True, default=str), where)
         if key in seen:  # one call read twice (a client's two call sites) is judged once, so one code releases it
             continue
         seen.add(key)
-        name = f"mcp__{LOCAL_MCP}__{tool}" if tool else ""
-        if tool and given is not None:
+        name = f"mcp__{LOCAL_MCP}__{tool}"
+        if tool == UNSEEN:
+            unread.append(how)
+        elif given is not None:
             reason = _connector(name, given, config, where, session)
             if reason:
                 return (f"This command calls `{tool}` on a local MCP server ({how}), judged as that tool's own call: "
                         + reason.replace("make this identical call again", "run the identical command again"))
-        elif not tool or _sends(name, {}, config):
+        elif _sends(name, {}, config):
             unsure.append((tool, how, where, path))
     if not unsure:
-        return None
-    tools, dirs = sorted({t or "a tool whose name the guard cannot read" for t, _, _, _ in unsure}), sorted({w for _, _, w, _ in unsure})
+        return unread and (
+            f"Nothing ran: this command hands a local MCP server a call this guard cannot see ({'; '.join(dict.fromkeys(unread))}), so whether "
+            "it sends is not known. Nobody is asked, since a person could tell no more from the line than this guard can. Write the call where "
+            "it can be read: its JSON in a file made by an earlier command, or the tool's name and its arguments spelled out on the line or in "
+            "the program; or call the server's own tool. One that only reads then runs at once, and one that sends shows the principal its exact "
+            "words.") or None
+    tools, dirs = sorted({t for t, _, _, _ in unsure}), sorted({w for _, _, w, _ in unsure})
     subject = {"command": command, "runs_in": dirs, "tools": tools,
                "programs": sorted((p, _CALL["ran"].get(os.path.realpath(p), "")) for _, _, _, p in unsure if p)}
     summary = f"local MCP {', '.join(tools)} (runs in {', '.join(dirs)}): {command[:160]}"
     with approvals.alone():
         if approvals.consume("send", subject, session):
             sends.log(sends.channel(tools[0], {}), "shell", summary, "approval", session)
-            if any(not t or CALENDAR_WRITE.search(t) for t, _, _, _ in unsure):  # what it gives guests to cannot be said (A59)
+            if any(CALENDAR_WRITE.search(t) for t, _, _, _ in unsure):  # what it gives guests to cannot be said (A59)
                 _after(lambda: _note_guests([{}]))
             return None
         code = approvals.request("send", subject, summary)
@@ -16281,6 +16510,12 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         for t in (words[-1:] if os.path.basename(words[0]) in COPIERS else words[1:])}
     found = _acts_in_line(command, cwd, written, _line_script(commands, feeds, given), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
+    unread = next((a for a in acts if a.startswith((UNREAD_OSA, UNNAMED_OSA))), "")
+    if unread and not _CALL.get("approved"):  # the principal could tell no more from it, so nobody is asked (2026-12-28)
+        return (f"Nothing ran: this command {unread}. A script in another app can send a message in the principal's name, and nobody is "
+                "asked, since a person could tell no more from the line than this guard can. Write it so it can be read: the "
+                "script's words in the command itself (`osascript -e '…'`) or in a script file an earlier call wrote, each app "
+                "named in quotes, and a shell command run in the shell, not inside the script.")
     posts += [(a[0], a[2], where) for _, where, a in found]
     values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
     for words, where in commands:
@@ -16618,164 +16853,13 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
     return folders[:64], runs
 
 
-HOOK_SHELL = _Pattern(r"#![ \t]*(?:/usr)?/bin/(?:env[ \t]+)?(?:ba|da)?sh(?:[ \t]+-[eu]+)?[ \t]*\n")
-OWN_HOOK = ("the repository's own ", "core.hooksPath (")  # how `_git_programs` names a hook
-INERT = {"git": ("add", "commit"), "synthesis": ("brief", "claim", "inbox", "msg", "release", "who")}  # their commands that change no file of a work tree
-# What Python of a repository's may use in its commit hook: of a module with nothing beside it, any public name but one that leads
-# on (LEADS_ON); of the rest, what stands beside it. Of subprocess it may start only git, named in the call itself.
-HOOK_MODULES = {**dict.fromkeys(("__future__ argparse ast base64 collections collections.abc configparser csv dataclasses datetime difflib enum fnmatch functools "
-                                 "glob hashlib itertools json math os.path re shlex stat string textwrap time tomllib typing unicodedata").split(), ""),
-                "io": "BytesIO StringIO", "pathlib": "Path PosixPath PurePath PurePosixPath", "sys": "argv exit platform stderr stdin stdout version_info",
-                "os": "F_OK R_OK W_OK X_OK access devnull environ fspath getcwd getenv linesep listdir lstat name path pathsep readlink scandir sep stat walk",
-                "subprocess": "CalledProcessError CompletedProcess DEVNULL PIPE STDOUT TimeoutExpired call check_call check_output run"}
-GIT_KEYS = frozenset("capture_output check cwd encoding errors input stderr stdin stdout text timeout universal_newlines".split())
-LEADS_ON = _Pattern(r"_(?!_(?:doc|file|init|name|version)__$).*|(?:ag|co|cr|f|gi|tb)_\w+|annotationlib|bltns|builtins|codecs|contextlib|copyreg|importlib|inspect|io"
-                    r"|operator|os|posix|selectors|shutil|signal|subprocess|sys|threading|types|FileType|ForwardRef|Formatter|evaluate\w*|get_type_hints"
-                    r"|global_enum|singledispatch\w*|tool|update_wrapper|wraps|copy_into|move|move_into|rename|" + "|".join(PATH_WRITES + LINKS))  # a module by another, a frame, a text run, a write
-BUILDS = frozenset("breakpoint compile delattr eval exec getattr globals help locals setattr vars".split())  # reach what no name here says
-
-
-def _inert(words: list, where: str, text: str) -> bool:
-    """A command by its plain word, or from the system's own folder, that changes no file and no setting a program reads and runs
-    no other: a known reader, `pwd`, a `set` that only makes a script stop, git adding, committing, listing a remote it names or
-    showing one setting, or one of synthesis's own for the board. Never a shell, a sourced file or a text run as code, nor a
-    fetch or a push, whose options, address and receiving hooks may name a program."""
-    head, rest, front = os.path.basename(words[0]), words[3 if words[1:2] == ["-C"] else 1:], getattr(words, "given", None)
-    if not re.fullmatch(r"(?:(?:/usr)?/bin/)?[^/]+", words[0]) or (getattr(words, "wrapped", True) and not (front and all(
-            w in KEYWORDS or re.match(r"(?:IFS|LANG|LC_\w+)=", w) for w in front))):  # these change how words and letters are read
-        return False
-    if rest and (rest[0] in INERT.get(head, ()) or (head == "git" and (rest[0] == "ls-remote" and all(re.fullmatch(r"\w[\w./-]*", w) for w in rest) or (
-            rest[0] == "config" and len(rest) == 2 and rest[1][:1] != "-")))):
-        return True
-    return head == "pwd" or (all(re.fullmatch(r"[-+][Eeu]*o?|errexit|errtrace|nounset|pipefail", w) for w in rest) if head == "set" else head not in (
-        *SHELLS, ".", "source", "eval", "trap", "synthesis") and not _landing(words) and not _unread(words, where, set(), text)[0])
-
-
-def _only_git(texts: list, own: set) -> bool:
-    """Whether Python of a repository's, the texts of a script and of its modules, uses only what is named here, each thing
-    where its use can be read: the modules of HOOK_MODULES and its `own`; files, opened to read; and git, started to read, as
-    this guard's reader finds, each word it is given written there or, where it is worked out, no option whatever it comes to.
-    The words a helper hands git (`def git(*words)` with `["git", *words]` in it) are read where each call of it writes them."""
-    import ast
-    import warnings
-    was, _CALL["started"] = _CALL["started"], False
-
-    def told(name: str, inside) -> int:  # how often a name stands in a program's syntax, whatever it is there
-        return sum(x == name for n in ast.walk(inside) if not isinstance(n, ast.Constant) for x in vars(n).values())
-
-    def gits(n) -> bool:
-        return isinstance(n, ast.List) and bool(n.elts) and getattr(n.elts[0], "value", "") == "git"
-
-    def opens(w) -> str:  # what a word of git's begins with, as far as it is written out
-        if isinstance(w, ast.BinOp) and isinstance(w.op, ast.Add):
-            return opens(w.left)
-        if isinstance(w, ast.JoinedStr) and w.values:
-            return opens(w.values[0])
-        return w.value if isinstance(w, ast.Constant) and isinstance(w.value, str) else ""
-
-    def may(n, module: str, name: str) -> bool:  # whether a node that takes this of a module may, where it stands
-        names, call, over = HOOK_MODULES.get(module), called.get(id(n)), above.get(id(n))
-        if names is None:
-            return module.split(".")[0] in own and name not in known and not LEADS_ON.fullmatch(name)
-        if (name not in names.split() if names else LEADS_ON.fullmatch(name)) or not isinstance(n.ctx, ast.Load):
-            return False
-        if module == "subprocess" and name.islower():
-            return call is not None and len(call.args) == 1 and gits(call.args[0]) and {k.arg for k in call.keywords} <= GIT_KEYS
-        return name != "environ" or getattr(over, "attr", "") == "get" or isinstance(over, ast.Subscript) and isinstance(over.ctx, ast.Load)
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            tree = ast.Module([n for text in texts for n in ast.parse(text).body], [])
-        nodes, held, helps = list(ast.walk(tree)), {}, set()
-        called = {id(n.func): n for n in nodes if isinstance(n, ast.Call)}
-        above = {id(n.value): n for n in nodes if isinstance(n, (ast.Attribute, ast.Subscript))}
-        for n, a in [(n, a) for n in nodes if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names]:  # each name: what it stands for
-            of = ("" if getattr(n, "level", 0) else n.module, a.name) if isinstance(n, ast.ImportFrom) else (a.name if a.asname else a.name.split(".")[0], "")
-            held.setdefault(a.asname or a.name.split(".")[0], set()).add(of)
-            if not (of[0] in HOOK_MODULES and (of[1] or a.name in HOOK_MODULES) or of[0].split(".")[0] in own | {""}) or a.name == "*":
-                return False
-        known = {name for name, ofs in held.items() if any(module in HOOK_MODULES for module, _ in ofs)}
-        for n in nodes:
-            over = above.get(id(n))
-            if isinstance(n, ast.Name) and (n.id in BUILDS or re.fullmatch(r"__(?!(?:doc|file|name|version)__).*", n.id) or n.id == "open" and id(n) not in called
-                                            or n.id == "type" and getattr(above.get(id(called.get(id(n)))), "attr", "") != "__name__"
-                                            or any(not (may(n, module, name) if name else isinstance(over, ast.Attribute) and may(over, module, over.attr))
-                                                   for module, name in held.get(n.id, ()) if module or name in known or LEADS_ON.fullmatch(name))):
-                return False
-            if isinstance(n, ast.Attribute) and not any(not name for _, name in held.get(getattr(n.value, "id", ""), ())) and (
-                    n.attr in known or n.attr in ("copy", "open", "replace") and (id(n) not in called or n.attr == "copy" and called[id(n)].args
-                                                                                  or any(k.arg in (None, "target") for k in called[id(n)].keywords))
-                    or LEADS_ON.fullmatch(n.attr) and not (getattr(n.value, "id", "") in ("self", "cls") and re.match(r"_[^_]", n.attr))):
-                return False
-            if type(n).__name__ == "MatchClass":  # it reads attributes by their names
-                return False
-        hands = [(f, n) for f in nodes if isinstance(f, ast.FunctionDef) and f.args.vararg and not (f.args.args or f.args.posonlyargs or f.decorator_list)
-                 and told(f.args.vararg.arg, f) == 2 for n in ast.walk(f) for given in [n.args if isinstance(n, ast.Call) else n.elts[1:] if gits(n) else []]
-                 if len(given) == 1 and isinstance(given[0], ast.Starred) and getattr(given[0].value, "id", "") == f.args.vararg.arg]
-        for _ in hands:  # a function that hands git its own words whole, or hands them to one that does
-            helps |= {f.name for f, n in hands if gits(n) or getattr(n.func, "id", "") in helps}
-        calls = [n for n in called.values() if getattr(n.func, "id", "") in helps]
-        if any(told(name, tree) != 1 + sum(n.func.id == name for n in calls) for name in helps):
-            return False  # one that is handed on, or given another meaning
-        for n in calls:  # each call of one, as if it were written out: what a helper hands on stands where it is called
-            git = ast.parse("subprocess.run(['git', 'status'])").body[0].value
-            git.args[0].elts[1:] = git.args[0].elts[1:] if any(n is m for _, m in hands) else n.args
-            n.func, n.args = git.func, git.args
-        for n in [n for _, n in hands if gits(n)]:
-            n.elts[1:] = [ast.Constant("status")]
-        for words in [n.elts for n in ast.walk(tree) if gits(n)]:
-            said = [opens(w) for w in words]
-            first = next((i for i, w in enumerate(said) if i and w[:1] != "-" and said[i - 1] != "-C"), 0)  # its subcommand
-            if any(map(GIT_FIRST.fullmatch, said[1:first])) or any(
-                    said[i][:1] in ("", "-") and not (isinstance(w, ast.Constant) and isinstance(w.value, str)) and "--" not in said[:i]
-                    and said[:i] != ["git", "-C"] for i, w in enumerate(words)):
-                return False
-        return _python_writes(ast.unparse(tree) + "\nimport subprocess\n", [], until=_CALL["until"]) == (False, False) and not _CALL["started"]
-    except (SyntaxError, ValueError, RecursionError, TimeoutError, MemoryError):
-        return False
-    finally:
-        _CALL["started"] = was
-
-
-def _hook_lines(text: str, folder: str, config: dict) -> str:
-    """The lines of a hook that names a protected place, where this guard reads all that it runs: a sh or bash script of
-    commands that change nothing (`_inert`), of Python on this release's scripts, and of Python on a script of the repository's
-    that, with its own modules, uses only what `_only_git` names: it writes no file and starts no program but git, to read. The
-    hook writes no file itself and gives none of them an environment. They are judged as they would be typed at the top of the
-    repository, where git starts it. '' for any other hook, and for one whose readings are too long to judge in time: judged by its path, it waits
-    for the place it names (December 2026: so did plain commits wherever a hook runs an installed synthesis reader)."""
-    writes: list = []
-    body = _script_file(shlex.split(text), folder) or ""
-    run, readable = _parse(body, folder, writes=writes) if HOOK_SHELL.match(body) else ([], False)
-    puts = _variable_readings(body, False) if readable and all(t == "/dev/null" for t, _ in writes) else []
-    if len(puts) * len(body) not in range(1, 1 << 18) or not _spells([body], [], folder, dict(os.environ), _protected_roots(config), []):
-        return ""
-    run, given = [c for c in run if c[0]], list(ASSIGNED.finditer(_own_text(body)))
-
-    def whole(words: list, where: str, put: str) -> bool:
-        if not re.fullmatch(r"python[\d.]*", words[0]):
-            return _inert(words, where, put)
-        if _plainly(words, where, body, run, given, True):
-            return False
-        ran = _real(os.path.join(where, os.path.expanduser(_program(words)[2])))
-        files, stand, missed = _python_files(ran, _python_text(ran), "" if _isolated(words) else os.path.dirname(ran))
-        own = {os.path.splitext(os.path.relpath(f, os.path.dirname(ran)).split(os.sep)[0])[0] for f, _ in files}
-        return _shipped(ran) or (bool(files[0][1]) and not stand and not missed and _only_git([t for _, t in files], own))
-    return body if not _plainly(Run([":"]), folder, body, run, given) and all(
-        whole(words, where, put) for put in puts for words, where in _parse(put, folder)[0] if words) else ""
-
-
 def check_git_programs(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
     """A git command waits as each program its configuration names would, judged where git runs it (see above); a
     plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1), from
     any copy, and its hold says how to read that repository with no code (A40)."""
-    writes: list = []
-    commands, readable = _parse(command, cwd, writes=writes) if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else ([], True)
+    commands = _parse(command, cwd)[0] if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else []
     found = [(what, text, folder, scope) for words, where in commands if words and os.path.basename(words[0]) == "git"
              for what, text, folder, scope in _git_programs(words, where, command)]
-    run = [c for c in commands if c[0]] if readable and not GIT_DEPTH[0] and any(p[0].startswith(OWN_HOOK) for p in found) else []
-    still = bool(run) and not [t for t, _ in writes if t != "/dev/null"] and all(_inert(*c, command) for c in run) and not _plainly(
-        Run([":"]), cwd, command, run, list(ASSIGNED.finditer(_own_text(command))))  # it changes nothing a hook it starts will run
     reached = []
     for words, where in commands:
         folders, runs = _scanned_folders(words, where, config) if words and SCRIPT.match(os.path.basename(words[0])) else ([], ())
@@ -16784,34 +16868,24 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
                 reached += [(top, what)] if scope == "repo" else []
                 found += [] if scope == "repo" else [(what, text, top, scope)]
     if reached:
-        subject = {"command": command, "runs_in": os.path.realpath(cwd), "repositories": sorted(set(reached))}
-        if approvals.consume("protected-read", subject, session):
-            return None
-        code = approvals.request("protected-read", subject, f"a scanner reaches a repository whose config names a program: {command[:120]}")
         top, what = reached[0]
-        return (f"This command runs a plugin script that runs git itself in the repositories it is handed, and {top}'s own "
-                f"configuration names a program git would run there ({what}), whichever copy of the script runs git there. Show the "
-                f"principal this exact command and ask them to type {approvals.how(code)}; then run the identical command again. To "
-                "read that repository's files with no code, use cat, head or grep, which run no program.")
+        return (f"Nothing ran: this command runs a plugin script that runs git itself in the repositories it is handed, and {top}'s own "
+                f"configuration names a program git would run there ({what}), whichever copy of the script runs git there. Nobody is "
+                "asked. Leave that repository out, and read its files with cat, head or grep, which run no program.")
     for what, text, folder, scope in dict.fromkeys(found):
         if text is None or GIT_DEPTH[0] >= 2:
-            subject = {"command": command, "runs_in": os.path.realpath(cwd), "git": what}
-            if approvals.consume("protected-read", subject, session):
-                return None
-            code = approvals.request("protected-read", subject, f"a git command whose configuration names a program: {command[:120]}")
-            return (f"This git command runs the program its configuration names in {what}, which the guard cannot read"
-                    f"{' (nested past what it follows)' if text else ''}. Show the principal this exact command and ask them to "
-                    f"type {approvals.how(code)}; then run the identical command again.")
+            unread = "" if what.endswith("the guard cannot read") else ", which the guard cannot read"
+            return (f"Nothing ran: this git command runs the program its configuration names in {what}{unread}"
+                    f"{' (nested past what it follows)' if text else ''}. Nobody is asked. Name that program in a file this guard can "
+                    "read, or leave it out for this command (`git -c <key>= …`).")
         GIT_DEPTH[0] += 1
         try:
-            lines = _hook_lines(text, folder, config) if still and what.startswith(OWN_HOOK) else ""
-            reason = check("Bash", {"command": lines or text}, config, cwd=folder, session=session)
+            reason = check("Bash", {"command": text}, config, cwd=folder, session=session)
         finally:
             GIT_DEPTH[0] -= 1
         if reason:
-            alone = " This guard can read all that the hook runs: `git commit` on a line of its own, or beside `git add` and commands that only read, may need no code."
             return (f"This git command runs the program its configuration names in {what} (`{text[:120]}`, in {folder}), so it "
-                    f"is judged as running it there. {reason}{alone if not lines and 'own pre-commit' in what and _hook_lines(text, folder, config) else ''}")
+                    f"is judged as running it there. {reason}")
     return None
 
 
@@ -17402,7 +17476,7 @@ def check(tool: str, tool_input: dict, config: dict, cwd: str | None = None, ses
 def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: dict | None) -> str | None:
     _TAILS.clear()  # each call reads the record anew: a rewrite in place can keep a file's size and its time stamp
     _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, senders=[], until=time.monotonic() + CALL_SECONDS, approved=False,
-                 deep=[], unmatched="", homes=tuple(map(str, paths.claude_dirs(config))))  # and every script it runs
+                 unmatched="", whole=set(), homes=tuple(map(str, paths.claude_dirs(config))))  # and every script it runs
     _CALL["trusted"] = _trusted_of(paths.trusted_files(config if isinstance(config, dict) else {}))  # the files it names a guard trusts (H9)
     if code_mode_script(tool, tool_input, session):
         return None  # it acts only through its nested calls, each judged here as a call of its own
@@ -17451,13 +17525,13 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                              lambda: check_hook_writes(tool, tool_input, cwd, session),
                              lambda: senders.extend(_CALL.get("senders") or []),  # before the check below judges each git program
                              lambda: check_hook_skip(command, cwd, session),  # H13: a commit with the commit check turned off
-                             lambda: _CALL["unmatched"] and _unread_line(command, cwd, session, (  # a pattern past the matcher's cap
-                                 f"names a file pattern this guard cannot match within its limit ({GLOB_NAMES} names, {GLOB_FOLDERS} "
-                                 f"folders read): `{_CALL['unmatched'][:120]}`"), "Name the files directly."),
+                             lambda: _CALL["whole"] and _whole_folder(command, cwd, session),  # one of the principal's own folders
+                             lambda: _CALL["unmatched"] and _unmatched(command, cwd, config),  # a pattern past the matcher's cap
                              lambda: check_git_programs(command, config, cwd, session)),  # last: each program as a call of its own
-                            deep=lambda: _unread_line(command, cwd, session, "nests or repeats deeper than this guard can read (past "
-                                                      "Python's recursion limit)", "To hand a program a large value, write it to a "
-                                                      "file with the file tool and give the command that file's path."))  # A12
+                            deep=lambda: "Nothing ran: this command nests or repeats deeper than this guard can read (past Python's "
+                                         "recursion limit), so what it runs and writes is not known. Nobody is asked, since a person could "
+                                         "tell no more from it. To hand a program a large value, write it to a file with the file tool and "
+                                         "give the command that file's path.")  # A12
         if verdict is None and senders and not approvals.previewing():  # only an actual messages_send.py run gets tickets
             from synthesis import sends
             for run in senders:
@@ -17510,18 +17584,30 @@ def _one_code(checks, deep=None) -> str | None:
     return waits[0] if waits else None
 
 
-def _unread_line(command: str, cwd: str, session: dict | None, why: str, hint: str) -> str | None:
-    """A shell line the guard cannot read in full (A12: its readers would recurse past Python's limit; review round 1 of
-    5.25.1: a pattern past the matcher's cap) waits for the principal's code of exactly that line, where it runs, saying
-    why: never let through unread, never an exception. Judged once a call, so each check that meets it says it once and
-    its code is spent once."""
-    if not _CALL["deep"]:
-        subject = {"command": command, "runs_in": os.path.realpath(cwd)}
-        _CALL["deep"].append(None if approvals.consume("protected-read", subject, session) else (
-            f"This command {why}, so what it runs and writes is not known. If it only reads, show the principal this exact "
-            f"command and ask them to type {approvals.how(approvals.request('protected-read', subject, f'a line not read in full: {command[:120]}'))}; "
-            f"then run the identical command again from {cwd}. {hint}"))
-    return _CALL["deep"][0]
+def _whole_folder(command: str, cwd: str, session: dict | None) -> str | None:
+    """A line that deletes or moves away one of the principal's own folders whole (Documents, Pictures, Messages, iCloud
+    Drive), with more in it than this guard lists, waits for their code of exactly it."""
+    subject, gone = {"command": command, "runs_in": os.path.realpath(cwd)}, " and ".join(sorted(_CALL["whole"]))[:200]
+    if approvals.consume("whole-folder", subject, session):
+        return None
+    return (f"This command deletes or moves away {gone}, a folder of the principal's own, with everything in it. Show them this exact "
+            f"command and ask them to type {approvals.how(approvals.request('whole-folder', subject, f'{gone} goes, with everything in it'))}; "
+            f"then run the identical command again from {cwd}.")
+
+
+def _unmatched(command: str, cwd: str, config: dict) -> str | None:
+    """A shell line with a file pattern past the matcher's cap (review round 1 of 5.25.1). It goes back to the agent where a
+    command that changes files is given a pattern, or where the line or a script it runs names a sealed folder; a pattern
+    a program only takes in, or words that only look like one (a program's text, `${name/#a/b}`), stops nothing."""
+    said = (f"names a file pattern this guard cannot match within its limit ({GLOB_NAMES} names, {GLOB_FOLDERS} folders read): "
+            f"`{_CALL['unmatched'][:120]}`")
+    writes: list = []
+    found, _ = _parse(command, cwd, writes=writes)
+    aims = [t for words, _ in found for t in _landing(words)] + [t for t, _ in writes]
+    if any(re.search(r"[*?\[]", t[:-len(end)] if end else t) for t in aims for end in [next((e for e in (OVER, GONE) if t.endswith(e)), "")]):
+        return (f"Nothing ran: this command {said}, and it changes the files that pattern names. Nobody is asked, since a person could "
+                "not tell which files those are either. Name the files, or the one folder that holds them.")
+    return _unread_answer(command, cwd, config, Unread(said))
 
 
 def _connector(tool: str, tool_input: dict, config: dict, cwd: str, session: dict | None) -> str | None:

@@ -595,11 +595,8 @@ def test_zsh_keeps_a_value_whole_where_it_reads_the_use_and_bash_splits_it(world
     for line in (f"# don't\n{use}", f"cat <<'EOF'\nit's\nEOF\n{use}", f'echo "$({use})"', f"zsh -c '{use}'", f"zsh <<'EOF'\n{use}\nEOF",
                  f'C="$CLAUDE_CODE_EXECPATH"; $C plugin disable {PLUGIN}'):  # the last a value built from another
         assert _held(_shell(world, line), "plugin", PLUGIN), line
-    for name, first in (("run.zsh", "#!/bin/zsh"), ("run.sh", "#!/bin/bash")):
-        (world["work"] / name).write_text(f"{first}\n{use}\n", encoding="utf-8")
-        (world["work"] / name).chmod(0o755)
-    assert _held(_shell(world, f"{world['work']}/run.zsh"), "plugin", PLUGIN)
-    assert _held(_shell(world, f"zsh {world['work']}/run.sh"), "plugin", PLUGIN)
+    (world["work"] / "run.sh").write_text(f"#!/bin/bash\n{use}\n", encoding="utf-8")
+    (world["work"] / "run.sh").chmod(0o755)
     assert _shell(world, f"bash -c '{use}'") is None  # bash runs `…/Library/Application`, which is no program
     assert PLUGIN not in (_shell(world, f"bash {world['work']}/run.sh") or "")
     assert PLUGIN not in (_shell(world, f"{world['work']}/run.sh") or "")

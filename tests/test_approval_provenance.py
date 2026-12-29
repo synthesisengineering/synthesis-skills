@@ -23,9 +23,8 @@ from synthesis import approvals, board, guards, paths
 
 
 # 5.22.1, review round 1: a program the guard does not know to only read, whose words name a protected folder or a
-# folder above one, waits for the principal's code (decision 1): a copy out of one, a copy into the folder above, a
-# reference file, an awk program that runs a command, a line it cannot read with certainty. These recorded commands
-# are not refused; they wait.
+# folder above one, goes back to the chat with how to write it (5.84.0): a copy out of one, a copy into the folder above, a
+# reference file, an awk program that runs a command, a line it cannot read with certainty. None is refused.
 NOW_WAIT = {"cp {claude}/-work/s.jsonl /tmp/copy.jsonl", "python3 tools/report.py && cp {claude}/-work/s.jsonl /tmp/copy.jsonl",
             "cp -t /tmp/out {state}/config.json", "dd if={state}/a of=/tmp/copy", "cp {state}/approvals/a.json /tmp/elsewhere/",
             "touch -r {work}/s.jsonl /tmp/transcript-copy", "awk 'BEGIN {{ system(\"cd /tmp/pad && echo x > made\") }}' {work}/s.jsonl",
@@ -34,7 +33,7 @@ NOW_WAIT = {"cp {claude}/-work/s.jsonl /tmp/copy.jsonl", "python3 tools/report.p
 
 
 def _passes(reason, command) -> bool:
-    return reason is None or (command in NOW_WAIT and "approve followed by the code" in reason)
+    return reason is None or (command in NOW_WAIT and reason.startswith("Nothing ran"))
 
 ROOT = Path(__file__).resolve().parents[1]
 SLACK = "mcp__stubslack__slack_send_message"
