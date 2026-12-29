@@ -33,9 +33,9 @@ IMPORT = {"code": "await deckTab.click(29); await deckTab.getAXState();",
 UPLOAD = {"code": ("let chooser = formTab.playwright.waitForEvent('filechooser',{timeout:10000}); "
                    "await formTab.playwright.getByRole('button',{name:'Upload file(s)',exact:true}).click(); "
                    "await (await chooser).setFiles(['/tmp/receipt.pdf']); await formTab.getAXState();"),
-          "title": "Uploading the work receipt"}
+          "title": "Uploading the five slides to the team's shared folder"}
 SAVE = {"code": "await formTab.playwright.getByRole('button',{name:'Save and close',exact:true}).click(); await formTab.getAXState();",
-        "title": "Saving the expense and opening the history"}
+        "title": "Saving the comment on the shared page"}
 
 
 def check(call, tool=REPL, config=CONFIG):
@@ -97,7 +97,10 @@ def test_a_code_covers_only_the_call_it_names(principal):
     {"code": "const tab = await cua.getTab({url:'https://deck.example.test/d/1'}); await tab.scroll(4, 'down', 2);",
      "title": "Opening the shared deck"},
     {"completion_summary": "Sent the approved reply"},
-], ids=["read", "open", "navigate", "stage", "save-a-view", "fill", "bind-and-scroll", "completion"])
+    {**UPLOAD, "title": "Attaching the build to the store's draft"}, {**SAVE, "title": "Saving the expense and opening the history"},
+    {"code": "await chooser.pressKey(42, 'Return');", "title": "Choosing the archive"},
+], ids=["read", "open", "navigate", "stage", "save-a-view", "fill", "bind-and-scroll", "completion", "private-upload", "private-save",
+        "return-in-a-file-chooser"])
 def test_reading_navigating_and_ordinary_clicks_need_no_code(call):
     assert check(call) is None
 
@@ -105,10 +108,10 @@ def test_reading_navigating_and_ordinary_clicks_need_no_code(call):
 @pytest.mark.parametrize("call,does", [
     ({"code": "await chatTab.playwright.getByRole('button',{name:'Send message'}).click();", "title": "Checking the chat"}, "sends"),
     ({"code": "await feedTab.playwright.getByText('Post').click();", "title": "Finishing the update"}, "sends"),
-    ({"code": "await formTab.playwright.getByRole('button',{name:'Save and close'}).click();", "title": "Closing the form"}, "saves a form"),
-    ({"code": "await (await formTab.playwright.waitForEvent('filechooser')).setFiles('/tmp/a.pdf');", "title": "Preparing the receipt"},
+    ({"code": "await formTab.playwright.getByRole('button',{name:'Save and close'}).click();", "title": "Closing the shared page"}, "saves a form"),
+    ({"code": "await (await formTab.playwright.waitForEvent('filechooser')).setFiles('/tmp/a.pdf');", "title": "Preparing the shared deck"},
      "uploads a file"),
-    ({"code": "await formTab.playwright.locator('input[type=file]').setInputFiles(['/tmp/a.pdf']);", "title": "Preparing the receipt"},
+    ({"code": "await formTab.playwright.locator('input[type=file]').setInputFiles(['/tmp/a.pdf']);", "title": "Preparing the shared deck"},
      "uploads a file"),
 ], ids=["send-button", "post-text", "save-button", "file-chooser", "file-input"])
 def test_a_control_the_code_names_or_a_file_it_sets_waits_whatever_the_title_says(call, does):
@@ -127,13 +130,24 @@ def test_a_click_that_opens_an_import_dialog_is_no_edit():
 @pytest.mark.parametrize("call", [
     {"code": "await chatTab.pressKey(42, 'Return');", "title": "Pressing Return in the box"},
     {"code": "await chatTab.playwright.keyboard.press('Enter');", "title": "Confirming"},
-    {"code": "await chatTab.typeText(42, 'On my way.\\n');", "title": "Typing the reply"},
-    {"code": "await chatTab.click(5); await chatTab.getAXState();"},
-], ids=["return", "enter", "typed-line-break", "click-with-no-title"])
-def test_a_return_a_typed_line_break_or_a_click_that_says_nothing_waits(call):
-    """The REPL's tabs and apps are bound in earlier calls, so no call shows which app or page it acts in: as with
-    computer_batch, a key that sends in a messaging app, a typed line break and a click that says nothing wait."""
+], ids=["return", "enter"])
+@pytest.mark.parametrize("opened", [
+    "const chatTab = await cua.getApp('Slack');", "const chatTab = await cua.createBrowserTab({url: 'https://chat.google.com/room/1'});",
+    "const chatTab = tabs.find(t => t.url.includes('messenger.com'));", "const chatTab = tabs.find(t => /linkedin\\.com\\/messaging/.test(t.url));"])
+def test_a_key_that_sends_waits_once_a_program_of_this_chat_opened_a_messaging_app(call, opened):
+    """The REPL's tabs and apps are bound in one call and used in the next. A key pressed where nothing says goes back: a
+    reply went out on a tab picked from a list, with nobody asked (the review of 5.84.0)."""
+    assert check(call).startswith("Nothing ran") and not held(check(call))
+    assert check(dict(call, title="Confirming the build in App Store Connect")) is None
+    assert held(guards.check(REPL, dict(call, title="Confirming in Signal"), CONFIG, session={"session_id": "S-another"}))
+    assert check({"code": opened + " await chatTab.getAXState();", "title": "Reading the room"}) is None
     assert held(check(call)), call
+
+
+def test_words_typed_and_entered_in_a_reply_wait_and_a_click_with_no_title_goes_back():
+    assert held(check({"code": "await chatTab.typeText(42, 'On my way.\\n');", "title": "Typing the reply"}))
+    reason = check({"code": "await chatTab.click(5); await chatTab.getAXState();"})
+    assert reason.startswith("Nothing ran") and "has no title" in reason and not held(reason), reason
 
 
 def test_words_the_repl_types_or_pastes_pass_the_register_scan_first():
@@ -202,9 +216,9 @@ def test_a_batch_an_earlier_release_opened_with_a_computer_use_entry_is_no_batch
 
 
 @pytest.mark.parametrize("tool,call,does", [
-    ("mcp__computer-use__app_click", {"app": "com.example.Expenses", "coordinate": [4, 4], "action_summary": "Uploads the receipt"},
+    ("mcp__computer-use__app_click", {"app": "com.example.Expenses", "coordinate": [4, 4], "action_summary": "Uploads the deck to the shared folder"},
      "uploads a file"),
-    ("mcp__computer-use__app_click", {"app": "com.example.Expenses", "coordinate": [4, 4], "action_summary": "Saves the expense report"},
+    ("mcp__computer-use__app_click", {"app": "com.example.Expenses", "coordinate": [4, 4], "action_summary": "Saves the comment"},
      "saves a form"),
     ("mcp__computer-use__app_type", {"app": "com.example.Sheets", "text": "Q4 total", "action_summary": "Types the total into the budget sheet"},
      "edits a document"),
@@ -227,7 +241,12 @@ def test_a_browser_action_that_uploads_edits_or_saves_waits_except_on_a_local_ap
         path.write_text(json.dumps(call) + "\n" + json.dumps(result) + "\n", encoding="utf-8")
         return {**SESSION, "transcript_path": str(path)}
     click = {"action": "left_click", "ref": "ref_9", "action_summary": summary, "tabId": 7}
-    assert held(guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("https://app.example.com/expenses/1")))
+    assert held(guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("https://docs.google.com/document/d/1/edit")))
+    for grave, url in (("Saves the payout bank account", "https://shop.example/pay"), ("Saves the DNS record", "https://dash.cloudflare.com/x"),
+                       ("Saves the page", "https://github.com/acme/app/settings")):  # money, access and what the public is served
+        assert held(guards.check("mcp__claude-in-chrome__computer", dict(click, action_summary=grave), CONFIG, session=on(url))), grave
+    private = guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("https://app.example.com/expenses/1"))
+    assert held(private) is ("sheet" in summary), private  # his own form: nobody else reads what it holds
     assert guards.check("mcp__claude-in-chrome__computer", click, CONFIG, session=on("http://localhost:8000/expenses/1")) is None
 
 

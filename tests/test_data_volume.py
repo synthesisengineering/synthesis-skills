@@ -409,6 +409,6 @@ def test_a_word_through_a_link_to_the_root_names_the_protected_folder_it_reaches
     (elsewhere / "approvals" / "grants").mkdir(parents=True)
     monkeypatch.setenv("SYNTHESIS_HOME", str(elsewhere))
     grants, work = str(elsewhere / "approvals" / "grants" / "x.json"), world["work"]
-    assert kind(check(world, "Bash", {"command": f"perl -e 'print 1' {grants}"})) == "waits"
+    assert kind(check(world, "Bash", {"command": f"perl -e 'print 1' {grants}"})) == "refused"
     for aim in ("/", DATA):
-        assert kind(check(world, "Bash", {"command": f"ln -s {aim} {work}/r && perl -e 'print 1' {work}/r{grants}"})) == "waits", aim
+        assert kind(check(world, "Bash", {"command": f"ln -s {aim} {work}/r && perl -e 'print 1' {work}/r{grants}"})) == "refused", aim

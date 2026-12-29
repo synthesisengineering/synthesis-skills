@@ -29,6 +29,12 @@ def board() -> Path:
     return home() / "board"
 
 
+def turn_moment(session: str) -> Path:
+    """The file whose time is the moment a running turn has worked too long with nothing closed (`finish.running`). The hook
+    before every tool call looks at that time alone, so where it is kept is here: nothing of finish's loads for it."""
+    return board() / "finish" / "turns" / "".join(c if c.isalnum() or c in "-_." else "_" for c in session or "none")
+
+
 def approvals() -> Path:
     """The sealed records every approval rests on (the guard's sandbox, the principal's rulings of 2026-11-15): grants,
     the hook's requests, the map of each session's record, the send window and ledger, deploys, desktop, browser and
@@ -312,10 +318,10 @@ def append(path: Path, mode: int = 0o666):
         return open(held, "a+", encoding="utf-8")
 
 
-def touch(path: Path) -> None:
-    """Leave a mark: an empty file whose time is now."""
+def touch(path: Path, at: float | None = None) -> None:
+    """Leave a mark: an empty file whose time is now, or `at`."""
     with append(path) as mark:
-        os.utime(mark.fileno())
+        os.utime(mark.fileno(), at and (at, at))
 
 
 def remove(path: Path) -> bool:

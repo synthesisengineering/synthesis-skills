@@ -92,11 +92,12 @@ abbreviation), on the canonical checkout above. `--dsh` installs synthesis's ada
 Harness from the clone as `setup.py dsh` does, after the runtime, and only when given: that step waits
 for the principal's own code, a release whose dsh step waits or fails is not complete, and synthesis
 claims protection in dsh only as far as its live run passed (`docs/runtime-integration.md`). The same line passes from Codex's shell tool
-(`bash -lc <line>`). A release from a checkout's copy waits for the principal's code, and so
-does every other way of running the tool: by its own path, a copy elsewhere, a copy of the
-launcher, the scripts the runtime carries for it (never trusted as the plugin's own), an option
-it does not document, a program that loads its modules (found by file, so a project's own
-`release` or `setup` runs as before), a wrapper or an interpreter option.
+(`bash -lc <line>`). The tool run by its own path, a checkout's copy of it, one elsewhere, or a
+program that loads its modules (found by file, so a project's own `release` or `setup` runs as
+before) runs nothing and goes back to the chat, asking nobody: the launcher does the same with no
+code (5.84.0). The launcher with other options or on another checkout runs, and the tool itself
+refuses what it cannot release. An install by the setup script it carries waits for the
+principal's code.
 
 The checkout only says what is released, and the commit preflight read is the one released.
 Everything built, pushed, exported and installed comes from a fresh clone of the repository
@@ -335,8 +336,8 @@ Since A55 the release finishes with the installed runtime's own code:
   5.24.0 it has no `refresh_launchers`; the run fails or does not end), the install writes its
   own text over whatever the run wrote, as every install did before, and its line says so: why
   (the run's last line on stderr, or the limit), and that a session start writes the release's
-  own with no code. Not `~/.synthesis/v5/bin/synthesis-release --install-only`: the guard grants
-  that line only where the launchers are the installed runtime's own, so here it waits for a code. The installed doctor then fails `hook script` and says
+  own with no code. Not `~/.synthesis/v5/bin/synthesis-release --install-only`: the launchers here
+  are not the installed runtime's own yet. The installed doctor then fails `hook script` and says
   to run install, and `synthesis install` would ask a code for the same thing.
 - **The doctor.** The closing check runs `~/.synthesis/v5/bin/synthesis doctor --json`, the
   launcher the install just wrote, in a process of its own, for up to ten minutes (the doctor

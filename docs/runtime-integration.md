@@ -646,6 +646,14 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      (`getattr` with a built name or on a module, `vars()`, a module's `__dict__`,
      `functools.partial`, `operator.methodcaller`, `ctypes`). A program with a syntax error
      is judged as below.
+   - **None of what follows asks the principal** (5.84.0). A program this guard can't tell apart from
+     one that writes runs where neither its line, nor a script it runs, nor a configuration it
+     follows names a sealed folder (these protected folders but for the installed runtime),
+     hands over the synthesis home whole, or uses synthesis's own code. Where one does, nothing
+     runs and the command goes back to the chat with how to write it. "Held" and "waits" below
+     mean that. Three things the guard can't read do ask: a program run straight from the
+     internet (`curl … | sh`), one whose text shows a write into the guard's settings, a
+     harness's or a shell's startup file, and one that starts a background service.
    - **A program the guard does not know to only read** (5.22.1). A list of the ways to write
      never ends (a one-line copy in a language the guard does not read wrote a transcript and
      a grant, and so did a launcher in front of one, git with an option that writes, a hard
@@ -716,11 +724,10 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      argparse opens to write is a write. A hold for want of only isolation says that `-I`, or
      a folder or line without the module or variable, needs no code; a git read it spells whole (a list that starts with `git`, a read
      subcommand, no option that writes or runs, no shell) is a read wherever it points. Anything
-     else waits for the principal's code for exactly that command, the folder it runs in and
-     the size, time and digest of every script it runs, so a script rewritten after the
-     approval is a new command; the hold names the program that runs and says to read with
-     `cat`, `head`, `tail`, `grep` or `jq` (or a redirect of `cat` for a copy), or with Python
-     the guard can read, for no code. Words are judged wherever the program sits, so a launcher
+     else goes back to the chat; the answer names the program that runs and says to read with
+     `cat`, `head`, `tail`, `grep` or `jq` (or a redirect of `cat` for a copy). A command that
+     does ask takes a code for exactly that command, the folder it runs in and the size, time
+     and digest of every script it runs, so a script rewritten after the approval is a new one. Words are judged wherever the program sits, so a launcher
      (`script`, `arch`, `time -p`, `xcrun`) hides nothing, and after the shell's own expansions:
      brace lists (`{a,b}`, `{1..3}`, nested) and every redirect bash and zsh accept (`>|`,
      `>!`, `>>!`, `&>!`, `>&!`, `&>>`, `<>`). A name hides nothing either (22.32): a command
@@ -758,7 +765,8 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      deadline, in every pass its Python reader makes over it (from 5.71.0; before, the passes
      that follow each name's values never asked for it, and a branch's copy of the meeting
      verifier ran 6 seconds past it, into the hook's bare 4-second timeout), and a
-     command it cannot finish judging within 3 seconds waits for the principal's code. The
+     command it cannot finish judging within 3 seconds runs, or, where what was read by then
+     names a sealed folder or synthesis, goes back to be made once more. The
      review of a staged line (`synthesis approvals review`) judges it within the same time
      and answers with the hold the call itself gets. It refuses, as another review command,
      a staged line that runs `approvals review` or `sends review` at any depth the shell
@@ -906,8 +914,8 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    folders above, with the settings among them: a redirect, what a file utility changes, a
    pattern that may name them, a folder changed throughout that holds them, a program that
    writes there or starts a command that does, and synthesis's own `paths.config_file()`
-   read as the config's path; a program the guard cannot prove only reads that names them
-   waits. A command that also reaches one of the protected folders above is refused, as
+   read as the config's path; a program that only names them runs, and one whose text shows a
+   write there waits (5.84.0). A command that also reaches one of the protected folders above is refused, as
    before. The copy that installs the person's settings from a private repository waits like
    any other write. A path is judged where it really leads and in any case, so a link made
    beforehand, `..`, `~`, `$HOME`, capitals or the Data volume's spelling change nothing.
@@ -929,7 +937,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    include, or the files `GIT_CONFIG_GLOBAL`, `HOME` and `env -i` or `-u` select; an
    assignment in front of another program on the line is that program's alone). The line's
    variables are put in as the force-push refusal reads them. What the guard still cannot
-   read waits: a word where git reads its subcommand or a `-c` key (a substitution, the
+   read goes back to the chat: a word where git reads its subcommand or a `-c` key (a substitution, the
    words `xargs` hands), a value, an include it cannot read whole, a command the line
    builds as it runs that names git and a commit, and a word where git reads an option when
    the text on the line that feeds it (the word, its variable's assignments and loops, or
@@ -1147,8 +1155,8 @@ stay open, and no hook running as that same user can close them:
   A command that builds the path or the code at run time (an encoding, the output of a
   substitution, a glob in the folder's own name, a name assembled from pieces none of which
   spells the folder), a script file, a module or a program run by its path that names no
-  protected folder in a spelling the guard reads (it reads a script's first 4 MB, a longer
-  Python script waits, and it reads an editor's file as text it edits, not a script), a Python
+  protected folder in a spelling the guard reads (it reads a script's first 4 MB, and a longer
+  one runs where its line names none; it reads an editor's file as text it edits, not a script), a Python
   script whose own text and own modules show no write the reader recognizes while a module
   it imports from anywhere else, or compiled code beside it, does the writing, a program other than an archive tool that
   writes where it stands inside a transcript folder without naming a file, a file-writing
@@ -1510,27 +1518,44 @@ A project with an end says at the top of its `CONTEXT.md` what a person can do o
 ships, its date and the closed list of steps. `synthesis/finish.py` reads it and holds the project's chats
 to it; the form and the working rules are in the project management skill's
 [finish-line.md](../skills/synthesis-project-management/references/finish-line.md). A project its index
-marks `bounded: false`, or lists as not active, is held to nothing, and an unattended run in a standing
-project is held to its own checklist.
+marks `bounded: false` is held to nothing. One with an end that the index lists as paused or completed is told
+at each prompt to do what the prompt asks and nothing else. An unattended run in a standing project is held to
+its own checklist.
 
 - **What stops a project:** three days in which no step closed (the number of open steps reached no new
   low) and nothing shipped, or its date. Who suggested a step is never asked. Tests, commits and reviews
   count for nothing.
+- **What hours of work do:** the time of every turn in the project's chats on that Mac adds up until a step
+  closes, something ships or the person answers. It stops nothing and asks the person nothing. Each 2.5 hours
+  that closed nothing send the chat back to its list once, with what to do: **Stop** at a turn's end, and
+  **PreToolUse** in a turn that runs on. For that, the moment of the next 2.5 hours is kept as the modification
+  time of one small file for each session. Where the guard lets a call go, the hook looks at that time once, and
+  past it holds this one call. A question card stops the clock until the next call, so one left open overnight is no
+  work. A helper agent's call is never held for it, and no moment is kept for a project
+  that waits, is stopped, paused or completed.
 - **SessionStart** puts the line first in the brief: the day, the steps closed, what shipped, the next
   step, and the question to answer before each piece of work. A project with an end and no finish line is
   told to write one before anything else, with the form.
-- **UserPromptSubmit** keeps the last 12 prompts the person typed in the project's chats on that Mac,
+- **UserPromptSubmit** starts the turn's time and gives the turn the open steps and the rule in a few lines. It keeps
+  the last 12 prompts the person typed in the project's chats on that Mac,
   approval codes left out, for 14 days; a stopped project's chat is told what to do with the answer. A run's scheduled
   wake starts no turn while the run waits for the person's answer, unless mail waits for the session.
 - **Stop** sends a stopped project's reply back once when it does not bring the person the one message,
   which ends *Ship that, extend it, or end it?*; and once when the list grew or the date moved with no
-  word of theirs. It shows the person the project's line once a day, and when a step closed, something
-  shipped or the project stopped.
+  word of theirs. It shows the person the project's line once a day, when a step closed, something
+  shipped or the project stopped, and at each hour of work that closed nothing.
+- **The commit check** keeps tests from outgrowing the product, for a chat held to a project with an end. It counts
+  this user's commits on HEAD since the project started, merges left out, and what is staged: the lines added to
+  product code, and for tests the lines added less those taken out. A commit that adds tests is refused when they are
+  more than 200 lines ahead, and those of this branch more than 50, with both numbers, since every chat commits as the
+  same user. Documents, data, configuration and generated files count for neither.
+  A commit that adds no test lines, net, always passes, and one that git cannot count in time passes with a note.
 - **`synthesis finish [<project>]`** prints the line for one project or for every active one, the stopped
   first, and is the only part that reads the network: the App Store, a GitHub release, a page. An address
   it cannot read is said, never taken for nothing shipped. `--said "<their words>"` lifts a stop, adds a
   step or moves the date, and only on words the person typed in that project's chats on that Mac.
-- **What it keeps** is one small file for each project in the board's `finish` folder. It grants nothing.
+- **What it keeps** is one small file for each project in the board's `finish` folder, and an empty one for each
+  running turn in `finish/turns`. It grants nothing.
 
 What a chat could still do to slip it is in [the open list](#what-remains-open).
 

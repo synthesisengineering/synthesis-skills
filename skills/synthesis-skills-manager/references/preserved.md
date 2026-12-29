@@ -499,3 +499,22 @@ When updating any skill — whether one file or several — follow this exact se
 The 2026-04-29 incident: an agent edited four skill files in source, manually copied them to install targets to "install" them, then waited at the wrong gate before pushing. The result was three different states of the truth — source repo working tree (had the changes), GitHub (did not have the changes), install targets (had locally-copied files that drifted from what `install.sh update` would have produced). When `install.sh update` was finally run, it detected and overwrote the manually-copied drift. That detection-and-overwrite happened to be safe in that case, but it was luck, not design — the manual copies could just as easily have included an in-flight edit that the agent had not yet propagated to the source.
 
 The protocol above eliminates the asymmetry. Source is the only edit point. Push happens before install. Install runs the canonical script. The verify step proves the canonical state. There is no place for three-states-of-truth to sit.
+
+## Replaced on 2026-12-28
+
+No question whose answer is always yes: another way of running the release tool goes back to the chat, which has the launcher.
+The old words of SKILL.md's step 3 and of release.md:
+
+```text
+   runtime carries, alone on the line with absolute paths; run so, it needs no code, while a
+   checkout's copy waits for the person's code ([release.md](references/release.md)):
+
+(`bash -lc <line>`). A release from a checkout's copy waits for the principal's code, and so
+does every other way of running the tool: by its own path, a copy elsewhere, a copy of the
+launcher, the scripts the runtime carries for it (never trusted as the plugin's own), an option
+it does not document, a program that loads its modules (found by file, so a project's own
+`release` or `setup` runs as before), a wrapper or an interpreter option.
+
+own with no code. Not `~/.synthesis/v5/bin/synthesis-release --install-only`: the guard grants
+  that line only where the launchers are the installed runtime's own, so here it waits for a code. The installed doctor then fails `hook script` and says
+```

@@ -63,6 +63,10 @@ metadata:
 ---
 ```
 
+## Changes in 2.3.0 (2026-12-28)
+
+One test for each behavior a step changes, and no work that the checks make for themselves. Binding rule 5 loses its second half; the pass on the later items of a series stays in [passes.md](passes.md). Binding rule 7 gains how often tests run and what is no finding. "Executable Acceptance" asks for one test for each behavior, where it asked for one for each surface, and for one look at a repaired defect's test failing, where it asked for proof of the commits' order. The old words are in [preserved.md](preserved.md#retired-in-230).
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

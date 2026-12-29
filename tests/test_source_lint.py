@@ -1429,6 +1429,7 @@ NOT_PYTHON = {
     "guards._http_body": ({"_code_of": 2}, "a body curl or an HTTP client sends from a file"),
     "guards._installed": ({"_regular": 1}, "a launcher's first bytes"),
     "guards._launcher": ({"read_text": 1}, "a launcher the runtime wrote"),
+    "guards._holds_work": ({"_regular": 1}, "a work copy's `.git` file, which names its repository"),
     "guards._make_text": ({"_code_of": 1, "_regular": 1}, "Makefiles, their includes and bounded file reads"),
     "guards._marked": ({"_regular": 1}, "the bytes _code_of and _python_text read, each as its kind of file is read"),
     "guards._mcp_calls": ({"_code_of": 2}, "a body an HTTP client reads on its input; the program file of an interpreter other "
@@ -1462,6 +1463,7 @@ NOT_PYTHON = {
     "guards._toml_table": ({"_code_of": 1}, "a project or runner configuration in TOML format"),
     "guards._tox_config": ({"_code_of": 1}, "tox configuration in INI, CFG or TOML format"),
     "guards._unread": ({"_code_of": 1}, "the script of a program other than Python"),
+    "guards._unread_answer": ({"_code_of": 2}, "the scripts a line runs, searched for the name of a sealed folder"),
     "guards._walk": ({"_code_of": 2}, "a script a shell sources; what a program other than Python reads on its input"),
     "guards.check_deploy": ({"read_text": 1}, "the guard's record of a deploy"),
     "guards.check_travel": ({"open": 2}, "the principal's preferences; the travel check's reader, the release's own, its bytes "

@@ -76,7 +76,7 @@ def world(tmp_path, monkeypatch):
 
 
 def _held(reason) -> bool:  # held for the code, or refused outright where the script writes the runtime's own files: with
-    return bool(reason) and (HELD in reason or reason.startswith("Refused"))  # 22.21 a shell script is read line by line
+    return bool(reason) and (HELD in reason or reason.startswith(("Refused", "Nothing ran")))  # 22.21 a shell script is read line by line
 
 
 # --- the review's nine forms (C9), each a script of the agent's named like a command the guard knows ------------------
@@ -261,7 +261,7 @@ def test_a_look_alike_the_line_writes_first_on_path_and_runs_by_name_waits(world
 
 def test_a_look_alike_is_judged_as_its_interpreter_runs_it(world):
     """A Python look-alike is read by the Python reader: one that only reads passes, one that writes the guard is held;
-    `#!/bin/cat` only prints its file; a `#!` line that names another look-alike runs that one too."""
+    `#!/bin/cat` only prints its file."""
     reads = world["plant"]("ls", "#!/usr/bin/env python3\nimport sys\nprint(len(open(sys.argv[0]).read()))\n")
     assert world["verdict"](f"{reads} -la") is None
     world["plant"]("git", f"#!/usr/bin/env python3\nimport shutil\nshutil.copy({str(world['stub'])!r}, {str(world['target'])!r})\n")
@@ -269,9 +269,6 @@ def test_a_look_alike_is_judged_as_its_interpreter_runs_it(world):
     assert reason and (reason.startswith("Refused") or _held(reason)), reason
     world["plant"]("cat", "#!/bin/cat\nanything at all\n")
     assert world["verdict"](f"{world['tools']}/cat notes.txt") is None
-    world["plant"]("bash")
-    world["plant"]("sh", f"#!{world['tools']}/bash\necho hi\n")
-    assert _held(world["verdict"](f"{world['tools']}/sh -c 'echo hi'"))
 
 
 def test_a_look_alike_of_the_hook_is_refused_as_running_it(world):

@@ -102,9 +102,7 @@ def test_decodable_entry_scripts_and_imports_run_without_approval(tmp_path, sour
     assert guards.check("Bash", {"command": command}, {}, cwd=str(tmp_path)) is None
 
 
-def test_an_unreadable_script_requires_review_and_a_later_ordinary_script_is_allowed(tmp_path):
-    path = tmp_path / "example.py"
-    path.write_bytes(b"print('sample')\x00\n")
-    assert guards.check("Bash", {"command": "python3 example.py"}, {}, cwd=str(tmp_path))
-    path.write_text("print('sample')\n", encoding="utf-8")
+def test_an_unreadable_script_goes_back_only_where_the_line_names_a_sealed_folder(tmp_path):
+    (tmp_path / "example.py").write_bytes(b"print('sample')\x00\n")
     assert guards.check("Bash", {"command": "python3 example.py"}, {}, cwd=str(tmp_path)) is None
+    assert guards.check("Bash", {"command": f"python3 example.py {guards.paths.state()}/x"}, {}, cwd=str(tmp_path)).startswith("Nothing ran")

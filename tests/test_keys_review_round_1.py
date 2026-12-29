@@ -26,7 +26,8 @@ SNAPSHOT = ('- generic [ref=e1]:\n  - textbox "Message" [active] [ref=e12]\n'
 
 
 def held(reason: str) -> bool:
-    return "approve" in reason
+    """It did not run: the principal is asked, or it goes back to the chat with how to write it."""
+    return "approve" in reason or reason.startswith("Nothing ran")
 
 
 def folder(files: dict | None = None) -> Path:

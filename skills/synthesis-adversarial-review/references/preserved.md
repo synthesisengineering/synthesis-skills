@@ -6,6 +6,7 @@ Contents:
 - references/protocol.md: the 1.2.1 "Finding Ledger" section
 - references/domain-review-contract.md: the whole 1.2.1 file
 - references/profiles.json and references/schemas/: a summary
+- Retired in 2.3.0: the follow-up project, and the failing fixtures
 
 Text retired on 2026-10-05 with the three scripts it described. Verdicts from the
 v5 code evaluation (`tool-scripts.md`, synthesis-adversarial-review rows), all CUT:
@@ -202,3 +203,70 @@ severity_found, repair_defects, omitted_planes. The seven JSON schemas
 (`claim`, `decision`, `evidence`, `finding`, `handoff`, `target`,
 `terminal-result`) required the fields now listed in that file's records table.
 The JSON files themselves stay readable at `origin/main`.
+
+## Retired in 2.3.0
+
+The principal's ruling of December 28, 2026: rules like these made work of their own. Projects spent days on
+tests, reviews and second looks that nobody who uses the product would miss, while few of their steps closed.
+A `ship-improving` finding that names a follow-up project starts one.
+
+SKILL.md, binding rule 7, stage 2:
+
+```text
+encode real defects as failing fixtures before repair.
+```
+
+SKILL.md, binding rule 8:
+
+```text
+a `ship-improving` finding names its follow-up project.
+```
+
+SKILL.md, binding rule 10:
+
+```text
+a separate enforcement outcome, evidence, and a follow-up project when ship-improving;
+```
+
+references/protocol.md, stage 2:
+
+```text
+encode motivating real defects as failing fixtures before repair.
+```
+
+references/protocol.md, on the delivery:
+
+```text
+A `ship-improving`
+finding names its follow-up project; it does not extend the current delivery. A
+`ship-blocking` finding
+```
+
+references/protocol.md, the findings table:
+
+```text
+| ID | Finding | State | Class | Authority (provenance) | Enforcement outcome | Evidence | Follow-up project |
+|---|---|---|---|---|---|---|---|
+| F1 | <one line> | open | ship-blocking | agent-heuristic (<provenance id>) | <what enforcement does today> | <reproducer, path> | — |
+```
+
+references/protocol.md, what a finding carries:
+
+```text
+- evidence and an append-only transition history;
+- a follow-up project when classified `ship-improving`.
+```
+
+references/protocol.md, before a handoff:
+
+```text
+a state outside the set, a missing
+classification, or a ship-improving row without a follow-up project is a defect to fix
+before handoff.
+```
+
+references/protocol.md, the report:
+
+```text
+ship-improving follow-ups, concessions,
+```

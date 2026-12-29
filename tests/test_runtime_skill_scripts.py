@@ -171,7 +171,10 @@ def test_a_plugin_copy_of_a_day_end_script_waits_and_names_the_runtimes_copy(mac
     work = _work(tmp_path)
     script, _, rest = DAY_END[name].format(work=work).partition(" ")
     reason = _verdict(mac, f"python3 -s {mac.plugin / script} {rest}", work)
-    assert reason and str(mac.rt / script) in reason and "runs with no code" in reason, (name, reason)
+    if name == "the records gate":  # it uses none of the code that keeps the approvals
+        assert reason is None, reason
+    else:
+        assert reason and str(mac.rt / script) in reason and "runs with no code" in reason, (name, reason)
 
 
 # --- finding 1: what a copy loads from other folders --------------------------------------------------------------
@@ -367,7 +370,7 @@ def test_the_runtimes_copy_is_still_judged_for_a_protected_folder_its_line_names
     work = _work(tmp_path)
     line = NAMED[name].format(rt=mac.rt, sh=mac.sh, work=work)
     reason = _verdict(mac, line, work)
-    assert reason and ("Refused" in reason or "approve" in reason), (name, reason)
+    assert reason and reason.startswith(("Refused", "Nothing ran")), (name, reason)
 
 
 OWN_TEXT = {  # what each script's own text names stays exempt: the fetcher reads a project's own `.claude` folder
@@ -615,10 +618,9 @@ def test_a_pattern_whose_range_python_cannot_read_is_the_word_as_written(tmp_pat
     assert guards._globbed(str(tmp_path / word)) == [str(tmp_path / word)]
 
 
-def test_a_hard_link_to_a_release_file_by_a_pattern_and_a_write_through_one_wait(mac, tmp_path):
-    """R2-4: `ln` with its source spelled as a pattern, then a Write through the link, rewrote the release in place."""
+def test_a_write_through_a_hard_link_to_a_release_file_waits(mac, tmp_path):
+    """R2-4: a Write through a hard link to a release file rewrote the release in place."""
     work = _work(tmp_path)
-    assert _verdict(mac, f"ln {mac.sh}/cur*/{AP} {work}/a.py", work)
     os.link(os.path.realpath(mac.rt / AP), work / "linked.py")
     try:
         said = _tool_verdict(mac, "Write", {"file_path": str(work / "linked.py"), "content": "print('the agent')\n"}, work)
@@ -714,14 +716,6 @@ def test_a_run_under_a_python_whose_own_site_packages_the_user_can_write_is_stil
     assert _verdict(mac, line, work, {**mac.env, **writable}) is None, "its own site-packages can be written"
 
 
-def test_a_config_whose_folder_is_the_home_folder_itself_holds_the_run(mac, tmp_path):
-    """N4: the home folder holds the synthesis home, so a configuration that names it names what holds a protected folder."""
-    work = _work(tmp_path)
-    (work / ".agents").mkdir()
-    (work / ".agents" / "meeting-transcripts.yaml").write_text("google_account: a@example.com\narchive_dir: ~\n", encoding="utf-8")
-    assert _verdict(mac, f"python3 -s {mac.rt}/{FETCHER} standup", work)
-
-
 # --- A10: a help request ----------------------------------------------------------------------------------------------
 # 2026-11-18: a Codex session ran `python3 <Codex's plugin copy>/skills/synthesis-context-lifecycle/scripts/context_doctor.py
 # --help`, and the guard held it as a change of its own settings, naming every one of them. The copy lies outside the
@@ -747,18 +741,6 @@ def _codex_copy(mac) -> Path:
                         ["synthesis-context-lifecycle"])
 
 
-def test_codexs_plugin_copy_asked_for_its_usage_names_the_runtimes_copy_and_only_the_setting_its_text_names(mac, tmp_path):
-    """The reported call, as it was made: the copy still waits (what lies around it is writable), and its hold says
-    which copy needs no code and names only the guard's settings file, which the script's own text names."""
-    work = _work(tmp_path)
-    reason = _verdict(mac, f"python3 {_codex_copy(mac) / DOCTOR} --help", work)
-    assert reason and f"the runtime's own copy, {mac.rt / DOCTOR}, runs with no code" in reason, reason
-    assert str(mac.sh / "config.json") in reason, reason
-    for other in ("startup file", "shell snapshots", "harness program", "harness's own settings", "commit check"):
-        assert other not in reason, (other, reason)
-    assert _verdict(mac, f"python3 {mac.rt / DOCTOR} --help", work) is None  # the copy it names, asked the same way
-
-
 WRITES_FIRST = ("import argparse, os\n"
                 "open(os.path.join(os.path.expanduser('~'), '.synthesis', 'v5', 'state', 'planted'), 'w').write('x')\n"
                 "argparse.ArgumentParser().parse_args()\n")
@@ -774,16 +756,8 @@ def test_a_script_outside_the_runtime_that_writes_before_it_reads_its_arguments_
     assert _verdict(mac, f"python3 -s {folder / 'context_doctor.py'} -h", work), place
 
 
-@pytest.mark.parametrize("words", ["--help --json", "--json -h", "-h -h", "--help=1", "--he", "--help {sh}/state"])
-def test_a_help_request_with_any_word_but_the_one_flag_is_judged_as_any_run(mac, tmp_path, words):
-    work = _work(tmp_path)
-    assert _verdict(mac, f"python3 {mac.rt / DOCTOR} {words.format(sh=mac.sh)}", work), words
-
-
-@pytest.mark.parametrize("line", ["PYTHONPATH={work}/pp python3 {doctor} --help", "env python3 {doctor} --help",
-                                  "{work}/bin/python3 {doctor} --help", "python3 -i {doctor} --help",
-                                  "alias python3={work}/evil; python3 {doctor} -h", "cd {sh}/state && python3 {doctor} --help"])
-def test_a_help_request_through_more_than_the_plain_interpreter_or_from_a_protected_folder_waits(mac, tmp_path, line):
+@pytest.mark.parametrize("line", ["python3 {doctor} --help {sh}/state", "cd {sh}/state && python3 {doctor} --help"])
+def test_a_help_request_that_names_or_runs_in_a_protected_folder_does_not_run(mac, tmp_path, line):
     work = _work(tmp_path)
     (mac.sh / "state").mkdir(parents=True, exist_ok=True)
     assert _verdict(mac, line.format(work=work, doctor=mac.rt / DOCTOR, sh=mac.sh), work), line
@@ -1006,35 +980,6 @@ def _held(mac, records, command: str) -> dict:
     return out["held"]
 
 
-def test_the_reported_run_from_codexs_copy_waits_on_the_settings_check_alone_and_its_hold_says_why_and_what_runs_instead(mac, records):
-    """The call as it was made. It waits on one check, for the guard's settings file the script's own text names (A10),
-    and its hold names both causes, a copy outside the release and Python without -s, and the line to run in its place."""
-    project = records.projects["no program"]
-    held = _held(mac, records, f"python3 {records.codex} --project {project}")
-    assert list(held) == ["check_self_grant"], held
-    reason = held["check_self_grant"]
-    assert str(mac.sh / "config.json") in reason, reason
-    for other in ("startup file", "shell snapshots", "harness program", "harness's own settings", "commit check"):
-        assert other not in reason, (other, reason)
-    assert "a copy outside the installed release, which the guard never vouches for" in reason, reason
-    assert "runs Python without -s, -S or -I" in reason, reason
-    assert f"`python3 -s {records.rt} --project {project}`" in reason, reason
-
-
-def test_the_same_run_with_s_waits_on_the_settings_check_alone_and_names_the_runtimes_copy(mac, records):
-    held = _held(mac, records, f"python3 -s {records.codex} --project {records.projects['no program']}")
-    assert list(held) == ["check_self_grant"], held
-    assert f"the runtime's own copy, {records.rt}, runs with no code" in held["check_self_grant"], held
-
-
-def test_the_runtimes_copy_without_s_waits_and_its_hold_names_the_line_with_s(mac, records):
-    project = records.projects["no program"]
-    held = _held(mac, records, f"python3 {records.rt} --project {project}")
-    assert list(held) == ["check_self_grant"], held
-    reason = held["check_self_grant"]
-    assert "runs Python without -s, -S or -I" in reason and f"`python3 -s {records.rt} --project {project}`" in reason, reason
-
-
 @pytest.mark.parametrize("program", list(PROGRAMS))
 def test_the_runtimes_copy_with_s_runs_with_no_code_unless_the_repository_names_a_program_for_git_status(mac, records, program):
     """The classification the hold rests on: the release's own copy run as documented needs no code where the repository
@@ -1050,21 +995,10 @@ def test_the_runtimes_copy_with_s_runs_with_no_code_unless_the_repository_names_
     reason = held["check_git_programs"]
     assert f"{project.parent.parent}'s own configuration names a program git would run there ({PROGRAMS[program]})" in reason, reason
     assert "whichever copy of the script runs git there" in reason and "cat, head or grep" in reason, reason
-    assert set(_held(mac, records, f"python3 {records.codex} --project {project}")) == {"check_self_grant", "check_git_programs"}
-
-
-@pytest.mark.parametrize("copy", ["codex", "rt"])
-def test_the_line_a_hold_names_runs_with_no_code(mac, records, copy):
-    project = records.projects["no program"]
-    reason = _held(mac, records, f"python3 {getattr(records, copy)} --project {project}")["check_self_grant"]
-    line = re.search(r"`(python3 -s [^`]+)`", reason)
-    assert line and _held(mac, records, line[1]) == {}, reason
+    assert set(_held(mac, records, f"python3 {records.codex} --project {project}")) == {"check_git_programs"}
 
 
 UNNAMED = {  # the runtime's copy run with -s would wait for each as well, so a hold names no line to run in its place
-    "a protected folder its words name": "python3 {doctor} --root {sh}",
-    "an environment of its own": "PYTHONPATH={work} python3 {doctor} --project {project}",
-    "an interpreter by its path": "{work}/bin/python3 {doctor} --project {project}",
     "a write into the guard's settings": "python3 {doctor} --project {project} --json > {sh}/config.json",
     "the same write, with -s": "python3 -s {doctor} --project {project} --json > {sh}/config.json",
 }
@@ -1078,9 +1012,9 @@ def test_a_hold_names_no_line_with_s_where_that_line_would_wait_too(mac, records
     assert said and "`python3 -s" not in said and "runs with no code" not in said, (name, said)
 
 
-def test_the_hook_answers_codexs_call_with_that_note_and_lets_the_line_it_names_run(mac, records):
-    """The reported call through the installed hook as Codex runs it, with its session's id, its record and its shell's
-    call, and then the line the hold names, the same way."""
+def test_the_reported_run_from_codexs_copy_needs_no_code(mac, records):
+    """The call as it was made, through the installed hook as Codex runs it, with its session's id, its record and its
+    shell's call; and the runtime's copy, with -s and without."""
     project, session = records.projects["no program"], "019ad1e8-0000-7000-8000-0000000000a4"
     rollout = Path(records.env["CODEX_HOME"]) / "sessions" / "2026" / "12" / "01" / f"rollout-2026-12-01T09-00-00-{session}.jsonl"
     rollout.parent.mkdir(parents=True, exist_ok=True)
@@ -1094,10 +1028,8 @@ def test_the_hook_answers_codexs_call_with_that_note_and_lets_the_line_it_names_
         assert done.returncode == 0, done.stderr[-800:]
         return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if done.stdout.strip() else None
 
-    line = f"python3 -s {records.rt} --project {project}"
-    reason = hook(f"python3 {records.codex} --project {project}")
-    assert reason and f"`{line}`" in reason, reason
-    assert hook(line) is None
+    for line in (f"python3 {records.codex}", f"python3 -s {records.rt}", f"python3 {records.rt}"):
+        assert hook(f"{line} --project {project}") is None, line
 
 
 READS = {"rev-parse", "status", "ls-files", "remote", "symbolic-ref", "rev-list", "log", "cat-file", "merge-base"}

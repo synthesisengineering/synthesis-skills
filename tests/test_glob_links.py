@@ -75,7 +75,7 @@ def test_a_pattern_that_names_more_than_the_cap_waits_with_a_plain_reason(tmp_pa
     for n in range(guards.GLOB_NAMES + 1):  # one more than a pattern may name
         (many / f"d{n:04}").mkdir(parents=True)
     said = guards.check("Bash", {"command": f"cp {tmp_path}/x {many}/*/"}, {}, cwd=str(tmp_path))
-    assert said and "pattern" in said and "approve followed by the code" in said, said
+    assert said and said.startswith("Nothing ran") and "pattern" in said, said
 
 
 def test_a_pattern_through_a_link_loop_is_matched_without_recursing(tmp_path):
@@ -84,7 +84,7 @@ def test_a_pattern_through_a_link_loop_is_matched_without_recursing(tmp_path):
     os.symlink(work, work / "loop")
     line = f"echo x > {work}/{'l*p/' * 1500}x"
     said = guards.check("Bash", {"command": line}, {}, cwd=str(work))  # judged, never an exception
-    assert said is None or "approve followed by the code" in said or "Refused" in said, said
+    assert said is None or said.startswith(("Nothing ran", "Refused")), said
 
 
 def test_a_long_json_argument_that_writes_nothing_protected_still_passes(tmp_path):

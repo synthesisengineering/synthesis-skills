@@ -455,9 +455,12 @@ def test_an_offer_a_reply_does_not_make_goes_to_the_next_prompt_in_any_chat(rele
 
 def test_an_offer_in_a_reply_that_is_sent_back_counts(released, capsys):
     """The person saw that reply. One sent back that makes no offer decides nothing, since the turn goes on."""
+    from synthesis import board
+    board.touch("S-one")
     assert ASK in typed(capsys, "S-one")
     ended("S-one", "Shall I install it?")
     assert json.loads(capsys.readouterr().out)["decision"] == "block" and ASK not in typed(capsys, "S-two")
+    typed(capsys, "S-one")  # a question goes back once after each prompt
     ended("S-one", f"Done. synthesis {NEWER} is out. Shall I install it?")
     assert json.loads(capsys.readouterr().out)["decision"] == "block"
     ended("S-one", "Done.")

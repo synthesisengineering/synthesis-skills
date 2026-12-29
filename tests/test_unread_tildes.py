@@ -78,7 +78,6 @@ OLDER = {  # (the line, "held" for a harness's settings or "refused" for the sta
     "sort, the review's": ("OLDPWD=-o; sort ~- {agents}/x.txt {work}/a", "held"),
     "sort into the state folder": ("OLDPWD=-o; sort ~- {state}/x.txt {work}/a", "refused"),
     "sort's output joined to its option": ("OLDPWD=-o{agents_abs}/x.txt; sort ~- {work}/a", "held"),
-    "git's output joined to its option": ("OLDPWD=--output={agents_abs}/x.txt; git log ~-", "held"),
     "find told to delete": ("OLDPWD=-delete; find {agents} ~-", "held"),
     "sed told to edit in place": ("OLDPWD=-i; sed ~- s/hi/bye/ {agent}", "held"),
     "uniq writing its second file": ("OLDPWD=-c; uniq ~- {work}/a {agents}/x.txt", "held"),
@@ -101,11 +100,7 @@ TARGETS = {  # (the line, as above)
     "a copy into the folder a cd left": ("cd {agents} && cd {work} && cp {work}/job.plist ~-/new.plist", "held"),
     "a redirect into the state folder a cd left": ("cd {state} && cd {work} && echo x > ~-/grant.json", "refused"),
     "a write after cd ~-": ("cd {state} && cd {work} && cd ~- && echo x > grant.json", "refused"),
-    "plutil run from the folder a cd left": ("~-/plutil -p {agent}", "held"),
-    "plutil run from a folder in a variable the guard cannot read": ("$A13_UNSET/plutil -p {agent}", "held"),
     "plutil run from the folder a cd left, inside the state folder": ("cd {state} && ~-/plutil -p job.plist", "refused"),
-    "cat run from the folder a cd left": ("~-/cat {agent}", "held"),
-    "cat run from a folder in a variable the guard cannot read": ("$A13_UNSET/cat {agent}", "held"),
 }
 
 

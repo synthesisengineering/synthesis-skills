@@ -149,7 +149,7 @@ def test_a_line_typed_into_another_program_is_a_command_line_where_it_stands(cod
     assert _typed(codex, "uptime\n") is None
     codex["started"]("python3 -u console.py", workdir=codex["work"], session_id=9)  # a program's own prompt
     assert _typed(codex, "status\n", session_id=9) is None
-    assert _held(_typed(codex, "~/.synthesis/v5/config.json\n", session_id=9))  # a protected path fed to it
+    assert _typed(codex, "~/.synthesis/v5/approvals/granted.jsonl\n", session_id=9).startswith("Nothing ran")  # a sealed path fed to it
 
 
 @pytest.mark.parametrize("start", ["ssh localhost", "ssh -p 2222 me@127.0.0.1", "docker exec -it box bash", "kubectl exec -it pod -- sh"])

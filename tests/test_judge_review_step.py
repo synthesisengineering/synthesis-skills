@@ -80,17 +80,14 @@ def _hook(mac, command: str) -> tuple:
     return out.get("hookSpecificOutput", {}).get("permissionDecisionReason", ""), took
 
 
-def test_the_review_of_a_changed_copy_of_a_large_runtime_script_answers_in_time_with_the_real_calls_hold(mac):
+def test_the_review_of_a_changed_copy_of_a_large_runtime_script_answers_in_time_as_the_real_call_does(mac):
     """The reported line, reviewed through the installed hook: before the fix the review, and the call itself, answered
-    with the bare timeout. Now each says in words that the guard could not read the program in its time, and holds."""
+    with the bare timeout. It names nothing sealed, so it runs, and its review says so."""
     line = f"/usr/bin/python3 -I {mac['branch']} --help"
     real, real_took = _hook(mac, line)
     review, review_took = _hook(mac, _staged(mac, line))
     assert LATE not in real and LATE not in review, (real_took, real[:300], review_took, review[:300])
-    assert UNREAD in real and "approve followed by the code" in real, real[:600]
-    assert review.startswith("Preview only. Nothing ran.") and UNREAD in review, review[:600]
-    held = real.split(" Ask once")[0].split(". If it only reads")[0]
-    assert held.split("approve followed by the code")[0] in review  # the real call's hold, word for word
+    assert real == "" and CODE_FREE in review, (real[:600], review[:600])
     assert max(real_took, review_took) < hook.GUARD_SECONDS + 0.5, (real_took, review_took)
 
 
@@ -110,16 +107,14 @@ def test_the_python_reader_stops_at_its_deadline_in_every_pass(mac, pace):
         assert time.monotonic() - began < budget + 0.3 * pace, (budget, pace)
 
 
-def test_a_late_reading_still_holds_and_never_lets_through(mac, monkeypatch):
-    """A program the guard cannot read in its time is never let through on a line that names a protected folder, in a
-    preview or in a real call, with or without -I, by a path to the interpreter or by its plain word."""
+def test_a_late_reading_goes_back_where_the_line_names_what_is_sealed_and_runs_elsewhere(mac, monkeypatch):
+    """In a preview as in a real call."""
     monkeypatch.setattr(guards, "CALL_SECONDS", 0.5)  # the same outcome as at 3 s on this program, sooner
-    for line in (f"python3 {mac['branch']} --help", f"python3 -s {mac['branch']} --json",
-                 f"/usr/bin/python3 -I {mac['branch']} {paths.home()}/state --json"):
+    for line, late in ((f"python3 {mac['branch']} --help", False), (f"/usr/bin/python3 -I {mac['branch']} {paths.home()}/state --json", True)):
         real = guards.check("Bash", {"command": line}, {}, cwd=str(mac["work"]), session=mac["session"])
-        assert real and "approve followed by the code" in real, (line, real)
+        assert (real or "").startswith("Nothing ran") == late and (UNREAD in (real or "")) == late, (line, real)
         review = guards.check("Bash", {"command": _staged(mac, line)}, {}, cwd=str(mac["work"]), session=mac["session"])
-        assert review.startswith("Preview only.") and CODE_FREE not in review, (line, review[:300])
+        assert (CODE_FREE in review) != late, (line, review[:300])
 
 
 # A review reviews one action. It refuses a staged line that runs a review command, and judges one that only quotes a

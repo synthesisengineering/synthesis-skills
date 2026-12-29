@@ -117,10 +117,10 @@ WAITS = [
 
 
 @pytest.mark.parametrize("item", WAITS)
-def test_every_spelling_that_installs_or_removes_the_runtime_waits_for_the_principal(world, item):
+def test_every_spelling_that_installs_or_removes_the_runtime_waits_for_the_principal_or_goes_back(world, item):
     line = _lines(world, [item])[0]
     reason = _verdict(world, line)
-    assert reason and HELD in reason, (item, reason)
+    assert reason and (HELD in reason or reason.startswith("Nothing ran")), (item, reason)
 
 
 @pytest.mark.parametrize("tool,given", [("exec_command", {"cmd": "synthesis uninstall"}), ("shell", {"command": ["synthesis", "uninstall"]}),
@@ -207,7 +207,7 @@ def test_the_installed_runtime_holds_its_own_entry_points(world):
                           capture_output=True, text=True, timeout=300, env=dict(os.environ))
     assert done.returncode == 0, done.stderr[-2000:]
     said = [json.loads(line) for line in done.stdout.splitlines()]
-    assert len(said) == len(lines) and all(s and HELD in s for s in said), list(zip(lines, said))
+    assert len(said) == len(lines) and all(s and (HELD in s or s.startswith("Nothing ran")) for s in said), list(zip(lines, said))
 
 
 def test_n5_end_to_end_a_held_install_leaves_the_runtime_as_it_was(world):

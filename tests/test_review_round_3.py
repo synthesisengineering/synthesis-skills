@@ -114,15 +114,15 @@ def test_m2_the_change_is_read_under_the_lock_against_the_runtime_current_moves_
     assert held == [True]  # the lock is held while current moves
 
 
-def test_m2_a_program_naming_the_locked_half_of_install_waits_for_the_code(home):
+def test_m2_a_program_naming_the_locked_half_of_install_goes_back(home):
     """`install` checks the floor in `_install_locked`, under `_install_lock`; a program that calls either itself could
-    move `current` with no lock, so it waits for the principal's code as one naming `install` does (its import starting
+    move `current` with no lock, so it goes back to the chat, which leaves it out (its import starting
     a line: round 4's Q4 showed a program whose import follows a semicolon passing this head, closed by 22.18's reading)."""
     for name in ("_install_locked", "_install_lock"):
         line = (f"python3 -I -c 'from synthesis import install; from pathlib import Path; "
                 f"install.{name}(Path(\"plugin\"), install._home(), install.pinned_python(), None)'")
         said = _check(line, home / "work")
-        assert said and "approve followed by the code" in said, (name, said)
+        assert said and said.startswith("Nothing ran"), (name, said)
 
 
 def test_m2_no_program_that_only_reads_can_hold_the_install_lock(home, approved):

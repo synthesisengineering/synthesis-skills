@@ -83,14 +83,18 @@ def test_the_same_words_as_data_are_never_a_deploy(where, command):
 PUSHES = ["env GIT_TRACE=0 git -C {site} push", "command git -C {site} push", "timeout 30 git -C {site} push",
           "nice git -C {site} push", "bash -c 'git -C {site} push'", "x=$(git -C {site} push 2>&1)",
           "if true; then git -C {site} push origin main; fi", "printf 'git -C {site} push\\n' | sh",
-          "for r in a b; do git -C $r push; done", "cd $SITE_DIR && git push",
+          "for r in {site} b; do git -C $r push; done",
           "cd {site} && $'git' push origin HEAD", "cd {site} && $'g\\x69t' $'p\\165sh' origin HEAD",
           "git -C {site} $'push'"]
 
 
 @pytest.mark.parametrize("command", PUSHES)
-def test_a_push_into_a_site_or_into_a_repository_named_by_a_variable_is_a_deploy(where, command):
+def test_a_push_into_a_site_is_a_deploy(where, command):
     assert "approve" in _check(command, where), command
+
+
+def test_a_push_into_a_repository_the_line_does_not_show_goes_back_and_nobody_is_asked(where):
+    assert _check("cd $SITE_DIR && git push", where).startswith("Nothing ran")
 
 
 @pytest.mark.parametrize("command", ["git commit -m 'git -C {site} push'", "echo git -C {site} push",

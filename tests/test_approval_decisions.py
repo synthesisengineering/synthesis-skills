@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from synthesis import approvals, cli, decisions, guards, hook, paths, sends
+from synthesis import approvals, board, cli, decisions, guards, hook, paths, reply_check, sends
 
 TOOL = "mcp__codex_app__send_message_to_thread"
 GIVEN = {"threadId": "sibling", "hostId": "peer", "prompt": "Check the three fixtures."}
@@ -151,7 +151,7 @@ def test_the_first_question_includes_the_decision_and_both_outcomes(tool, sender
         item = {"question" if tool == "AskUserQuestion" else "title": title, "options": choices or []}
         return guards.check(tool, {"questions": [item]}, {}, session=sender_session)
     assert "Ask once" in ask("May I send this message to the other chat?", ["Yes", "No"])
-    assert "Ask once" in ask("May I install the reviewed update?")
+    assert ask("May I install the reviewed update?") is None  # it went back once: asked again after the same prompt, it is asked
     assert ask("Which account should I select?", ["Work", "Personal"]) is None
     reason = guards.check(TOOL, GIVEN, {}, session=sender_session)
     key = code(reason)
@@ -185,6 +185,106 @@ def test_action_phrases_cannot_substitute_for_the_decision(phrase, sender_sessio
         assert "Ask once" in guards.check("request_user_input_async", {"questions": [{"title": text}]},
                                           {}, session=sender_session)
     assert not approvals.pending()
+
+
+ASKS_LEAVE = """
+Should I also fix the footer?
+The page is ready. May I run the read-only check once more?
+Want me to keep going with step 3?
+Shall I tidy the notes of the two tests?
+Both halves are in place: want me to join them?
+Do you want me to write the exact list next?
+Would you like me to rename the two files?
+Do you approve merging the branch into the private main?
+Is it OK if I restart the test server?
+The list is ready. OK to proceed?
+Do I have your go-ahead to start the rehearsal?
+Say go and I'll start the second half.
+Both parts are written. **Shall I archive the old notes?**
+The tests pass. Can I merge it now, or wait?
+If the tests pass, should I merge it?
+May I [copy the patch](/a/patch.diff) to the other Mac? No Synthesis code required. I recommend approving because it is tested. If you approve, it is copied. If you reject, it stays here.
+"""
+ASKS_AS_IT_SHOULD = """
+Should I publish 1.4.0 once its checks pass? Type `approve 1.4.0`.
+Do you approve the move? Type approve B7 when you have read it.
+Should I use the blue one or the green one?
+Which account should I select?
+What should I call the new folder, and when should I start?
+Is there anything you want me to change in it?
+What do you want me to look at first?
+Can you click Allow in the window that just opened?
+Can I assume the meeting is still at 3?
+Should I expect a second invoice?
+Should I delete the old backups?
+Want me to buy the yearly plan for $49?
+May I post this reply under your name?
+Shall I create the store entry under your company's developer account?
+May I sign the app for your phone with your existing developer team?
+Should I publish the three notes?
+Do you approve or reject the TestFlight upload?
+May I try the repair once more when you're at the other Mac?
+Shall I write the list to your contacts?
+Shall I write the changes for these four people?
+If you say yes to both lists, I'll make a backup and then write 110 notes.
+The build passed, and I'll say so when it's done.
+If it asks whether you trust the folder, say yes.
+Say done once you have signed in, and I'll read the page.
+The note says “Should I call you?” and nobody answered it.
+> May I come by at three?
+Can we tell which readers it helped?
+The page tells a reader how I should be reached.
+"""
+
+
+@pytest.mark.parametrize("text", ASKS_LEAVE.strip().splitlines())
+def test_a_question_that_asks_leave_with_no_approval_to_type_goes_back_once(text, sender_session, capsys):
+    """The chats asked for a yes they recommended themselves, with no code in it, and stood still until it came."""
+    board.touch("S-principal", harness="codex")
+
+    def card():
+        return guards.check("request_user_input_async", {"questions": [{"title": text, "options": ["Do it once", "Hold it here"]}]}, {}, session=sender_session)
+    first = card()
+    assert "If you recommend it, do it now and say so in one line" in first and first.endswith("and then say which it is.")
+    assert card() is None  # asked again, it passes,
+    hook.stop({**sender_session, "last_assistant_message": text})  # in the reply of the same turn too
+    assert "do it now" not in capsys.readouterr().out
+    hook.user_prompt_submit({**sender_session, "prompt": "go on with the list"})
+    capsys.readouterr()
+    hook.stop({**sender_session, "last_assistant_message": text})  # and after the next prompt it goes back once more
+    assert "do it now and say so in one line" in json.loads(capsys.readouterr().out)["reason"]
+    hook.stop({**sender_session, "last_assistant_message": text, "stop_hook_active": True})
+    assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("text", ASKS_AS_IT_SHOULD.strip().splitlines())
+def test_a_question_that_is_theirs_to_answer_passes_the_first_time(text, sender_session):
+    assert not decisions.reply_leave(text, sender_session)
+    assert text[0] == ">" or "“" in text or not decisions.leave(text, sender_session, text)
+
+
+def test_what_a_reply_shows_of_a_draft_or_a_program_asks_nothing(sender_session):
+    for reply in ("The draft:\n\nBEGIN\nShall I come by at three?\nEND", "```text\nMay I go on?\n```\nThat is what it prints."):
+        assert not decisions.reply_leave(reply, sender_session)
+    assert decisions.reply_leave("The draft:\n\nBEGIN\nSee you at three.\nEND\n\nShall I shorten it?", sender_session)
+
+
+def test_a_question_that_asks_leave_costs_nothing_where_its_answer_cannot_be_kept(sender_session, monkeypatch):
+    question = "Should I also fix the footer?"
+    with monkeypatch.context() as nameless:
+        nameless.setattr(paths, "session_id", lambda payload=None: "")
+        assert not decisions.leave(question, {})
+    monkeypatch.setattr(paths, "write_json", lambda *given, **named: 1 / 0)
+    assert not decisions.leave(question, sender_session) and not reply_check.check({**sender_session, "last_assistant_message": question}, {})
+
+
+def test_a_guarded_action_asked_for_in_plain_words_is_told_of_its_code(sender_session):
+    said = decisions.leave("May I send this note to the other chat?", sender_session)
+    assert "For what the guard holds: " + decisions.GUIDE in said
+    assert not decisions.problem("May I send this note to the other chat?", sender_session)  # once after each prompt
+    assert decisions.GUIDE in decisions.problem("May I send this note to the other chat?", {"session_id": "third"})
+    assert not decisions.problem("Should I share the summary with the whole team or only with Dana?", {"session_id": "fourth"})  # theirs to choose
+    assert decisions.GUIDE not in decisions.leave("May I rename it?", {"session_id": "another"})
 
 
 def test_choices_about_the_work_do_not_request_action_authority(sender_session):

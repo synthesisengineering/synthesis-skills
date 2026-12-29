@@ -88,23 +88,19 @@ def test_make_reads_generated_project_settings(tmp_path, command, pace):
     assert selected == "echo " + "neutral-stage-" * 6 + "2399"
 
 
-@pytest.mark.parametrize(("copies", "fits"), [(2, True), (9, False)])
-def test_make_bounds_expanded_values_in_a_small_project(tmp_path, monkeypatch, pace, copies, fits):
+@pytest.mark.parametrize("copies", [2, 9])  # within the limit of what it reads, and past it
+def test_make_bounds_expanded_values_in_a_small_project(tmp_path, monkeypatch, pace, copies):
     limit = 256
     label = "sample-stage-" * 4
     value = " ".join(["$(LABEL)"] * copies)
     source = f"LABEL := {label}\nSUMMARY := {value}\ncheck:\n\t@echo $(SUMMARY)\n"
     assert len(source.encode()) < limit
-    assert (len(" ".join([label] * copies)) <= limit) is fits
+    assert (len(" ".join([label] * copies)) <= limit) is (copies == 2)
     monkeypatch.setattr(guards, "TEXT_LIMIT", limit)
     write_source(tmp_path / "Makefile", source)
 
     def inspect():
-        reason = decision(tmp_path, "make check")
-        if fits:
-            assert reason is None
-        else:
-            assert reason and "larger" in reason
+        assert decision(tmp_path, "make check") is None
 
     assert fastest(inspect) < 0.5 * pace
 

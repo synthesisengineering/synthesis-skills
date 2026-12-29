@@ -62,7 +62,9 @@ you.
 | PreToolUse | Checks shell commands and message, calendar, mail and sharing tool calls before they run (see below). If its config can't be read or a guard fails, the call is blocked, never waved through. |
 | Stop | Sends the agent's final reply back once if it uses deferring language, quotes someone with words that appear nowhere in the session, or (when `reply_file_links` is set) names a file without a clickable absolute-path link. For an autopilot run, it asks the session to continue to the plan's next open item. An update offer the reply did not make goes to the next prompt you type. It fails open, since a turn-end check that fails closed would loop forever. |
 
-What PreToolUse holds:
+What PreToolUse holds is what is yours to decide. What it can't read never asks you: it runs, or, where it comes near
+the approvals, the board, the chats' own records or synthesis's own code, it goes back to the agent with how to write it.
+It holds:
 
 - **Sends and drafts** (Slack, Gmail, Mail and similar tools, plus any you add with
   `send_tools`). The text must first pass your `forbidden_phrases` and the format rules,
@@ -77,16 +79,18 @@ What PreToolUse holds:
   word once and the codes after it on the same line: `approve <code> <code>`. Only the UserPromptSubmit hook can grant
   it, because it reads the prompt you typed, which the agent cannot write.
 - **Deploys** (`wrangler deploy`, `vercel --prod`, `netlify deploy --prod`,
-  `firebase deploy`, `npm publish`, `twine upload`, `gh release create`, a push to a
-  repository listed in `push_deploys`, a push or merge to a repository listed in
-  `deploy_remotes`, any of these inside a shell script the command runs, and your own
+  `firebase deploy`, `npm publish`, `twine upload`, `gh release create`, a push to the
+  branch that a repository listed in `push_deploys` deploys from, a push or merge to one listed in
+  `deploy_remotes`, a Bitbucket pipeline that reaches production, any of these inside a shell script the command runs, and your own
   `deploy_patterns`) need approval of the exact command, from Bash or the Claude desktop
   app's terminal tab alike. A deploy that would put a page live before its stated date, or
   change the date of a published page, is refused even with approval. A second deploy of
   the same site within 45 minutes needs its own approval.
 - **Destructive commands.** A recursive `rm` of `/`, your home folder, `~/workspaces`,
   any folder directly inside it, a root you list in `protected_roots`, or any git
-  repository is refused, and so is a force push to `main` or `master`.
+  repository is refused, and so is a force push to `main` or `master`. Deleting or moving away one of
+  your own folders whole, such as Documents, waits for your code, as does a program run straight from
+  the internet (`curl … | sh`).
 - **The guard's own settings.** An agent's write to `~/.synthesis/v5/config.json`, by a
   file tool or a shell command, waits for your code for that exact write, since those
   settings decide what every approval means; one to the commit check's hooks in

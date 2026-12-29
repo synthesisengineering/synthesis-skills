@@ -232,7 +232,6 @@ def test_an_ordinary_kind_waits_its_day(desk, kind):
 @pytest.mark.parametrize("tool, given", [
     (CHROME, CLICK),
     ("mcp__plugin_playwright_playwright__browser_run_code_unsafe", {"filename": "steps.js"}),
-    ("mcp__plugin_playwright_playwright__browser_file_upload", {"paths": ["/tmp/a.txt"]}),
     ("mcp__computer-use__app_key", {"app": "Messages", "text": "return"}),
 ])
 def test_every_browser_step_that_waits_is_marked(desk, tool, given):

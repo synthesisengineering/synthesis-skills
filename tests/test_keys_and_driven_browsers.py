@@ -29,7 +29,8 @@ def shell(command: str, cwd: str = "/tmp", session: dict = SESSION) -> str:
 
 
 def held(reason: str) -> bool:
-    return "approve" in reason
+    """It did not run: the principal is asked, or it goes back to the chat with how to write it."""
+    return "approve" in reason or reason.startswith("Nothing ran")
 
 
 # --- the shell -------------------------------------------------------------------------------------------------------
@@ -81,6 +82,7 @@ def test_a_command_that_presses_keys_or_clicks_waits_for_the_code(command):
     ("osascript -e 'tell application \"Keyboard Maestro Engine\" to do script \"Send\"'", "another app"),
     ("osascript -e 'tell application \"Shortcuts Events\" to run shortcut \"Send Message\"'", "another app"),
     ("osascript -e 'do shell script \"ls\"'", "cannot read"),
+    ("osacompile -o x.app -e 'do shell script \"ls\"' -e 'tell application \"Messages\" to send \"On my way\" to buddy \"x\"'", "posts to messages"),
     ("osascript -e 'run script \"1 + 1\"'", "cannot read"),
     ("osascript -e 'use framework \"Foundation\"' -e 'current application'\"'\"'s NSAppleScript'\"'\"'s alloc()'", "cannot read"),
     ("osascript -l JavaScript -e 'ObjC.import(\"stdlib\"); $.system(\"ls\")'", "cannot read"),
@@ -101,6 +103,9 @@ def test_a_script_that_sends_or_runs_code_through_another_app_waits(command, wha
     "osascript -l JavaScript -e 'Application(\"Contacts\").people().length'",
     "osascript -l JavaScript -e 'var app = Application(\"Notes\"); app.notes()[0].name()'",
     "osascript -l JavaScript -e 'ObjC.import(\"Foundation\"); $.NSString.alloc.initWithUTF8String(\"x\").js'",
+    "osascript -e 'set the clipboard to (read (POSIX file \"/tmp/x.png\") as «class PNGf»)'",
+    "osascript -e 'use framework \"Vision\"' -e 'current application'\"'\"'s VNImageRequestHandler'\"'\"'s alloc()'",
+    "osacompile -o Start.app -e 'do shell script \"open notes.html\"'",                         # it runs nothing yet
     "cliclick p", "xdotool getmouselocation", "shortcuts list", "skhd --reload",
     "python3 -c 'print(1)'",
     "grep -rn 'key code 36' docs/",

@@ -78,7 +78,7 @@ def test_findings_table_keeps_every_ledger_field_and_rule():
                   "awaiting-principal"):
         assert f"{state}" in ledger
     for required in ("ship-blocking | ship-improving", "principal-rule | agent-heuristic", "enforcement outcome",
-                     "follow-up project", "append-only", "compare-before-write", "| ID | Finding | State | Class |",
+                     "append-only", "compare-before-write", "| ID | Finding | State | Class |",
                      "only a fail-closed caller at the state-changing boundary can claim an enforced gate"):
         assert required in ledger
     assert "finding_ledger.py" not in ledger

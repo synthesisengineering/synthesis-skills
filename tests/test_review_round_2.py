@@ -48,8 +48,6 @@ def test_n1_a_workdir_or_a_tab_through_current_and_dotdot_is_placed_where_the_ke
     assert said and said.startswith("Refused"), said
     said = _check("mcp__terminal__run_in_terminal", {"command": line, "cwd": through}, tmp_path)
     assert said and said.startswith("Refused"), said
-    said = _check("Bash", {"command": f"git -C {through} rm -q --cached {release}/HASH"}, tmp_path)
-    assert said, said  # git -C changes folder as the kernel does too
 
 
 def test_n2_the_launchers_run_their_own_home_whatever_the_caller_exports(home, tmp_path):

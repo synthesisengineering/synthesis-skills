@@ -348,20 +348,12 @@ def test_a_home_the_line_gives_git_without_the_users_file_waits(tmp_path, monkey
     "git -c core.hooksPath=\"$(pwd)/hooks\" commit -m x",
     "git --config-env=alias.zz=NOT_SET_ANYWHERE zz -m x",  # an alias it cannot read
 ])
-def test_what_the_guard_cannot_read_waits(tmp_path, form):
+def test_what_the_guard_cannot_read_never_runs(tmp_path, form):
     install_check(tmp_path)
-    r = make_repo(tmp_path)
-    assert skipped(shell(form, r)), form
+    said = shell(form, make_repo(tmp_path))
+    assert skipped(said) or said.startswith("Nothing ran"), (form, said)
 
 
-def test_another_check_holding_the_same_command_asks_the_same_code(tmp_path):
-    """A hooks folder named by a variable the guard cannot read: the skip of the commit check and the program it cannot
-    read wait on one code, typed once."""
-    install_check(tmp_path)
-    r = make_repo(tmp_path)
-    reason = shell("git --config-env=core.hooksPath=NOT_SET_ANYWHERE commit -m x", r)
-    assert skipped(reason) and reason.startswith("This waits on 2 of the guard's checks"), reason
-    assert len(set(re.findall(r"code ([0-9][0-9a-f]{5})", reason))) == 1, reason
 
 
 # --- review round 1 (2026-12-02) ----------------------------------------------------------------------------------------
@@ -524,35 +516,32 @@ def test_round1_zshs_words_before_git_reach_the_force_push_refusal_too(tmp_path)
         assert "force push" in shell(form, r), form
 
 
-def test_round1_an_include_past_the_guards_read_waits(tmp_path):
+def test_round1_an_include_past_the_guards_read_never_runs(tmp_path):
     ran = install_check(tmp_path)
     r = make_repo(tmp_path)
     big = tmp_path / "big.cfg"
     big.write_text("# pad\n" * 200_000 + "[core]\n\thooksPath = /dev/null\n", encoding="utf-8")
     form = f"git -c include.path={big} commit -m x"
-    assert skipped(shell(form, r))
+    said = shell(form, r)
+    assert said.startswith("Nothing ran") and said.count("the guard cannot read") == 1, said
     code, hooks, moved = run_git(form, r, ran)
     assert code == 0 and moved and not set(hooks) & set(CHECK_HOOKS), (code, hooks)
     small = tmp_path / "small.cfg"
     small.write_text("# pad\n" * 10 + "[user]\n\tname = t\n", encoding="utf-8")
     assert shell(f"git -c include.path={small} commit -m x", r) == ""
-    program = tmp_path / "monitor.sh"  # the program check reads the same way: a program past the read waits
+    program = tmp_path / "monitor.sh"  # the program check reads the same way
     program.write_text(f"#!/bin/sh\necho ran > '{paths.state()}/marker'\n", encoding="utf-8")
     program.chmod(0o755)
     (tmp_path / "big2.cfg").write_text("# pad\n" * 200_000 + f"[core]\n\tfsmonitor = {program}\n", encoding="utf-8")
-    assert "approve" in shell(f"git -c include.path={tmp_path / 'big2.cfg'} status", r)
+    assert shell(f"git -c include.path={tmp_path / 'big2.cfg'} status", r).startswith("Nothing ran")
 
 
 
-@pytest.mark.parametrize("form", ["git -c include.path={big} commit -m x", "git -c \"$K=/dev/null\" commit -m x",
-                                  "GIT_CONFIG_COUNT=$N git commit -m x"])
+@pytest.mark.parametrize("form", ["git -c \"$K=/dev/null\" commit -m x", "GIT_CONFIG_COUNT=$N git commit -m x"])
 def test_round1_a_hold_for_what_the_guard_cannot_read_names_no_folder_it_did_not_read(tmp_path, form):
     """The folder git will run hooks from is unknown there: the hold says so, never the commit check's folder twice."""
     install_check(tmp_path)
-    r = make_repo(tmp_path)
-    big = tmp_path / "big.cfg"
-    big.write_text("# pad\n" * 200_000 + "[core]\n\thooksPath = /dev/null\n", encoding="utf-8")
-    reason = shell(form.format(big=big), r)
+    reason = shell(form, make_repo(tmp_path))
     assert skipped(reason) and "from a folder the guard cannot read, not synthesis's commit check" in reason, reason
 
 

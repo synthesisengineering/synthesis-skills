@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,32 @@ def test_a_docs_images_rt_link_key_is_refused_too(repo):
 
 def test_ordinary_commit_passes(repo):
     assert _commit(repo, "notes.md", "nothing secret here\n").returncode == 0
+
+
+def test_the_tests_of_a_project_with_an_end_may_not_outgrow_its_product(repo, tmp_path, write_config):
+    """Projects went round writing tests and then repairing them, while nothing a person uses changed."""
+    project = tmp_path / "kb" / "projects" / "alpha"
+    project.mkdir(parents=True)
+    write_config({"knowledge_roots": [str(tmp_path / "kb")]})
+    (project.parent / "index.yaml").write_text("- id: alpha\n  status: active\n  bounded: true\n  title: alpha\n")
+    (project / "CONTEXT.md").write_text("## Finish line\n\n**Outcome:** Notes.\n**Ships to:** /a/file\n"
+                                        f"**Started:** {date.today()}\n**Due:** 2999-01-01\n\n- [ ] 1. Save\n")
+    board.touch("S1", project="alpha")
+    for name, lines, said in (
+            ("conftest.py", 1, "could not be counted"),  # the first commit of all has nothing before it to count
+            ("app/notes.py", 100, ""), ("tests/test_notes.py", 299, ""),  # 300 against 100: as far ahead as they may be
+            ("NotesTests/Extra.swift", 1, "tests outgrow the product: 301 lines of tests against 100 lines of product code"),
+            ("tests/test_notes.py", 290, ""), ("NotesTests/Extra.swift", 9, ""),  # tests taken out make room for others
+            ("notes.config.ts", 900, ""), ("README.md", 900, ""), ("tests/fixtures/notes.json", 900, ""),
+            ("src/a.test.ts", 1, "301 lines of tests against 100"), ("src/a.ts", 1, ""), ("src/a.test.ts", 1, "")):
+        result = _commit(repo, name, "x = 1\n" * lines, {"SYNTHESIS_SESSION": "S1"})
+        refused = "outgrow" in result.stderr or "against" in said
+        assert (result.returncode != 0) == refused and said in result.stderr and (said or "count" not in result.stderr), (name, lines, result.stderr)
+        subprocess.run(["git", "-C", str(repo), "reset", "-q", "--hard"], check=True)
+    assert _commit(repo, "tests/test_more.py", "x = 1\n" * 900, {"SYNTHESIS_SESSION": "S2"}).returncode == 0  # a chat held to no finish line
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    assert _commit(repo, "tests/test_fix.py", "x = 1\n" * 50, {"SYNTHESIS_SESSION": "S1"}).returncode == 0  # a fix's test, whatever others added
+    assert "51 lines of tests against 0 lines of product code on this branch" in _commit(repo, "tests/test_fix.py", "x = 1\n" * 51, {"SYNTHESIS_SESSION": "S1"}).stderr
 
 
 def test_file_inside_another_sessions_claim_is_refused(repo):
