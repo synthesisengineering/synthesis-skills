@@ -19,7 +19,9 @@ A run is held to its project's finish line (synthesis-project-management,
 `references/finish-line.md`), and in a standing project, which has none, to its own
 checklist. Three days with no item closed and nothing shipped stop it, and so does
 its date. `engage` then starts no run, `cycle --advanced` records no advance, and
-the turn-end check asks for one message instead of the next item.
+the turn-end check asks for one message instead of the next item. Hours of work
+stop nothing: each two and a half that closed nothing send the run back to its list
+([plan-file.md](plan-file.md#the-list-is-closed)).
 
 1. Run `synthesis finish <project, or the plan's path>`. It reads what the public
    address shows, and something newly shipped lifts the stop by itself.

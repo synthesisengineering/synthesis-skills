@@ -6,8 +6,9 @@ the closed list of steps that get it there (`form`). Only facts are read: the da
 that number was last at a new low, what the public address it ships to shows, and when the principal last answered. Who
 suggested a step is never asked: a list that fills as fast as it empties reaches no new low, whoever filled it. Three
 days with no new low and nothing shipped stop the project, and so does its date. Words the principal typed, and nothing
-else, lift a stop, add a step or move the date (`accept`). An unattended run is held to its project's finish line, and
-in a standing project, which has none, to its own checklist (`of_run`).
+else, lift a stop, add a step or move the date (`accept`). Hours of work stop nothing and ask them nothing: each stretch
+that closed nothing sends the chat back to its list (`astray`), in the middle of a turn too (`running`). An unattended run
+is held to its project's finish line, and in a standing project, which has none, to its own checklist (`of_run`).
 
 One small file for each list, in the board's `finish` folder, keeps what the record cannot show by itself. It grants
 nothing. The network is read by `synthesis finish` alone: a hook goes by what that kept.
@@ -27,6 +28,9 @@ from synthesis import paths
 
 HOUR, DAY = 3600, 24 * 3600
 STILL = 3  # days with no step closed and nothing shipped, after which a project stops
+BACK = 2.5 * HOUR  # work that closed and shipped nothing: each stretch this long sends the chat back to its list, once
+TURN, UNSEEN = 2 * HOUR, HOUR / 2  # the most that counts from one hook to the next, since a question can hold a turn open all night; and to a prompt
+ONLY = "Do what this prompt asks and nothing else, then end the turn."
 ASKS = "Ship that, extend it, or end it?"  # how the one message ends, and so how a reply that brings it is known
 ANSWERS = re.compile(r"\b(?:ship|extend|end)\b", re.I)
 HEADING = re.compile(r"^##[ \t]+Finish line\b", re.I | re.M)
@@ -120,11 +124,16 @@ def entries(root) -> list:
     return found
 
 
+def _entry(folder: Path) -> tuple:
+    """A project's status in its index, and whether it has an end."""
+    return next(((status, bounded) for name, status, bounded in entries(folder.parent.parent) if name == folder.name), ("", False))
+
+
 def of(project_dir) -> Line | None:
     """The finish line a project is held to. None for a standing one, and for one its index lists as anything but active;
     where an active project with an end has none, or none the program can read, a Line that says what it `lacks`."""
     folder = Path(project_dir)
-    status, bounded = next(((status, bounded) for name, status, bounded in entries(folder.parent.parent) if name == folder.name), ("", False))
+    status, bounded = _entry(folder)
     line = read(folder) if status in ("", "active") else None
     if line and not line.lacks:
         return line
@@ -140,14 +149,14 @@ def of_run(plan) -> Line:
 
 
 def _mine(session_id: str) -> tuple:
-    """(the list a chat is held to, the open unattended run it owns), None for each it has not."""
+    """(the list a chat is held to, the open unattended run it owns, its project's folder), None for each it has not."""
     from synthesis import autopilot, board, project
     run = None
     with contextlib.suppress(OSError):  # a plan file that is gone holds nobody
         run = autopilot.owned(session_id)
     me = board.load(session_id) if session_id else None
     where = project.find(me.project) if me and me.project else None
-    return of_run(run) if run else of(where) if where else None, run
+    return of_run(run) if run else of(where) if where else None, run, where
 
 
 # ---- what is kept, and what it says ---------------------------------------------------------------------------------
@@ -179,13 +188,15 @@ def look(line, now: float | None = None) -> dict:
     written in one sitting; then as the principal last accepted it. Each new low of its open steps is kept with its time."""
     now = time.time() if now is None else now
     today = datetime.fromtimestamp(now).date()
-    left = line.open(today)
+    left, done = line.open(today), sum(mark == "x" for mark, _ in line.steps)
 
     def edit(kept):
         known = all(isinstance(kept.get(key), (int, float)) for key in ("first", "low", "low_at", "steps"))
         if not known or now - kept["first"] < HOUR:
             first = kept["first"] if known else now
-            kept.update(first=first, low=len(left), low_at=first, steps=len(line.steps), due=str(line.due or ""))
+            low_at = kept["low_at"] if known and done <= kept.get("done", done) else now  # one may close while the list is still written
+            kept.update(first=first, low=len(left), low_at=low_at, steps=len(line.steps), due=str(line.due or ""))
+        kept["done"] = done
         if line.accepted and float(kept.get("said_at") or 0) < line.accepted[0] <= now + 300:  # on another Mac
             kept.update(said_at=line.accepted[0], low=len(left), low_at=line.accepted[0], steps=line.accepted[1], due=line.accepted[2], asked=0)
         if len(left) < kept["low"]:
@@ -193,21 +204,28 @@ def look(line, now: float | None = None) -> dict:
         kept["steps"] = min(kept["steps"], len(line.steps))  # a step taken out leaves no room for another
         if line.due and not (_date(kept.get("due")) and _date(kept["due"]) <= line.due):
             kept["due"] = str(line.due)  # an earlier date needs nobody's word
+        since = max(kept["first"], kept["low_at"], *(float(kept.get(key) or 0) for key in ("said_at", "shipped_at")))
+        if (kept.get("work") or {}).get("since") != since:  # a step closed, something shipped or they answered: the hours start over
+            kept["work"] = {"since": since, "spent": 0}
         return kept
     kept = _change(line, edit)
-    said, asked, shipped = (float(kept.get(key) or 0) for key in ("said_at", "asked", "shipped_at"))
-    due, base = _date(kept.get("due")), max(kept["first"], kept["low_at"], said, shipped)
+    said, asked = (float(kept.get(key) or 0) for key in ("said_at", "asked"))
+    due, work = _date(kept.get("due")), kept["work"]
     late = datetime.combine(due + timedelta(days=1), datetime.min.time()).timestamp() if due else 0
     waiting = bool(left) and all(WAITS.search(text) for text in left)
     why, since = "", 0.0
     if left and late and now >= late:
         why, since = f"its date, {day(due)}, has passed", late
-    elif left and now - base >= STILL * DAY and not (waiting and said >= kept["low_at"]):  # a wait on others is brought up once
-        why, since = f"no step closed and nothing shipped since {day(base)}", base + STILL * DAY
-    return dict(left=left, closed=sum(mark == "x" for mark, _ in line.steps), dropped=sum(mark == "-" for mark, _ in line.steps),
+    elif left and now - work["since"] >= STILL * DAY and not (waiting and said >= kept["low_at"]):  # a wait on others is brought up once
+        why, since = f"no step closed and nothing shipped since {day(work['since'])}", work["since"] + STILL * DAY
+    return dict(left=left, closed=done, dropped=sum(mark == "-" for mark, _ in line.steps),
                 released=sum(mark == " " for mark, _ in line.steps) - len(left), waiting=waiting, why=why, since=since,
                 asked=asked if asked >= since else 0.0, added=len(line.steps) - kept["steps"],
-                moved=due if due and line.due and line.due > due else None, due=due, today=today, kept=kept)
+                moved=due if due and line.due and line.due > due else None, due=due, today=today, kept=kept, spent=work["spent"])
+
+
+def _hours(seconds: float) -> str:
+    return f"{seconds / HOUR:.1f} hours of work"
 
 
 def sentence(line, facts: dict) -> str:
@@ -224,6 +242,8 @@ def sentence(line, facts: dict) -> str:
         parts.append(f"what shipped could not be read ({kept['missed']})")
     elif kept.get("looked"):
         parts.append("nothing shipped yet")
+    if left and facts["spent"] >= HOUR:
+        parts.append(f"no step closed in the last {_hours(facts['spent'])}")
     if facts["why"] and facts["asked"]:
         parts.append(f"asked on {day(facts['asked'])}, no answer yet")
     after = next((text for text in left if not WAITS.search(text)), left[0] if left else "")
@@ -277,6 +297,45 @@ def grown(line, facts: dict) -> str:
             "the workspace's operations project. A step's own parts go under it, indented, and are not counted.") if what else ""
 
 
+def astray(line, facts: dict) -> str:
+    """What a chat does once hours of work have closed nothing, and again each time as many more have. It asks the principal
+    nothing, since they always answer "ship it", and no step goes."""
+    step = next(text for text in facts["left"] if not WAITS.search(text))[:80]
+    said = f"{line.name}: no step closed and nothing shipped in the last {_hours(facts['spent'])}. Stop this line of work"
+    if facts["spent"] < 2 * BACK:
+        return (f"{said}. Say in one line why these hours closed nothing. Then choose the shortest way that closes the next listed step ({step}) "
+                "or ships the part that works, and do that now: not another check, rehearsal, review or record. Ask the principal nothing "
+                "for it, and drop nothing from the list.")
+    return (f"{said} and ship the part that works today: no other check, rehearsal, review or record comes first. Put what blocks the rest as "
+            f"indented parts under its step ({step}). Tell the principal in one line what ships and what is left. Ask them only for a code "
+            "the guard waits for, and drop nothing from the list.")
+
+
+def _crossed(line, facts: dict) -> bool:
+    """Whether the hours have passed another `BACK`: true for the hook that comes to it first, and for no other."""
+    passed, first = int(facts["spent"] // BACK), []
+
+    def edit(kept):
+        if passed <= kept["work"].get("turned", 0):
+            return kept
+        first.append(passed)
+        return {**kept, "work": {**kept["work"], "turned": passed}}
+    if passed and facts["left"] and not facts["waiting"] and not facts["why"]:
+        _change(line, edit)
+    return bool(first)
+
+
+def _harmless(hook):
+    """What a hook asks of a list, where an answer that cannot be had costs the chat nothing."""
+    def asked(*given, **named):
+        try:
+            return hook(*given, **named)
+        except Exception:
+            return ""
+    asked.__name__, asked.__doc__ = hook.__name__, hook.__doc__
+    return asked
+
+
 def brief(project_dir, session_id: str = "") -> str:
     """What a chat gets of its project first, at its start and after every restart; "" for a project that needs none."""
     try:
@@ -294,20 +353,82 @@ def brief(project_dir, session_id: str = "") -> str:
         return ""  # a finish line that cannot be read here never costs a chat its start
 
 
-# ---- the principal's words ------------------------------------------------------------------------------------------
+# ---- a prompt, and the principal's words --------------------------------------------------------------------------------
 
-def typed(session_id: str, text: str) -> str:
-    """The prompt hook's: keep what the principal just typed in a chat held to a list, which `accept` checks a quotation
-    against; and where that list is stopped, what to do with it."""
-    from synthesis import approvals
-    line, run = _mine(session_id)
-    if line is None:
+def _timed(line, session_id: str, now: float, words: str | None = None, goes: bool = False) -> None:
+    """Add a chat's turn to the hours worked since a step closed, something shipped or the principal answered (`look` starts
+    them over), whoever or whatever began it: held to days alone, projects went round for whole days of turns (December
+    28, 2026). While a turn `goes` on it is timed from each hook to the next, by a clock that stands still while the Mac
+    sleeps. At a prompt (`words`: what the principal typed, kept for `accept`) the turn before it counts where no hook saw
+    it end: it was interrupted, or the prompt joined it."""
+    awake = time.monotonic()
+
+    def edit(kept):
+        turns = {chat: row for chat, row in (kept.get("turns") or {}).items() if now - row[0] < DAY}
+        began, clock, runs = turns.get(session_id) or (now, awake, False)
+        turns[session_id] = [now, awake, goes]
+        work = {"since": 0, "spent": 0, **(kept.get("work") or {})}
+        if runs:
+            work["spent"] += max(0, min(now - max(began, work["since"]), awake - clock if awake >= clock else DAY, TURN if words is None else UNSEEN))
+        if words:
+            kept["typed"] = [row for row in kept.get("typed") or [] if now - row[0] < TYPED_DAYS * DAY][1 - TYPED_KEPT:] + [[now, session_id, words]]
+        return {**kept, "turns": turns, "work": work}
+    _change(line, edit)
+
+
+def _next(session_id: str, now: float, facts: dict | None = None) -> None:
+    """Keep the moment at which the tool hook looks at a running turn again (`paths.turn_moment`): when it will have worked
+    the next `BACK` through, or as long as one look counts for. A turn that ended, and one with no step to work, has none."""
+    moment = paths.turn_moment(session_id)
+    if not facts or facts["why"] or facts["waiting"] or not facts["left"]:
+        paths.remove(moment)
+    else:
+        paths.touch(moment, now + min(BACK - facts["spent"] % BACK, TURN))
+
+
+@_harmless
+def running(session_id: str) -> str:
+    """For a turn that goes on: the tool hook's, once its moment has passed, and the turn-end hook's for one it sends on. Its
+    time counts up to here and its next moment is kept. What this returns, once for each `BACK`, holds the one call: turns
+    of one to three hours went round inside themselves and met no turn's end (December 28, 2026)."""
+    now = time.time()
+    _next(session_id, now)  # where anything below fails, this turn has no moment left, and no call is held for it
+    line, *_ = _mine(session_id)
+    if line is None or line.lacks:
         return ""
-    now, words = time.time(), approvals.CODE.sub("<code>", text)[:TYPED_CUT]
-    _change(line, lambda kept: {**kept, "typed": [row for row in kept.get("typed") or [] if now - row[0] < TYPED_DAYS * DAY]
-                                [1 - TYPED_KEPT:] + [[now, session_id, words]]})
-    facts = look(line, now) if not line.lacks else {}
-    return stopped(line, facts, run) if facts.get("why") else ""
+    _timed(line, session_id, now, goes=True)
+    facts = look(line, now)
+    said = astray(line, facts) if _crossed(line, facts) else ""
+    _next(session_id, now, facts)
+    return said
+
+
+@_harmless
+def prompted(session_id: str, text: str = "") -> str:
+    """The prompt hook's, at every prompt of a chat held to a list: time its turn from here, keep what the principal typed
+    (`text`; "" for a prompt they did not), and give the turn the rule it is held to. One whose project is stopped, waits or
+    has no step left, or whose index lists it as paused or completed, does what the prompt asks and no more."""
+    from synthesis import approvals
+    now = time.time()
+    _next(session_id, now)
+    line, run, where = _mine(session_id)
+    if line is None:
+        status, bounded = _entry(where) if where else ("", False)
+        return f"{where.name} is {status} in its index. {ONLY}" if bounded and status not in ("", "active") else ""
+    _timed(line, session_id, now, approvals.CODE.sub("<code>", text)[:TYPED_CUT], goes=True)
+    if line.lacks:
+        return ""
+    facts = look(line, now)
+    _next(session_id, now, facts)
+    if facts["why"]:
+        return stopped(line, facts, run) if text else f"{line.name} is stopped: {facts['why']}. {ONLY}"
+    if facts["waiting"] or not facts["left"]:
+        return (f"Every open step of {line.name} waits. " if facts["left"] else f"Every step of {line.name} has its end. ") + ONLY
+    free = [re.sub(r"[*_`]", "", text).split()[:5] for text in facts["left"] if not WAITS.search(text)][:4]
+    more = len(facts["left"]) - len(free)
+    return (f"Open steps of {line.name}: {'; '.join(' '.join(step).rstrip('.,:;') for step in free)}" + (f"; and {more} more" if more else "")
+            + ". Do what this prompt asks; else only a listed step. What turns up gets one line and no work. End by naming the step this "
+            "turn closed, or say none closed.")
 
 
 def _plain(text: str) -> str:
@@ -335,12 +456,14 @@ def accept(line, words: str) -> str:
 
 # ---- the turn's end, and a wake -------------------------------------------------------------------------------------
 
+@_harmless
 def turn_end(payload: dict, sent: bool = False) -> str:
     """Why this turn goes back, once in a chain of them (`sent`: it did already): its project is stopped and the reply does
-    not bring the principal the question; its list grew or its date moved with no word of theirs; or it has an end and no
-    finish line, asked for once a day. Else ""."""
+    not bring the principal the question; its list grew or its date moved with no word of theirs; hours of work closed
+    nothing, once for each `BACK`; or it has an end and no finish line, asked for once a day. Else ""."""
     session_id, now = paths.session_id(payload), time.time()
-    line, run = _mine(session_id)
+    _next(session_id, now)
+    line, run, _ = _mine(session_id)
     if line is None:
         return ""
     if line.lacks:
@@ -348,6 +471,7 @@ def turn_end(payload: dict, sent: bool = False) -> str:
             return ""
         _change(line, lambda kept: {**kept, "told": now})
         return missing(line)
+    _timed(line, session_id, now)
     facts = look(line, now)
     if facts["why"] and _plain(ASKS) in _plain(str(payload.get("last_assistant_message") or "")):
         _change(line, lambda kept: {**kept, "asked": now})
@@ -357,21 +481,27 @@ def turn_end(payload: dict, sent: bool = False) -> str:
     if facts["why"]:
         spoke = any(when > facts["asked"] for when, where, _ in facts["kept"].get("typed") or [] if where == session_id)
         return "" if facts["asked"] and now - facts["asked"] < DAY and not spoke else stopped(line, facts, run)
-    seen = [len(line.steps), str(line.due)]
-    if not grown(line, facts) or facts["kept"].get("flagged") == seen:
-        return ""
-    _change(line, lambda kept: {**kept, "flagged": seen})
-    return grown(line, facts)
+    seen, back = [len(line.steps), str(line.due)], []
+    if grown(line, facts) and facts["kept"].get("flagged") != seen:
+        _change(line, lambda kept: {**kept, "flagged": seen})
+        back.append(grown(line, facts))
+    if _crossed(line, facts):
+        back.append(astray(line, facts))
+    if back:
+        running(session_id)
+    return "\n\n".join(back)
 
 
+@_harmless
 def shown(session_id: str) -> str:
-    """The line of the chat's project for the person, at the end of a turn: once a day, and when a step closed, something
-    shipped or the project stopped. So they see what the work has come to without asking for it."""
-    line, _ = _mine(session_id)
+    """The line of the chat's project for the person, at the end of a turn: once a day, when a step closed, something shipped
+    or the project stopped, and at each hour of work that closed nothing. So they see what the work has come to without
+    asking for it."""
+    line, *_ = _mine(session_id)
     if line is None or line.lacks:
         return ""
     facts = look(line)
-    news = [str(facts["today"]), facts["closed"], len(line.steps), bool(facts["why"]), facts["kept"].get("shipped", "")]
+    news = [str(facts["today"]), facts["closed"], len(line.steps), bool(facts["why"]), facts["kept"].get("shipped", ""), int(facts["spent"] // HOUR)]
     if facts["kept"].get("shown") == news:
         return ""
     _change(line, lambda kept: {**kept, "shown": news})

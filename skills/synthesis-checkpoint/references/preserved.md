@@ -11,6 +11,7 @@ Nothing in this file is current procedure.
 - [What was cut and why](#what-was-cut-and-why)
 - [The 1.9.1 SKILL.md](#the-191-skillmd)
 - [refresh-and-report.md](#refresh-and-reportmd)
+- [Retired in 2.3.0](#retired-in-230): the triggers that came round by themselves
 
 ## What was cut and why
 
@@ -544,3 +545,65 @@ reused and new checks, unresolved issues, feedback outcome/key/revision, source
 pointer and claim disposition. Release claims acquired solely for this pass;
 narrow/release truly owned completed or paused claims under normal coordination.
 Stop after reporting and await the user's next project instruction.
+
+## Retired in 2.3.0
+
+The principal's ruling of December 28, 2026: rules like these made work of their own. Projects spent days on
+tests, reviews and second looks that nobody who uses the product would miss, while few of their steps closed.
+A checkpoint every so many minutes or calls read again what nobody had changed.
+
+SKILL.md, the opening line:
+
+```text
+the NTP of Synthesis Project Management: periodic, authoritative-source-driven,
+```
+
+SKILL.md, binding rule 4:
+
+```text
+4. **Run on the triggers:** a status or "continue" request, a pause of 10 minutes or more, about 25 tool calls, "I don't recall", an unexpected file, a correction, a new board message, a project switch.
+```
+
+references/protocol.md, "When To Invoke":
+
+```text
+Invoke synthesis-checkpoint when any of these conditions fire:
+
+**Triggered by the user:**
+- User asks "where are we?" / "what's the status?" / "what's been done?"
+- User asks the agent to continue work after a pause
+- User says "remember to..." or "you forgot..."
+- User indicates the agent has drifted ("that's not right", "you said earlier...", "actually...")
+- User invokes this skill by name or by keyword (checkpoint, re-sync, refresh)
+
+**Triggered by the agent's own self-monitoring:**
+- Before generating any time-interval claim ("N days ago", "yesterday", "last session", "this week")
+- Before quoting any project status from cached memory
+- After at least 10 minutes between user turns. The prompt hook says when: a
+  prompt that comes ten minutes or more after the last turn ended carries a note
+  naming that time and how long ago it was (since 5.3.14), because an agent
+  cannot perceive a pause, and after an idle compaction its summary reads as
+  current. Ten minutes is the default freshness boundary: long enough to avoid
+  checkpointing ordinary back-and-forth, short enough to catch another client
+  session changing shared state. Without the note (a harness without the hook),
+  any resume/continue phrasing after an apparent pause triggers the checkpoint.
+- After ~25 substantive tool calls, regardless of perceived need
+- When the model says or thinks "I don't recall" about a recent decision
+- When a file read reveals content the model didn't expect (state drift signal)
+- When the user references a decision the model has no record of (compaction signal)
+- When resuming work on a project after working on something else in the same session
+- When the shared coordination board changes or another root session becomes active
+```
+
+references/protocol.md, on the lifecycle hooks:
+
+```text
+- UserPromptSubmit delivers board messages at the next prompt; a new message
+  from a peer working the same files is a coordination-drift trigger.
+```
+
+references/protocol.md, its last line:
+
+```text
+This is the **NTP** of the Synthesis Project Management system: periodic, authoritative-source-driven, automatic.
+```

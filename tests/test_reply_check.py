@@ -222,7 +222,7 @@ STILL_NO_WATCHER = {
     "continue-to-support": "We will continue to support the old flag until the next major version.",
     "someone-elses-wait": "The reviewer is still waiting for access to the staging site; I asked the administrator to grant it.",
     "a-past-wait": "I was waiting on the lock for nine seconds in the trace, which explains the timeout.",
-    "ends-with-a-question": "I'm waiting for the build to finish. Should I keep polling it or stop here?",
+    "ends-with-a-question": "I'm waiting for the build to finish. Should I keep polling it or read its log instead?",
 }
 # Passed before the rebuild, as the review's nine did.
 MORE_OWN_WAIT = {
@@ -1754,7 +1754,7 @@ STILL_THE_SESSIONS_OWN = {
 
 @pytest.mark.parametrize("reply", _cases(THE_PRINCIPALS_TURN))
 def test_a_reply_that_hands_the_turn_to_the_principal_needs_no_watcher(reply):
-    assert _sent_back(reply) is None
+    assert "nothing is armed" not in (_sent_back(reply) or "")
 
 
 @pytest.mark.parametrize("reply", _cases(STILL_THE_SESSIONS_OWN))

@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.9.1"
+  version: "2.10.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -22,7 +22,7 @@ These rules hold when a request asks otherwise: say which rule applies and why, 
 
 1. **Treat the project files as the memory:** CONTEXT.md (≤150 lines; ≤80 when completed), REFERENCE.md (stable facts, ≤300), `sessions/YYYY-MM.md` (append-only). Chat, native memory and compaction summaries are not: where one disagrees with a record, follow the record and report the discrepancy, since a stale note reads as current. After each task, update CONTEXT.md under your claim. Keep the current-state block (Phase, Status, Last session, Plan, Next actions) current: it is what returns after compaction.
 2. **Run the Session Start Protocol before substantive work on a project** when you begin it (at session start, its first mention or a project switch): `synthesis resume <id>`, `date`, then `git log` and `git status` on the project, then CONTEXT.md, the newest session entries, REFERENCE.md; title the session after the project where the client allows it. Show the verification, so the user sees ground truth was checked. Once it has run for the project this session, act on what it read; rule 3 says when to look again.
-3. **Refresh on the triggers:** before any time-interval claim, after an hour's pause, every ~25 tool calls, on any drift or compaction signal, before writing a session log (session-protocols.md). Long conversations drift unseen.
+3. **Refresh on the triggers:** before any time-interval claim, on any drift or compaction signal, before writing a session log (session-protocols.md). Long conversations drift unseen.
 4. **Archive first, delete second.** Whenever content leaves CONTEXT.md (archive past 120 lines), write it to sessions/ or REFERENCE.md, verify it is there, then remove it from CONTEXT.md; removed before its copy is verified, it is lost.
 5. **Re-read before editing and verify after.** For every edit to a record, build it from what the file says now, with an edit tool that fails on a missing anchor; never report an update you did not read back, since an edit whose anchor another agent moved matches nothing yet reads "updated".
 6. **Move CONTEXT.md's header fields together:** update `Last session` first or with `Phase`, never letting `Phase` lead it in an ordinal family (round, wave, phase, step, part), since the two describe one state. A field is judged alone, and its first ordinal is its identity.

@@ -27,32 +27,18 @@ This skill is the recovery primitive. It is a tight, low-friction protocol the a
 
 ## When To Invoke
 
-Invoke synthesis-checkpoint when any of these conditions fire:
+Five things call for a checkpoint:
 
-**Triggered by the user:**
-- User asks "where are we?" / "what's the status?" / "what's been done?"
-- User asks the agent to continue work after a pause
-- User says "remember to..." or "you forgot..."
-- User indicates the agent has drifted ("that's not right", "you said earlier...", "actually...")
-- User invokes this skill by name or by keyword (checkpoint, re-sync, refresh)
+- **Compaction.** The chat was summarized, or the user refers to a decision you have no record of.
+- **A night away.** The first prompt of a new day.
+- **A change of project or Mac.**
+- **A fact that turns out wrong.** A file holds what you did not expect, or the user corrects you.
+- **The principal asks where things stand,** or asks for a checkpoint by name.
 
-**Triggered by the agent's own self-monitoring:**
-- Before generating any time-interval claim ("N days ago", "yesterday", "last session", "this week")
-- Before quoting any project status from cached memory
-- After at least 10 minutes between user turns. The prompt hook says when: a
-  prompt that comes ten minutes or more after the last turn ended carries a note
-  naming that time and how long ago it was (since 5.3.14), because an agent
-  cannot perceive a pause, and after an idle compaction its summary reads as
-  current. Ten minutes is the default freshness boundary: long enough to avoid
-  checkpointing ordinary back-and-forth, short enough to catch another client
-  session changing shared state. Without the note (a harness without the hook),
-  any resume/continue phrasing after an apparent pause triggers the checkpoint.
-- After ~25 substantive tool calls, regardless of perceived need
-- When the model says or thinks "I don't recall" about a recent decision
-- When a file read reveals content the model didn't expect (state drift signal)
-- When the user references a decision the model has no record of (compaction signal)
-- When resuming work on a project after working on something else in the same session
-- When the shared coordination board changes or another root session becomes active
+Nothing else does: not a number of tool calls, a short pause, a request to go on or a new
+message. Reading the same records again with nothing changed takes the time the next step
+needs. A time interval or a project status that goes into a reply needs that one fact
+checked (binding rule 1), and no checkpoint.
 
 **Triggered automatically by lifecycle hooks:**
 
@@ -60,8 +46,8 @@ Invoke synthesis-checkpoint when any of these conditions fire:
   block at session start and after compaction (R1.2), and reports unread board
   messages. Treat that re-injection as the start of a checkpoint, not its end:
   the files it points to are the evidence.
-- UserPromptSubmit delivers board messages at the next prompt; a new message
-  from a peer working the same files is a coordination-drift trigger.
+- UserPromptSubmit delivers board messages at the next prompt. Read and answer them; a
+  message calls for no checkpoint.
 
 ## The Protocol
 
@@ -257,4 +243,4 @@ It is intentionally lightweight (~5 tool calls), intentionally codified (no vari
 - **Codified** — runs the same way every time, so users can recognize when it ran and when it didn't
 - **Visible** — users can spot when verification was skipped and intervene early
 
-This is the **NTP** of the Synthesis Project Management system: periodic, authoritative-source-driven, automatic.
+This is the **NTP** of the Synthesis Project Management system: authoritative-source-driven, automatic.

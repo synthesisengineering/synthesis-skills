@@ -730,6 +730,10 @@ def check(payload: dict, config: dict) -> str | None:
         problems.append(f'it asks the principal about a retry ("{retry}"). Their answer is always yes, so never ask: run `synthesis wait '
                         "checks <the pull request's or the run's address>`, which starts again each job GitHub had no machine for and needs no "
                         "code, or `gh run rerun <run> -R <owner/repository> --failed`, and tell them only what came of it.")
+    from synthesis import decisions
+    leave = "" if retry else decisions.reply_leave(reply, payload)
+    if leave:
+        problems.append(leave)
     files = unlinked_files(reply) if config.get("reply_file_links") else []
     if files:
         problems.append("files named without a clickable link: " + ", ".join(files[:6])

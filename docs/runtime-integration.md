@@ -1510,27 +1510,42 @@ A project with an end says at the top of its `CONTEXT.md` what a person can do o
 ships, its date and the closed list of steps. `synthesis/finish.py` reads it and holds the project's chats
 to it; the form and the working rules are in the project management skill's
 [finish-line.md](../skills/synthesis-project-management/references/finish-line.md). A project its index
-marks `bounded: false`, or lists as not active, is held to nothing, and an unattended run in a standing
-project is held to its own checklist.
+marks `bounded: false` is held to nothing. One with an end that the index lists as paused or completed is told
+at each prompt to do what the prompt asks and nothing else. An unattended run in a standing project is held to
+its own checklist.
 
 - **What stops a project:** three days in which no step closed (the number of open steps reached no new
   low) and nothing shipped, or its date. Who suggested a step is never asked. Tests, commits and reviews
   count for nothing.
+- **What hours of work do:** the time of every turn in the project's chats on that Mac adds up until a step
+  closes, something ships or the person answers. It stops nothing and asks the person nothing. Each 2.5 hours
+  that closed nothing send the chat back to its list once, with what to do: **Stop** at a turn's end, and
+  **PreToolUse** in a turn that runs on. For that, the moment of the next 2.5 hours is kept as the modification
+  time of one small file for each session. Where the guard lets a call go, the hook looks at that time once, and
+  past it holds this one call. A helper agent's call is never held for it, and no moment is kept for a project
+  that waits, is stopped, paused or completed.
 - **SessionStart** puts the line first in the brief: the day, the steps closed, what shipped, the next
   step, and the question to answer before each piece of work. A project with an end and no finish line is
   told to write one before anything else, with the form.
-- **UserPromptSubmit** keeps the last 12 prompts the person typed in the project's chats on that Mac,
+- **UserPromptSubmit** starts the turn's time and gives the turn the open steps and the rule in a few lines. It keeps
+  the last 12 prompts the person typed in the project's chats on that Mac,
   approval codes left out, for 14 days; a stopped project's chat is told what to do with the answer. A run's scheduled
   wake starts no turn while the run waits for the person's answer, unless mail waits for the session.
 - **Stop** sends a stopped project's reply back once when it does not bring the person the one message,
   which ends *Ship that, extend it, or end it?*; and once when the list grew or the date moved with no
-  word of theirs. It shows the person the project's line once a day, and when a step closed, something
-  shipped or the project stopped.
+  word of theirs. It shows the person the project's line once a day, when a step closed, something
+  shipped or the project stopped, and at each hour of work that closed nothing.
+- **The commit check** keeps tests from outgrowing the product, for a chat held to a project with an end. It counts
+  this user's commits on HEAD since the project started, merges left out, and what is staged: the lines added to
+  product code, and for tests the lines added less those taken out. A commit that adds tests is refused when they are
+  more than 200 lines ahead, with both numbers. Documents, data, configuration and generated files count for neither.
+  A commit that adds no test lines, net, always passes, and one that git cannot count in time passes with a note.
 - **`synthesis finish [<project>]`** prints the line for one project or for every active one, the stopped
   first, and is the only part that reads the network: the App Store, a GitHub release, a page. An address
   it cannot read is said, never taken for nothing shipped. `--said "<their words>"` lifts a stop, adds a
   step or moves the date, and only on words the person typed in that project's chats on that Mac.
-- **What it keeps** is one small file for each project in the board's `finish` folder. It grants nothing.
+- **What it keeps** is one small file for each project in the board's `finish` folder, and an empty one for each
+  running turn in `finish/turns`. It grants nothing.
 
 What a chat could still do to slip it is in [the open list](#what-remains-open).
 

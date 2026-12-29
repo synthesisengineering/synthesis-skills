@@ -237,7 +237,7 @@ def _window_note(harness: str, project: str) -> str:
     return sends.describe(window) if window else ""
 
 
-AWAY = 600  # seconds: the checkpoint skill's trigger, a pause of ten minutes or more
+AWAY = 600  # seconds: a pause after which what was in flight may have ended
 
 
 def _away_note(me, now=None) -> str:
@@ -412,8 +412,8 @@ def user_prompt_submit(payload):
         his = (not woke and not prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
                and approvals.typed_text(prompt).replace(approvals.CUT, "").strip())
         notes += [n for n in [his and _elsewhere_note(session_id, told)] if n]
-        if his and (harness == "dsh" or _sits_here(harness, record, turn)):
-            notes += [n for n in [finish.typed(session_id, approvals.typed_text(prompt))] if n]
+        seated = his and (harness == "dsh" or _sits_here(harness, record, turn))
+        notes += [n for n in [finish.prompted(session_id, approvals.typed_text(prompt) if seated else "")] if n]
         if his and _sits_here(harness, record, turn):
             from synthesis import update
             notes += [n for n in [update.offer(session_id)] if n]
@@ -529,6 +529,7 @@ def pre_tool_use(payload, began=None):
         raise
     finally:
         signal.signal(signal.SIGALRM, before)
+    reason = reason or _astray(payload)
     try:
         # A held call ran nothing: its records are undone and its grants go back. An answer later than this may reach a
         # harness after its 5 seconds, when it lets the call through, so then its records stand and its grants stay spent.
@@ -536,6 +537,22 @@ def pre_tool_use(payload, began=None):
     except Exception as exc:  # a record that cannot be written holds the call, and the answer still goes out
         reason = reason or f"synthesis guard could not record this call ({type(exc).__name__}: {exc}); blocked rather than allowed"
     return _emit("PreToolUse", deny=reason or "", context=tab_note) if reason or tab_note else 0
+
+
+def _astray(payload) -> str:
+    """Why one call of a turn that has worked for hours and closed nothing is held (`finish.running`), where the guard let it
+    go. Every other call pays for one look at a file's time. A helper agent's call is never held for it, and nothing that
+    fails here holds one."""
+    try:
+        from synthesis import paths
+        session_id = paths.session_id(payload)
+        if payload.get("agent_id") or paths.turn_moment(session_id).stat().st_mtime > time.time():
+            return ""
+        from synthesis import finish
+        said = finish.running(session_id)
+        return said and f"Nothing ran: {said} This call is held once, for that alone: made again, it runs."
+    except Exception:  # most often no moment is kept
+        return ""
 
 
 def _answer(allowed):
@@ -588,6 +605,8 @@ def stop(payload):
         if not reason:
             reason, note = autopilot.evaluate(payload, config)
             by = "autopilot" if reason else ""
+            if reason:
+                finish.running(paths.session_id(payload))  # the turn goes on, and its time with it
         line = "" if reason else finish.shown(paths.session_id(payload))
         if marker is not None and (by or marker.exists()):
             marker.parent.mkdir(parents=True, exist_ok=True)

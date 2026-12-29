@@ -895,6 +895,54 @@ def status_evidence(lines: list, settings, read) -> tuple:
                    "point at nothing. Give the table a column for evidence (`Evidence`), or write `unverified`" for path, count in noted.items()]
 
 
+# --- tests and product code, in a project with an end ---------------------------------------------
+ROOM = 200  # how many more lines of tests than of product code a project may add
+CODE = re.compile(r"(?i)\.(?:py|pyi|[cm]?[jt]sx?|vue|svelte|astro|swift|kts?|java|mm?|[ch]|cc|[ch]pp|cs|go|rs|rb|php|pl|lua|r|jl|dart|scala|"
+                  r"exs?|sh|bash|zsh|sql|html?|s?css|less|metal|applescript)$")
+TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|[^/]*Tests|e2e|specs?|fixtures)/|(?:^|/)(?:test_[^/]*|conftest\.\w+|[^/]*(?:_test|\.test|\.spec)\.\w+)$")
+MADE = re.compile(r"(?:^|/)(?:\.[^/]*|generated|__generated__|node_modules|vendor|third_party|Pods|DerivedData|dist|build|out)/|"  # by a program,
+                  r"(?:^|/)(?:\.[^/]*|setup\.py|Package\.swift|[^/]*(?:\.config|\.generated|\.min|_pb2|\.pb|\.g)\.\w+)$")  # or configuration
+
+
+def _weighed(stat: bytes) -> tuple:
+    """(lines of tests added less those taken out, lines of product code added) in what `git --numstat -z` printed. Taking
+    tests out counts, so that it brings a project back under the limit; documents, data and what `MADE` names count for neither."""
+    tests = product = 0
+    for row in stat.split(b"\0"):
+        more, less, path = (row.strip(b"\n").split(b"\t", 2) + [b"", b""])[:3]
+        name = os.fsdecode(path)
+        if not more.isdigit() or not CODE.search(name) or MADE.search(name):
+            continue
+        if TESTS.search(name):
+            tests += int(more) - int(less)
+        else:
+            product += int(more)
+    return tests, product
+
+
+def outgrown(session_id: str, deadline: float) -> str:
+    """Why a chat held to a project's finish line may not make this commit: it adds tests, and with them the tests this user
+    added to the repository since the project started are more than ROOM lines ahead of the product code. Projects went
+    round writing tests and then repairing them, and shipped nothing (December 28, 2026). A commit that adds no test lines,
+    net, always passes."""
+    from synthesis import finish
+    line = finish._mine(paths.codex_root(session_id) or session_id)[0] if session_id else None
+    if line is None or line.runs or not line.started:
+        return ""
+    stat = ["--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"]
+    tests, product = _weighed(git_bytes(["diff", "--cached", *stat], deadline))
+    if tests <= 0:
+        return ""
+    author = git_bytes(["var", "GIT_AUTHOR_IDENT"], deadline).decode("utf-8", "replace").partition(">")[0].rpartition("<")[2]
+    before = _weighed(git_bytes(["log", "--no-merges", "--format=", f"--since={line.started} 00:00", "--fixed-strings", f"--author=<{author}>",
+                                 *stat, "HEAD"], deadline))
+    tests, product = tests + before[0], product + before[1]
+    return "" if tests <= product + ROOM else (
+        f"tests outgrow the product: {tests:,} lines of tests against {product:,} lines of product code added here since {line.name} started on "
+        f"{finish.day(line.started)}. Take out the tests that no person's use of the product would miss, or fold cases into one table, then "
+        "commit again. A test earns its place when it fails for a fault a person would meet. A commit that adds no test lines, net, always passes.")
+
+
 def problems(config: dict, session_id: str, repo_root: str, message: str | None = None, now: datetime | None = None) -> tuple[list[str], list[str], str]:
     """(problems, notes, repository class) for the commit being made, or for its message."""
     deadline, policy, store = time.monotonic() + SECONDS, load_policy(config), paths.line_allowances()
@@ -938,6 +986,11 @@ def problems(config: dict, session_id: str, repo_root: str, message: str | None 
         problem = project.writer_conflict(changed, session_id, head, None, lambda args: git_bytes(args, deadline).decode("utf-8"))
         if problem:
             held.append(problem)
+    if not brought:
+        try:
+            held += filter(None, [outgrown(session_id, deadline)])
+        except Exception as exc:  # git was too slow for it, or there is no commit yet
+            noted.append(f"tests and product code could not be counted, so they were not compared ({exc})")
     return found + held, noted + ([note] if note else []), cls
 
 

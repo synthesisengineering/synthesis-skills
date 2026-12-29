@@ -6,10 +6,17 @@ kept word for word one heading level down. Between 2.0.0 and 2.8.2 the skill add
 references/session-transcripts.md, and moved no rule.
 
 Contents:
+- 2.9.1 to 2.10.0: no refresh by the clock or by the count
 - 2.8.2 to 2.9.0: SKILL.md; references/session-protocols.md; references/preserved.md; where the binding rules state the
   moved procedure; passages moved to keep W19's room; files unchanged
 - 1.22.0 to 2.0.0 (v5): the coverage check, the frontmatter before v5, the 1.22.0 SKILL.md and reference files, the
   scripts, the R1.5 scenarios and their tests
+
+## 2.9.1 to 2.10.0: no refresh by the clock or by the count
+
+Binding rule 3 and "Mandatory triggers" in [session-protocols.md](session-protocols.md) lose the refresh after an hour's
+pause and the one after about 25 tool calls. Every other trigger stays as it was. The old words are in
+[preserved.md](preserved.md#retired-in-2100-refreshes-by-the-clock-and-by-the-count).
 
 ## 2.8.2 to 2.9.0: the rewrite to the D8 standard
 

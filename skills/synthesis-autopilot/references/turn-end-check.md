@@ -54,7 +54,9 @@ paused:
   answers.
 
 The same facts hold an ordinary chat in that project, with no run at all
-(synthesis-project-management, `references/finish-line.md`).
+(synthesis-project-management, `references/finish-line.md`). Each two and a half
+hours of work that closed nothing send either back once, with what to do. A turn
+that runs on hears it from the tool hook, which holds one call.
 
 ## What bounds it
 

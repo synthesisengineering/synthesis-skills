@@ -83,8 +83,14 @@ question the principal asks of the work: is this something a person who uses the
 will notice and value, or busywork? Answer it before each piece of work, by naming the
 listed step it closes and what that person will notice. With no answer to both, don't do
 it. A project with an end and no finish line is told to write one before anything else.
-The principal sees the same line at a turn's end, once a day and whenever a step closed,
-something shipped or the project stopped.
+The principal sees the same line at a turn's end, once a day, whenever a step closed,
+something shipped or the project stopped, and at each hour of work that closed nothing.
+
+Every prompt then carries the open steps, by number and first words, and the rule in one
+line. Do what the prompt asks; else only a listed step. What turns up gets one line and
+no work. End by naming the step this turn closed, or say that none closed. Where every
+open step waits, none is left, or the index lists the project as paused or completed, do
+what the prompt asks and nothing else, then end the turn.
 
 ## What stops a project
 
@@ -95,6 +101,22 @@ Facts alone. Nobody is asked who suggested a step.
   answer. A list that fills as fast as it empties reaches no new low.
 - **The date has passed** with a step still open.
 - A project whose every open step carries `[wait: ...]` is brought up once.
+
+Hours of work stop nothing, and the principal is asked nothing for them. The time of every
+turn in the project's chats on this Mac adds up, whoever or whatever began it, and starts
+over when a step closes, something ships or the principal answers. Each two and a half
+hours that closed nothing send the chat back to its list, once:
+
+- **The first time**, stop that line of work, say in one line why the hours closed nothing,
+  choose the shortest way that closes the next step or ships the part that works, and do
+  that: not another check, rehearsal, review or record.
+- **From the second time on**, ship the part that works today. Put what blocks the rest as
+  indented parts under its step, and tell the principal in one line what ships and what is
+  left. No step is dropped.
+
+A chat hears it at a turn's end, or in the middle of a turn that runs for hours: one call is
+held with the same words, and runs when it is made again. A helper agent's call is never
+held for it, nor is a project that waits, is stopped or is paused.
 
 A stopped project starts nothing new. The chat reads what has shipped
 (`synthesis finish <project>`), and if the project is stopped still, ends its reply with
@@ -133,7 +155,18 @@ with the reason.
   not progress.
 - **Checks fit the risk.** Test what a step changed the way a person would meet it,
   rehearse an install once, then ship. More of either needs a named harm.
+- **Tests may not outgrow the product.** The commit check counts what you added to the
+  repository since the project started. A commit that adds tests is refused once they are
+  more than 200 lines ahead of the product code. Take out the tests that no person's use of
+  the product would miss, or fold cases into one table, then commit again: a test earns its
+  place when it fails for a fault a person would meet. A commit that adds no test lines,
+  net, always passes. Documents and data count for neither.
 - **What turns up** gets one line, not work ([backlog.md](backlog.md#what-turns-up-on-the-way)).
+- **Ask for no leave you would recommend.** A question that only asks the principal's
+  leave, with no code for them to type, goes back once, at a turn's end and on a question
+  card: do it, and say so in one line. Theirs to answer are a message in their name,
+  something public, money, an account or a permission, what can't be undone or changes
+  their own data in bulk, and a choice between outcomes. Then the question says which.
 - **When every step left waits** on someone, put all the principal's decisions in one ask,
   say what ships once they answer, and stop.
 - **All steps closed**: say what people can use now, close the project, and start nothing.

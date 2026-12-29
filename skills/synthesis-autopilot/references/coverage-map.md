@@ -328,6 +328,12 @@ arrive as fast as they close, change the plan", which a closed list answers.
 gains `Due:` and loses `Principal answer:`, and its `## Backlog count` section goes. When
 every item left waits on a person the run ends, where it used to look for other work.
 
+**2026-12-28 (5.1.0), hours that close nothing, and tests.** [plan-file.md](plan-file.md#the-list-is-closed) gains
+both: each two and a half hours of work that closed nothing send the chat back to its list, at a turn's end or in the
+middle of a turn, and the commit check holds tests to the size of the product. [turn-end-check.md](turn-end-check.md),
+[procedure.md](procedure.md) and [continuation.md](continuation.md) say so in a sentence each. Nothing was taken out, and
+the three days and the date stop a run as before.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

@@ -239,6 +239,13 @@ side-quest test, and gains the closed list and what to do with what turns up;
 [records-and-conventions.md](records-and-conventions.md) loses the passage on dated instances of a standing role. All
 of it is kept word for word, with the reason, in [preserved.md](preserved.md).
 
+## Changes in 4.2.0 (2026-12-28)
+
+Hours of work beside the three days. [finish-line.md](finish-line.md) gains what every prompt carries, what happens after
+each two and a half hours of work that closed nothing, at a turn's end and in the middle of a turn, the limit on tests,
+and the question that only asks leave. The three days and the date stay the only stops, and binding rule 15 stays as it
+was. No sentence was taken out: the one on when the principal sees the line gains the hours.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.
