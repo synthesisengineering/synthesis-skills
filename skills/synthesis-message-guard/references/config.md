@@ -53,7 +53,7 @@ the code of exactly that command.
 
 | Key | Meaning |
 |---|---|
-| `send_tools` | Extra tool-name globs to guard, beside the built-in Slack, Gmail, email, chat and draft patterns (`mcp__*slack*send_message*`, `mcp__*send_gmail_message*`, `mcp__*create_draft*`, `mcp__*__reply`, ...). A calendar create, update or delete listed here that names no attendees and sets notifications to `none` emails no one and goes without a code; every RSVP waits, whatever its notifications (2026-10-23), and so does a write that may take people off a meeting (the principal's ruling of 2026-12-02; "A change that takes guests off a meeting", below), and every delete but of holds the agent placed that the guard can show have no guests (his ruling of 2026-12-02; "Deleting a calendar event", below). |
+| `send_tools` | Extra tool-name globs to guard, beside the built-in Slack, Gmail, email, chat and draft patterns (`mcp__*slack*send_message*`, `mcp__*send_gmail_message*`, `mcp__*create_draft*`, `mcp__*__reply`, ...). A calendar create, update or delete listed here that names no attendees and sets notifications to `none` emails no one and goes without a code, and so does a new entry that names nobody, whatever its notifications (5.84.0); every RSVP waits, whatever its notifications (2026-10-23), and so does a write that may take people off a meeting (the principal's ruling of 2026-12-02; "A change that takes guests off a meeting", below), and every delete but of holds the agent placed that the guard can show have no guests (his ruling of 2026-12-02; "Deleting a calendar event", below). |
 | `forbidden_phrases` | The register scan: `[{"name", "pattern", "why", "case_sensitive"}]`. Patterns are Python regexes, matched case-insensitively unless `case_sensitive` is true. |
 | `message_format.allow_line_breaks_in_paragraphs` | Default false. True only for content whose line structure matters (an address block, poetry). Changes formatting only. |
 | `message_format.default_email_format` | Default `html`. `plain` lets every transport send plain text (still with whole paragraphs). |
@@ -961,6 +961,12 @@ as Node runs it. Replayed with the principal's config, the 992 calls went from 9
 wait; the renames typed from a name wait instead of being refused; and the PDF download, the export choice and a call
 saving evidence titled Saving pass. Tracking the REPL's bindings across calls is on the open list, with the sandbox as
 its lever.
+
+**What a REPL program can reach** (5.84.0). Until then every messaging app counted as in reach, so a Return in a file chooser
+waited as a message. Now a Return and a typed line break count as a send where this program or its title names a messaging app
+or site, or one of the last hour did, since the REPL binds a tab in one call and acts in another. Words typed and then
+submitted wait on any page where the title names a post. A program that clicks, types or presses keys and has no title runs
+nothing and goes back for one, asking nobody.
 
 **Whose eyes it reaches** (5.84.0). An upload and a form save wait only where someone else reads what they change: in a
 messaging app, on a messaging site, on a document site's page (Google Docs and Drive, Notion, Confluence and Jira,

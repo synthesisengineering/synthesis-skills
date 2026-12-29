@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-onboarding"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.13.6"
+  version: "3.13.7"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -51,7 +51,7 @@ to its source, resolving drift by synthesis merge in source rather than by overw
    entry for that version. Merge once CI passes.
 3. From a clean checkout of the merged default branch, run the release launcher the installed
    runtime carries, alone on the line with absolute paths; run so, it needs no code, while a
-   checkout's copy waits for the person's code ([release.md](references/release.md)):
+   checkout's copy goes back to you ([release.md](references/release.md)):
 
    ```bash
    ~/.synthesis/v5/bin/synthesis-release --repo-root <absolute checkout path> --dry-run

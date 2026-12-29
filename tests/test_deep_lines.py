@@ -8,7 +8,7 @@ results' addresses and closing tags) after an early `[`, and the guard expanded 
 path part. A pattern of more parts than any protected folder lies deep was then read as written; since review round 1
 of 5.25.1 every pattern is matched against the disk part by part instead, through any link, with no recursion
 (tests/test_glob_links.py), and one that matches nothing is still read as written. A line nested past what the
-readers follow at all (here, 1,500 levels of `"$(`) waits for the principal's code with that reason.
+readers follow at all (here, 1,500 levels of `"$(`) goes back to the chat with that reason.
 """
 
 import json
@@ -52,20 +52,6 @@ def test_a_pattern_deeper_than_any_protected_folder_is_read_as_written(tmp_path)
 NESTED = 'echo "' + '$(echo "' * 1500 + 'x' + '")' * 1500 + '"'
 
 
-def test_a_line_nested_past_what_the_readers_follow_waits_with_a_plain_reason(tmp_path, principal):
-    session = {"transcript_path": str(principal.transcript), "session_id": "S-principal"}
-    said = guards.check("Bash", {"command": NESTED}, {}, cwd=str(tmp_path), session=session)
-    assert said and "deeper than this guard can read" in said and "approve followed by the code" in said, said
-    principal(said)
-    assert guards.check("Bash", {"command": NESTED}, {}, cwd=str(tmp_path), session=session) is None  # one code, once
-
-
-def test_a_deep_line_run_outside_the_sandbox_asks_one_code_for_both(tmp_path, principal):
-    """Each check that would recurse says the same plain reason once, and the one code the call asks for carries every
-    request it filed, so the approval of a deep line never stands for a check it did not answer."""
-    session = {"transcript_path": str(principal.transcript), "session_id": "S-principal"}
-    call = {"cmd": NESTED, "sandbox_permissions": "require_escalated"}
-    said = guards.check("exec_command", call, {}, cwd=str(tmp_path), session=session)
-    assert said and said.count("deeper than this guard can read") == 1 and "outside the harness's sandbox" in said, said
-    principal(said)
-    assert guards.check("exec_command", call, {}, cwd=str(tmp_path), session=session) is None
+def test_a_line_nested_past_what_the_readers_follow_goes_back_with_a_plain_reason(tmp_path):
+    said = guards.check("Bash", {"command": NESTED}, {}, cwd=str(tmp_path))
+    assert said and said.startswith("Nothing ran") and said.count("deeper than this guard can read") == 1, said

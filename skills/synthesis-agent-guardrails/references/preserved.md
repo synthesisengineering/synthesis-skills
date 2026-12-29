@@ -656,3 +656,17 @@ SKILL.md, binding rule 6, its last sentence, since what the guard can't read no 
 ```text
 Text the guard can't read is judged on its raw words, and is never blocked when no guarded word is in it.
 ```
+
+Binding rule 2 and deploys.md named every push into a site's repository a deploy, held a script too large to read, and asked
+about a push whose repository a variable names. Only the branch a site deploys from publishes it, and what can't be read goes
+back to the chat. The old words:
+
+```text
+A deploy is a build deploy (`wrangler pages deploy` and the like) or any push into a repository that deploys on push, however the push names it (2025-12-22, 2026-08-30).
+
+  sure from the text. An alias is read for what its value runs, and a script past the 256 KB the guard reads is held,
+  since what it runs cannot be told.
+- A push whose repository is named by a variable (`git -C $r push` in a loop,
+  `cd $DIR && git push`) while any push-deploy repository is configured: the guard can't
+  tell which repository it is, so it asks.
+```

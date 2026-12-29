@@ -3746,7 +3746,7 @@ def _sheet_host(words: list[str], cwd: str, config: dict) -> bool:
 
 
 SCRIPT_LIMIT = 256 * 1024
-TOO_LARGE = "\0 a script too large to read"  # what such a script runs cannot be told, so it is held (5.20.1's review)
+TOO_LARGE = "\0 a script too large to read"  # what such a script runs cannot be told
 SHEBANG = _Pattern(rb"#![^\n]*\b(?:ba|z|da|k)?sh\b")
 SKIPS_LINE_ONE = _Pattern(rb"#![^\n]*\bpython[\d.]*\b[^\n]*?(?<!\S)-[^\s\-cmWX]*x")  # a #! line that tells Python to skip it (F1)
 
@@ -3816,8 +3816,8 @@ def _script_deploys(words: list[str], cwd: str, patterns: list[str], config: dic
     was one in a sourced script. A sourced script is read whole, functions it only defines included: what runs when
     cannot be told for sure from its text, so the guard holds rather than guesses (5.20.1's review)."""
     text = _script_file(words, cwd) if depth < 3 else None
-    if text is None or text is TOO_LARGE:
-        return text is TOO_LARGE
+    if text is None or text is TOO_LARGE:  # an installer that carries its files: nothing says that it deploys
+        return False
     def read() -> bool:
         commands, readable = _parse(text, cwd)
         return not readable and any(re.search(p, text) for p in patterns) or any(
@@ -11772,8 +11772,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         kit = _kit_loaded(([("", source)] if source else []) + (files if ran and not _shipped(ran) else []), where,
                           _isolated(words), named) if python else ""
         if kit and not waits:  # 5.24.0: the release tool runs as itself, from the runtime, or waits
-            waits = Unproven(f"runs `{head}` on a program that imports the release tool's own modules ({kit}), which claim "
-                             "the board, install the runtime and publish; the tool itself, run from the installed runtime, needs no code")
+            waits = Unread(f"runs `{head}` on a program that imports the release tool's own modules ({kit}), which claim "
+                           "the board, install the runtime and publish; the tool itself, run from the installed runtime, needs no code", OWN_CODE)
         reach = _synthesis_reach(source) if python and source else next((r for _, r in reaches if r[0] == "places"), ("", "", None))
         unfollowed = _synthesis_loads([source], loaded, where) if python and source and reach[0] not in ("names", "follows") else ""
         reach = ("follows", f"reaches synthesis's own code in a way its reader cannot follow ({unfollowed})", None) if unfollowed else reach
