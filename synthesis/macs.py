@@ -201,7 +201,7 @@ def route(to: str, sender: str, text: str = "") -> tuple:
         seats = [s for s in board.sessions() if s.session != sender]
         if whole:
             from synthesis import assignments
-            if any(f"project:{s.project}" == address and s.reachable for s in seats) or (
+            if any(f"project:{s.project}" == address and s.awake for s in seats) or (
                     (paths.board() / "assignments").is_dir() and assignments.matches(sender, address, text)):
                 return address, None  # a tracked assignment and its receipt stay on one board
             known = [o for o in known if time.time() - o["at"] < board.STALE_SECONDS]
@@ -531,7 +531,7 @@ def _deliver(own: dict, message_id: str, message: dict) -> dict:
             if not any(s.project == name for s in seats) and project.find(name) is None:
                 return {"failed": f"no project named {name} is on {own['name']}"}
             board._post(to, {**data, "to": to, "durable": True}, message_id)
-            return {"how": "; ".join(f"{s.short}: {_brought(s, sender, data, watched)}" for s in live) or
+            return {"how": "; ".join(f"{s.short}: {_brought(s, sender, data, watched)}" for s in seats if s.project == name and s.awake) or
                     f"no chat is on {name} there now, so it is kept for the next one"}
         if len(live) > 1:
             return {"failed": f"{len(live)} chats there work on {name}. Address one: " + ", ".join(f"{s.short}@{own['name']}" for s in live[:20])}

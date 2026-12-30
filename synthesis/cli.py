@@ -219,7 +219,7 @@ def cmd_msg(args) -> int:
            else f"no session is bound to {name} now: it is kept for the next one that runs `synthesis resume {name}`")
     if args.wake and not reached:  # a kept message names no one session: each live session on the project is nudged, once
         how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or nudged(s)}" for s in board.sessions()
-                       if s.project == name and s.reachable and s.session != me)
+                       if s.project == name and s.awake and s.session != me)
     print(f"sent to {args.to}: {how}" + ("" if reached else macs.elsewhere(to)))
     if posted.get("assignment"):
         print(f"Assignment receipt {sent.name} in {args.to}.")

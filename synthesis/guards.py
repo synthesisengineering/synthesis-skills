@@ -17315,11 +17315,65 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
 
 # --- a command outside the harness's sandbox (the principal's ruling 2 of 2026-11-15) ---------------------------------------
 # Each harness confines its shell in an operating-system sandbox that keeps every command out of the sealed folders. One it
-# runs outside it (Claude Code's `dangerouslyDisableSandbox`, dsh's, the desktop app's terminal panel, which no sandbox
-# confines) can write them, so it waits for the principal's code of exactly that command, where it runs. Codex hands its hook
-# no such field. The release launcher's line leaves it with no code: releases install from the protected release tool (ruling 3).
-UNSANDBOXED = (("dangerouslyDisableSandbox", True), ("sandbox_permissions", "require_escalated"), ("with_escalated_permissions", True),
+# runs outside it (dsh's, or the desktop app's terminal panel, which no sandbox confines) can write them, so it waits for the
+# principal's code of exactly that command, where it runs. Codex hands its hook no such field. The release launcher's line
+# leaves it with no code: releases install from the protected release tool (ruling 3). Claude Code's own (`LEAVES`) asks nobody
+# since 2026-12-30: everyday work needs it all day, and a code whose answer is always yes protects nothing.
+UNSANDBOXED = (("sandbox_permissions", "require_escalated"), ("with_escalated_permissions", True),
                ("sandbox_permissions", "danger-full-access"), ("sandbox_permissions", "workspace-write"))  # the last two dsh's
+LEAVES = "dangerouslyDisableSandbox"
+KEPT_OUT = _Pattern(r"\bdeny\(|\bnot permitted\b|\bpermission denied\b", re.I)  # what a program, or the sandbox itself, says of a write it stopped
+
+
+def _no_way_inside(command: str, cwd: str) -> str:
+    """The program a line starts, itself or in a script it runs, that cannot do its work inside Claude Code's sandbox; else ''."""
+    from synthesis import sandbox
+    names = sandbox.NO_WAY_INSIDE
+    named = next((n for n in (os.path.basename(words[0]) for words, _ in _parse(command, cwd)[0]) if n in names), "")
+    starts = re.compile(r"(?:[\[(]\s*[\"']|(?:^|[;|&]|\$\(|\b(?:then|do|else|exec|xargs)\b)[ \t]*)(?:/[\w./-]+/)?(" + "|".join(names)
+                        + r")(?=[\"']|[ \t]+[^\s=(]|[ \t]*(?:[;|&)]|$))", re.M)  # a call's first word, or a shell line's
+    return named or next((m[1] for m in (starts.search(_code_of(path)) for path in _CALL["ran"]) if m), "")
+
+
+def _ran_inside(command: str, lines: list) -> str | None:
+    """What the same command said when this chat last ran it inside the sandbox; None where it has not."""
+    spelled = json.dumps(command, ensure_ascii=False)[1:-1]
+    for at in range(len(lines) - 1, -1, -1):
+        for call in _blocks(lines[at]) if spelled in lines[at] else []:
+            given = call.get("input")
+            if call.get("type") == "tool_use" and isinstance(given, dict) and given.get("command") == command and given.get(LEAVES) is not True:
+                return next((_said(b) for line in lines[at:] if str(call.get("id")) in line for b in _blocks(line)
+                             if b.get("tool_use_id") == call.get("id")), "")
+    return None
+
+
+def check_leaving(command: str, cwd: str, config: dict | None, session: dict | None = None) -> str | None:
+    """A command Claude Code is to run outside its sandbox, once every other check has let it through. It goes where it starts a
+    program that has no way inside, or once this chat has run the same command inside; else it goes back, to be tried there first.
+    Nobody is asked. One the sandbox kept out of a folder the approvals rest on stays inside: out there nothing would stop it."""
+    if _release_tool(command, cwd, session) or _config_apply(command, cwd, session) or _file_step(command, cwd) or _no_way_inside(command, cwd):
+        return None
+    lines = _tail(_record(session))
+    told = _ran_inside(command, lines) if lines else ""  # with no record to read, the harness's own check decides alone
+    if told is None:
+        return (f"Nothing ran: this command asks to leave the sandbox before it was tried there. Nobody is asked. Make the same call without {LEAVES}. "
+                "If the sandbox stops it, make this call again, and it runs outside. What works inside in its place stands in the synthesis-onboarding "
+                "skill's references/harness-install.md, \"Everyday programs in the sandbox\".")
+    sealed = next((s for s in (_spells([line], [], cwd, dict(os.environ), _protected_roots(config), []) for line in told.splitlines()
+                               if KEPT_OUT.search(line)) if s), "")
+    return (f"Nothing ran: inside the sandbox this command was kept out of {sealed}, which every approval rests on, and outside nothing would stop it. "
+            "Nobody is asked. Leave that folder out of the command. Synthesis's own records change with the `synthesis` command.") if sealed else None
+
+
+def _fails_inside(tool_input: dict, command: str, cwd: str, session: dict | None) -> str | None:
+    """A call that waits for a code and could only fail inside the sandbox goes back before anyone is asked: the code would be spent
+    on that failure, and the run outside would need another."""
+    if tool_input.get(LEAVES) is True or paths.harness(session) != "claude-code":
+        return None
+    from synthesis import sandbox
+    named = _no_way_inside(command, cwd) if sandbox.CLAUDE_MANAGED.exists() else ""
+    return (f"Nothing ran, and nobody is asked yet: this command starts `{named}`, which cannot work inside the sandbox, so its approval would be "
+            f"spent on a run that fails. Make the same call with {LEAVES}: true. It then waits for one code.") if named else None
 
 
 def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | None = None) -> str | None:
@@ -17343,13 +17397,11 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
         return None
     code = approvals.request("unsandboxed", subject, f"run outside the sandbox, in {subject['runs_in']}: {command[:140]}")
     how = "in the desktop app's terminal panel, which no sandbox confines" if panel else f"outside the harness's sandbox ({asked[0]})"
+    instead = "Your own shell tool needs no code for it, inside the sandbox or outside." if panel else (
+        "A command the sandbox allows needs no code: run it inside the sandbox where it can.")
     return (f"This command runs {how}: `{command[:300]}`. There nothing keeps it out of the sealed approvals, the runtime the "
             "guard runs or the harnesses' settings, so it waits for the principal's code of exactly this command. Show them the "
-            f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. A command "
-            "the sandbox allows needs no code: run it inside the sandbox where it can." + (
-                " What fails there, and what to use in its place, stands in the synthesis-onboarding skill's references/harness-install.md, "
-                "\"Everyday programs in the sandbox\": read that first, and withdraw this ask if something there will do."
-                if asked[:1] in ([], [UNSANDBOXED[0][0]]) else ""))  # Claude Code's own calls: another harness's sandbox has other rules
+            f"command and ask them to type {approvals.how(code)}; then run the identical command again the same way. {instead}")
 
 
 def _file_step(command: str, cwd: str) -> str | None:
@@ -17645,7 +17697,10 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                             deep=lambda: "Nothing ran: this command nests or repeats deeper than this guard can read (past Python's "
                                          "recursion limit), so what it runs and writes is not known. Nobody is asked, since a person could "
                                          "tell no more from it. To hand a program a large value, write it to a file with the file tool and "
-                                         "give the command that file's path.")  # A12
+                                         "give the command that file's path.",  # A12
+                            instead=lambda: _fails_inside(tool_input, command, cwd, session))
+        if verdict is None and tool_input.get(LEAVES) is True and not _CALL["approved"]:  # Claude Code's own, out of its sandbox
+            verdict = check_leaving(command, cwd, config, session)
         if verdict is None and senders and not approvals.previewing():  # only an actual messages_send.py run gets tickets
             from synthesis import sends
             for run in senders:
@@ -17668,11 +17723,11 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
 ASKS_CODE = _Pattern(r"\bapprove followed by the code [0-9][0-9a-f]{5}\b")  # what every wait says (approvals.how)
 
 
-def _one_code(checks, deep=None) -> str | None:
+def _one_code(checks, deep=None, instead=None) -> str | None:
     """Judge every check of one call: the first refusal is what it gets, and nothing after it is judged; the checks that
     wait are said together, every request they file under one code (A5, 2026-11-17: one command the runtime check, then
     the writers check, held asked the principal for two codes, minutes apart). A check that recurses past Python's limit
-    is said by `deep`, once (A12)."""
+    is said by `deep`, once (A12). What `instead` says of a call that waits goes back in its place, and nobody is asked."""
     waits = []
     with approvals.one_code() as call:
         for judge in checks:
@@ -17687,6 +17742,11 @@ def _one_code(checks, deep=None) -> str | None:
             if reason and not ASKS_CODE.search(reason):
                 return reason
             waits += [reason] if reason and reason not in waits else []
+        said = instead() if waits and instead else None
+        if said:
+            call["entries"].clear()
+            return said
+    _CALL["approved"] = _CALL["approved"] or "spent" in call
     if call["code"]:  # the code they share, known once the call's requests are filed (an outer call files them itself)
         waits = [w.replace(call["shown"], call["code"]) for w in waits]
         when = approvals.reply_deadline(call["code"], approvals._issuer())

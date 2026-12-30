@@ -4,6 +4,21 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.85.0] - 2026-12-30
+
+In Claude Code's sandbox macOS itself keeps every command out of the folders your approvals rest on. Many everyday programs cannot work inside it, though, and each command that had to leave it waited for your code. On a working Mac that would have been all day, for an answer that was always yes. From this release on it asks nobody.
+
+### Changed
+
+- A command that leaves Claude Code's sandbox no longer waits for your code. It runs outside when it starts a program that has no way to work inside (`open`, `osascript`, `ssh`, `launchctl`, `docker`, Xcode's tools and others), or once the chat has run the same command inside. Any other goes back to the chat, to be tried inside first, and nobody is asked. One that the sandbox kept out of the folders your approvals rest on stays inside. Every other rule judges a command outside as it does inside: a message, a deploy or a deletion still waits for your code. What this gives up: outside the sandbox only the guard's own reading of a command, and Claude Code's own check, protect those folders, as on a Mac that has no sandbox.
+- Claude Code's administrator file no longer holds the rule that made Claude Code itself ask you about each such command. A Mac that already has the file needs the new one: [The guard's sandbox](skills/synthesis-onboarding/references/harness-install.md) has the steps.
+- Your approval is not spent on a run that the sandbox stops. A command that waits for your code and cannot work inside goes back to the chat before you are asked, so one code covers it.
+- A chat is told at its start which programs have to run outside the sandbox.
+
+### Fixed
+
+- A message reaches a Claude Code chat that has been quiet for more than eight hours, and wakes it, as long as its app is open. Until now it was refused as if the chat were gone, and a message kept for the chat's project woke nobody.
+
 ## [5.84.0] - 2026-12-28
 
 Chats worked for days in circles: they checked their own checks, fixed what only their tests had found, and asked you for approvals whose answer was always yes. Synthesis's own rules had asked for much of it. From this release on a chat that closes nothing is sent back to ship what works, and it asks you only what is yours to decide.

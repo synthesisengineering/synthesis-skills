@@ -90,7 +90,7 @@ def test_claude_codes_managed_settings_are_the_design_notes_file(mac):
                     "filesystem": {"allowWrite": ["~/workspaces", "~/.Trash", *DESIGN_WRITES],  # named, as Codex's profile names them
                                    "denyWrite": ["~/.claude/projects", "~/Library/Application Support/Claude/local-agent-mode-sessions",
                                                  "~/Library/Application Support/Claude/claude-code"]}},
-        "permissions": {"deny": DESIGN_DENY, "ask": ["Bash(dangerouslyDisableSandbox:true)"]}}
+        "permissions": {"deny": DESIGN_DENY}}  # and no ask rule: in auto mode it asked for each command that left (2026-12-30)
     assert json.loads(sandbox.expected("claude")) == sandbox.claude_managed()
     for host in sandbox.claude_managed()["sandbox"]["network"]["allowedDomains"]:  # a `*` anywhere but first matches nothing
         assert re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+", host), host

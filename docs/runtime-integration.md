@@ -285,12 +285,13 @@ places a session keeps its own records in (`paths.WRITABLE`).
   sandbox with no second code, as the release launcher’s does.
 - **A process that cannot write the sealed folder spends nothing**: `consume`, `void`,
   `alone` and `answered` raise `approvals.Sealed`, naming the folder.
-- **A command outside the sandbox** (Claude Code's `dangerouslyDisableSandbox`, DeepSeek
-  Harness's `sandbox_permissions`, the desktop app's terminal panel) waits for the principal's
-  code of exactly that command, where it runs; the release launcher's own line leaves the
-  sandbox with no code. For Claude Code the hold names the list of
-  [what works inside its sandbox](../skills/synthesis-onboarding/references/harness-install.md#everyday-programs-in-the-sandbox)
-  (5.81.0). In Codex the hook is not told: see the next item.
+- **A command outside the sandbox** by DeepSeek Harness's `sandbox_permissions` or in the
+  desktop app's terminal panel waits for the principal's code of exactly that command, where it
+  runs; the release launcher's own line leaves the sandbox with no code. Claude Code's
+  (`dangerouslyDisableSandbox`) asks nobody (5.85.0): it goes out when it starts a program that
+  has no way inside, or once the chat has run the same command inside, and otherwise goes back to
+  be tried there ([which programs, and what works inside](../skills/synthesis-onboarding/references/harness-install.md#everyday-programs-in-the-sandbox)).
+  In Codex the hook is not told: see the next item.
 - **What Codex hands its hook of a shell call** is the command and the folder it runs in,
   nothing else (`pre_tool_use_payload` and `pre_tool_use_cwd` in its `exec_command.rs`, read at
   0.180 on December 24, 2026). It never says that the call asks to leave the sandbox

@@ -5717,6 +5717,15 @@ PLUGIN_BUDGET += 130 + 86 + 77 + 72 + 53 + 19 + 6 + 4 - 2
 CORE_BUDGET += 114 + 15 + 4 + 3 + 1 + 1 - 3
 PLUGIN_BUDGET += 114 + 15 + 4 + 3 + 1 + 1
 
+# 5.85.0 A command that leaves Claude Code's sandbox asks nobody, and mail reaches a chat that was quiet for long (2026-12-30): with a
+# code for each, a day's ordinary work in the sandbox would have asked the principal all day. CORE, 92 more. guards.py 60: what leaves
+# (check_leaving 18, _no_way_inside 9, _ran_inside 11, LEAVES and KEPT_OUT 2), a call that would spend its approval on a run the sandbox
+# stops (_fails_inside 10, _one_code 5, _check 4), 8 blank lines and a comment, less 8 of check_unsandboxed. sandbox.py 15: the programs
+# with no way inside 10 (where ASK 1 is gone) and what a chat is told of them at its start (leaving_note 5, 2 blank lines, one line fewer
+# above them). board.py 6 (awake), wait.py 6 (watched 4, 2 blank lines), hook.py 3 (session_start) and approvals.py 2 (consume).
+CORE_BUDGET += 60 + 15 + 6 + 6 + 3 + 2
+PLUGIN_BUDGET += 60 + 15 + 6 + 6 + 3 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

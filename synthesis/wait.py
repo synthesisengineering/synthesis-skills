@@ -145,6 +145,12 @@ def _idle(session_id: str) -> Path:
     return paths.state() / "idle" / board._session_file(session_id).name
 
 
+def watched(session_id: str) -> bool:
+    """Whether the watcher an idle Claude Code chat left still runs: a message wakes that chat however long it has been quiet."""
+    pid = paths.read_json(_idle(session_id)).get("pid")
+    return bool(pid) and _alive(int(pid))
+
+
 def idle(session_id: str, opened: bool = False, every: float = 15.0, settle: float = 2.0) -> int:
     """Wait beside an idle Claude Code chat for a wake, since no command wakes one from outside: the background half of its turn's
     end, and of its start where its app has just `opened` it (hooks.json, `asyncRewake`), whose exit of 2 wakes it with what stands

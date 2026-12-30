@@ -424,9 +424,10 @@ def test_a_preview_in_codex_asks_for_nothing_the_call_itself_never_waits_for(tmp
     assert code(guards.check("Bash", {"command": deploy["cmd"]}, {}, str(tmp_path), session)) == code(said)
     assert "Withdrawn" in shown(line.replace("approvals review", "approvals withdraw"), session) and not approvals.pending()
     claude = {"session_id": "S-claude", "transcript_path": str(tmp_path / "chat.jsonl")}  # Claude Code hands the whole call over
+    (tmp_path / "chat.jsonl").write_text("{}\n")
     given = {"command": asked["cmd"], "dangerouslyDisableSandbox": True}
     said = shown(prepare(tmp_path, claude, dict(NOTE, tool="Bash", input=given)), claude)
-    assert "outside the harness's sandbox" in said and code(guards.check("Bash", given, {}, session=claude)) == code(said)
+    assert guards.check("Bash", given, {}, session=claude) in said and "tried there" in said and not approvals.pending()
 
 
 @pytest.mark.parametrize("key", ["input", "code"])

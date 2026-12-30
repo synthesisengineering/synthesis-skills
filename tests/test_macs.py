@@ -519,6 +519,19 @@ def test_an_idle_claude_code_chat_is_woken_by_its_own_watcher(idle_chat, capsys)
     assert not board._wake(ASKER).exists() and wait.unread(ASKER)
 
 
+def test_a_chat_quiet_for_long_gets_its_message_and_wakes_while_its_watcher_runs(idle_chat, capsys):
+    """2026-12-30: an open chat had been quiet for over eight hours. A message to it was refused, and one kept for its project woke nobody."""
+    then = time.time() - 9 * 3600
+    for to in (board.short_name(ASKER), "project:alpha"):
+        board.save(board.Session(ASKER, harness="claude-code", project="alpha", prompted=then - 60, ended=then, seen=then))
+        thread, ended = watcher(ASKER)
+        assert cli.main(["--session", OTHER, "msg", to, f"Wake up, {to}.", "--wake"]) == 0 and "woken through its own harness" in capsys.readouterr().out
+        thread.join(5)
+        assert ended == [2]
+    paths.remove(wait._idle(ASKER))
+    assert cli.main(["--session", OTHER, "msg", board.short_name(ASKER), "Are you there?"]) == 1 and "stale" in capsys.readouterr().err
+
+
 def test_a_wake_that_comes_while_the_chat_works_is_taken_at_that_turns_end(idle_chat, capsys):
     paths.write_json(wait._idle(ASKER), {"woke": time.time()})  # the turn its watcher began, which no prompt was recorded for
     board.message(ASKER, OTHER, "During the turn.")
