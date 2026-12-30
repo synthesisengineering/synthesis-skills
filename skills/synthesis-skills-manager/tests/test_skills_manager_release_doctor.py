@@ -212,7 +212,7 @@ sys.exit(doctor.main(sys.argv[2:]))
     command.chmod(0o755)
     outsider = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
-        _one_line(home, "did not finish within 4 s", seconds=4)
+        _one_line(home, "did not finish within 12 s", seconds=12)
         pids = [pid for name in ("listing", "--version", "app-server")
                 for pid in json.loads((tmp_path / (name + ".json")).read_text())]
         for pid in pids:

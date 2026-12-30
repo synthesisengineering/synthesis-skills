@@ -146,9 +146,10 @@ def _idle(session_id: str) -> Path:
 
 
 def watched(session_id: str) -> bool:
-    """Whether the watcher an idle Claude Code chat left still runs: a message wakes that chat however long it has been quiet."""
-    pid = paths.read_json(_idle(session_id)).get("pid")
-    return bool(pid) and _alive(int(pid))
+    """Whether a message wakes a Claude Code chat however long it has been quiet: the watcher it left runs, or began the turn it is in."""
+    mark, seat = paths.read_json(_idle(session_id)), board.load(session_id)
+    pid, woke = mark.get("pid"), mark.get("woke", 0)
+    return bool(pid) and _alive(int(pid)) or bool(seat) and seat.ended < woke > time.time() - board.STALE_SECONDS
 
 
 def idle(session_id: str, opened: bool = False, every: float = 15.0, settle: float = 2.0) -> int:

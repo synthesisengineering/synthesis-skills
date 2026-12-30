@@ -181,6 +181,7 @@ def test_the_code_binds_the_install_and_the_hook_only_checks_it(world, tmp_path)
     assert "synthesis runtime" in reason and str(world["folder"]) in reason
     world["approve"](reason)
     assert _verdict(world, line) is None and _verdict(world, line) is None  # checked, not spent
+    assert _verdict(world, {"command": line, "dangerouslyDisableSandbox": True}) is None  # the only place it can work where the sandbox stands
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     assert _verdict(world, line, where=elsewhere) is None  # the same install from another folder

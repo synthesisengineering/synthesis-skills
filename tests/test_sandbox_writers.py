@@ -70,13 +70,13 @@ def test_the_launchers_settings_line_outside_the_sandbox_needs_only_the_code_of_
     line = f"{launcher} config apply {settings}"
     principal.transcript.write_text("{}\n")
     session = {"session_id": "S-principal", "transcript_path": str(principal.transcript)}
-    stopped = "before it was tried there" if "dangerouslyDisableSandbox" in flag else "type approve followed by the code"
-    call = {"command": line, **flag}
-    assert stopped in guards.check("Bash", call, {}, str(tmp_path), session)  # no change approved yet
+    call, asked = {"command": line, **flag}, "sandbox_permissions" in flag
+    said = guards.check("Bash", call, {}, str(tmp_path), session)  # no change approved yet: the command itself says how to approve it
+    assert "type approve followed by the code" in said if asked else said is None
     principal(_cli("config", "apply", str(settings)).stdout)
     assert guards.check("Bash", call, {}, str(tmp_path), session) is None
     other = {"command": f"synthesis config apply {settings}", **flag}  # a `synthesis` the guard cannot place
-    assert stopped in guards.check("Bash", other, {}, str(tmp_path), session)
+    assert bool(guards.check("Bash", other, {}, str(tmp_path), session)) is asked
 
 
 # --- an MCP tool that writes a file (design 4.5) ---------------------------------------------------------------------

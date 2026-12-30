@@ -289,8 +289,9 @@ places a session keeps its own records in (`paths.WRITABLE`).
   desktop app's terminal panel waits for the principal's code of exactly that command, where it
   runs; the release launcher's own line leaves the sandbox with no code. Claude Code's
   (`dangerouslyDisableSandbox`) asks nobody (5.85.0): it goes out when it starts a program that
-  has no way inside, or once the chat has run the same command inside, and otherwise goes back to
-  be tried there ([which programs, and what works inside](../skills/synthesis-onboarding/references/harness-install.md#everyday-programs-in-the-sandbox)).
+  has no way inside, synthesis's own among them, or once the chat has run the same command
+  inside, and otherwise goes back to be tried there ([which programs, and what works inside](../skills/synthesis-onboarding/references/harness-install.md#everyday-programs-in-the-sandbox)).
+  One that needs a code for another reason runs outside, on that one code.
   In Codex the hook is not told: see the next item.
 - **What Codex hands its hook of a shell call** is the command and the folder it runs in,
   nothing else (`pre_tool_use_payload` and `pre_tool_use_cwd` in its `exec_command.rs`, read at

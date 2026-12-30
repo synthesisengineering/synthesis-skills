@@ -61,7 +61,8 @@ NO_WAY_INSIDE = ("ps top crontab traceroute "  # set-uid programs, which it does
                  "fileproviderctl shortcuts "  # a service of macOS
                  "open osascript launchctl docker ollama "  # another program that acts for them
                  "swift xcrun xcodebuild sandbox-exec "  # a sandbox, or services, of their own
-                 "gcloud gsutil bq aws az").split()  # a saved sign-in it hides
+                 "gcloud gsutil bq aws az "  # a saved sign-in it hides
+                 "claude codex muse").split()  # an agent, whose own records the seal keeps from a shell
 # What everyday programs lacked in Claude Code's sandbox in the pilot of 2026-12-25: the code hosts by name; the service `gh`, a Go program, has macOS check a certificate with (this key opens it);
 # and the one `pgrep` reads the process list from, since `ps` does not start there. None of them writes a file for the shell. Data can
 # leave by the hosts and, as Claude Code's documentation warns, by the certificate service: the seal keeps writes out, not data in.
@@ -157,8 +158,9 @@ def claude_managed() -> dict:
 def leaving_note() -> str:
     """What a Claude Code chat is told at its start where the sandbox stands: which commands to run outside it, and when."""
     return ("Shell commands here run inside a sandbox. One that starts any of these has no way inside, so make it with dangerouslyDisableSandbox: true "
-            f"the first time: {', '.join(NO_WAY_INSIDE)}. Run any other inside first, and only if the sandbox stops it, make the same call with that "
-            "flag. Neither asks anyone for a code.") if CLAUDE_MANAGED.exists() else ""
+            f"the first time: {', '.join(NO_WAY_INSIDE)}, `synthesis handoff`, `synthesis sessions`. Run any other inside first, and only if the "
+            "sandbox stops it, make the same call with that flag. Neither asks anyone for a code. What the guard holds for a code runs outside too."
+            ) if CLAUDE_MANAGED.exists() else ""
 
 
 def codex_rules() -> list:

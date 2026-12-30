@@ -5718,13 +5718,13 @@ CORE_BUDGET += 114 + 15 + 4 + 3 + 1 + 1 - 3
 PLUGIN_BUDGET += 114 + 15 + 4 + 3 + 1 + 1
 
 # 5.85.0 A command that leaves Claude Code's sandbox asks nobody, and mail reaches a chat that was quiet for long (2026-12-30): with a
-# code for each, a day's ordinary work in the sandbox would have asked the principal all day. CORE, 92 more. guards.py 60: what leaves
-# (check_leaving 18, _no_way_inside 9, _ran_inside 11, LEAVES and KEPT_OUT 2), a call that would spend its approval on a run the sandbox
-# stops (_fails_inside 10, _one_code 5, _check 4), 8 blank lines and a comment, less 8 of check_unsandboxed. sandbox.py 15: the programs
-# with no way inside 10 (where ASK 1 is gone) and what a chat is told of them at its start (leaving_note 5, 2 blank lines, one line fewer
-# above them). board.py 6 (awake), wait.py 6 (watched 4, 2 blank lines), hook.py 3 (session_start) and approvals.py 2 (consume).
-CORE_BUDGET += 60 + 15 + 6 + 6 + 3 + 2
-PLUGIN_BUDGET += 60 + 15 + 6 + 6 + 3 + 2
+# code for each, a day's ordinary work in the sandbox would have asked the principal all day. CORE, 121 more. guards.py 86: what leaves
+# (check_leaving 25, _no_way_inside 11, _synthesis_runs 6, _ran_inside 10, LEAVES and KEPT_OUT 2), what needs a code runs outside, on that
+# one (_held_inside 8, _asks_outside 5, _one_code 6, _check 3), 12 blank lines and a comment, less 3 of check_unsandboxed. sandbox.py 17:
+# the programs with no way inside 11 (where ASK 1 is gone) and what a chat is told of them at its start (leaving_note 6, 2 blank lines, one
+# line fewer above them). board.py 6 (awake), wait.py 7 (watched 5, 2 blank lines), hook.py 3 (session_start) and approvals.py 2 (consume).
+CORE_BUDGET += 86 + 17 + 6 + 7 + 3 + 2
+PLUGIN_BUDGET += 86 + 17 + 6 + 7 + 3 + 2
 
 
 def test_core_stays_within_its_budget():

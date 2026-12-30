@@ -460,7 +460,7 @@ def chat(principal, tmp_path):
             rows = ({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"toolu_{len(command)}", "name": "Bash", "input": {"command": command}}]}},
                     {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"toolu_{len(command)}", "content": said}]}})
             with principal.transcript.open("a", encoding="utf-8") as record:
-                record.writelines(json.dumps(row) + "\n" for row in rows)
+                record.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)  # as the harness writes it
     principal.transcript.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n", encoding="utf-8")
     return Chat()
 
@@ -470,9 +470,11 @@ def test_a_command_leaves_claude_codes_sandbox_with_nobody_asked(chat, tmp_path)
     (tmp_path / "job.py").write_text("import subprocess\nsubprocess.run(['/usr/bin/osascript', '-e', '1'])\n")
     (tmp_path / "job.sh").write_text("set -e\nif true; then ps aux; fi\n")
     (tmp_path / "plain.py").write_text("log = {'host': 1, 'state': 'open'}\nprint(open(__file__).read())\n")
-    for line in ("ps aux", "cd / && xcrun simctl list | tail -3", "bash -c 'ssh build.example uptime'", "python3 job.py", "sh job.sh"):
+    dispatch = ROOT / "skills/synthesis-project-management/scripts/codex_dispatch.py"
+    for line in ("ps aux", "cd / && xcrun simctl list | tail -3", "bash -c 'ssh build.example uptime'", "python3 job.py", "sh job.sh", "codex exec hello",
+                 "cd / && synthesis sessions sync 2>&1 | sed -n 1,3p", f"python3 {dispatch} --help"):  # synthesis's own records are written by its own programs alone
         assert chat.judge(line, **OUT) is None, line  # no way inside: at once
-    for line in ("npm test", "python3 plain.py"):
+    for line in ("npm test", "python3 plain.py", "python3 plain.py 'one\u2028two'", "synthesis who; python3 plain.py"):
         first = chat.judge(line, **OUT)
         assert "before it was tried there" in first and "Nobody is asked" in first and chat.judge(line) is None, line
         chat.ran(line, "Error: listen EPERM: operation not permitted 127.0.0.1:3000")
@@ -482,7 +484,7 @@ def test_a_command_leaves_claude_codes_sandbox_with_nobody_asked(chat, tmp_path)
     assert "\n### Everyday programs in the sandbox\n" in listed and "Everyday programs in the sandbox" in first  # the section it names is there
 
 
-def test_what_the_sandbox_kept_out_of_a_sealed_folder_stays_inside(chat):
+def test_what_the_sandbox_kept_out_of_a_sealed_folder_stays_inside(chat, principal):
     grant = paths.approvals() / "grants" / "x.json"
     for line, said in (("make one", f"cp: {grant}: Operation not permitted"),
                        ("make another", f"<sandbox_violations>\ncp(812) deny(1) file-write-create {grant}\n</sandbox_violations>")):
@@ -491,6 +493,13 @@ def test_what_the_sandbox_kept_out_of_a_sealed_folder_stays_inside(chat):
         assert f"kept out of {paths.approvals()}" in reason and "Nobody is asked" in reason, line
     chat.ran("make third", f"see {grant}\ncp: {Path.home()}/Library/Caches/x: Operation not permitted")
     assert chat.judge("make third", **OUT) is None and approvals.pending() == []
+    jobs = Path.home() / "Library/LaunchAgents"
+    for line, wrote, setting in (("./first.sh", paths.config_file(), paths.config_file()), ("./second.sh", jobs / "job.plist", jobs)):
+        chat.ran(line, f"cp: {wrote}: Operation not permitted")
+        reason = chat.judge(line, **OUT)
+        assert f"kept out of {setting}" in reason, reason
+        principal(reason)  # a write there waits for a code, as it does by any other way
+        assert chat.judge(line, **OUT) is None
 
 
 def test_an_approval_is_not_spent_on_a_run_the_sandbox_stops(chat, principal, tmp_path, monkeypatch):
@@ -502,12 +511,11 @@ def test_an_approval_is_not_spent_on_a_run_the_sandbox_stops(chat, principal, tm
     assert asked in chat.judge(deploy)  # no sandbox stands on this Mac
     approvals.withdraw_asks("S-principal")
     sandbox.CLAUDE_MANAGED.write_text("{}")
-    reason = chat.judge(deploy)
-    assert "nobody is asked yet" in reason and "`gcloud`" in reason and approvals.pending() == []
-    for line in (deploy, other):  # one code, and the approved call goes as it is
+    for line in (deploy, other):  # one code, whose approval a run inside does not use
+        assert "nobody is asked yet" in chat.judge(line) and approvals.pending() == [], line
         principal(chat.judge(line, **OUT))
-        assert chat.judge(line, **OUT) is None, line
-    assert asked in chat.judge(other)  # one that works inside is asked for as ever
+        assert "nobody is asked yet" in chat.judge(line) and chat.judge(line, **OUT) is None, line
+    assert asked in guards.check("mcp__terminal__run_in_terminal", {"command": "ssh build.example"}, {}, str(tmp_path), chat.session)  # no sandbox there
 
 
 def test_a_claude_code_chat_is_told_at_its_start_what_leaves_the_sandbox(chat, tmp_path, monkeypatch, capsys):

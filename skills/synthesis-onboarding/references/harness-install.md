@@ -331,16 +331,21 @@ asks nobody for a code (5.85.0): it runs outside when it is made with
   `ssh`, `scp`, `sftp`, `iostat`, `nettop`, `sysctl`, `footprint`, `log`, `dscl`, `diskutil`,
   `fdesetup`, `tccutil`, `lpstat`, `mdls`, `mdfind`, `qlmanage`, `pbcopy`, `pbpaste`, `brctl`,
   `fileproviderctl`, `shortcuts`, `open`, `osascript`, `launchctl`, `docker`, `ollama`, `swift`,
-  `xcrun`, `xcodebuild`, `sandbox-exec`, `gcloud`, `gsutil`, `bq`, `aws` or `az`; or
+  `xcrun`, `xcodebuild`, `sandbox-exec`, `gcloud`, `gsutil`, `bq`, `aws`, `az`, `claude`, `codex`
+  or `muse`;
+- it runs the `synthesis` command or a script of the installed release, and nothing beside it on
+  the line could write: `synthesis handoff` and `synthesis sessions` write the sealed archive; or
 - this chat has run the same command inside before. The guard sends any other back to be tried
   there first.
 
 A chat is told this list at its start where the administrator file stands. The guard judges the
 command by every other rule as it judges one inside: a send, a deploy or a deletion still waits
-for its code. One that waits, starts such a program and lacks the flag goes back before anyone is
-asked, so that no approval is spent on a run the sandbox stops. A command the sandbox kept out of
-a sealed folder does not run outside: nothing would stop it there. Then Claude Code's own mode
-decides, as for any command: auto mode's check judges it, and Manual mode asks the person.
+for its code. Such a command runs outside: made without the flag, it goes back before anyone is
+asked, so that no approval is used up on a run the sandbox stops. A command the sandbox kept out
+of the folders the approvals rest on does not run outside: nothing would stop it there. One it
+kept out of the guard's or a harness's settings, a login job or a harness's program waits for a
+code, as a write there by any other way does. Then Claude Code's own mode decides, as for any
+command: auto mode's check judges it, and Manual mode asks the person.
 
 Outside the sandbox only the guard's reading of the command protects the sealed folders, so run
 inside what works there.

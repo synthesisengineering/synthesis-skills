@@ -502,7 +502,9 @@ def watcher(session, **times):
 
 
 @pytest.fixture
-def idle_chat():
+def idle_chat(monkeypatch):
+    from synthesis import sandbox
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: False)  # as a CI job on a Mac of the principal's is not
     now = time.time()
     board.save(board.Session(ASKER, harness="claude-code", prompted=now - 60, ended=now - 1, seen=now))
     return board.load(ASKER)
@@ -528,7 +530,8 @@ def test_a_chat_quiet_for_long_gets_its_message_and_wakes_while_its_watcher_runs
         assert cli.main(["--session", OTHER, "msg", to, f"Wake up, {to}.", "--wake"]) == 0 and "woken through its own harness" in capsys.readouterr().out
         thread.join(5)
         assert ended == [2]
-    paths.remove(wait._idle(ASKER))
+        assert cli.main(["--session", OTHER, "msg", to, f"And this, {to}."]) == 0  # in the turn that began, for which no prompt is recorded
+    paths.write_json(wait._idle(ASKER), {"woke": then + 60})  # that turn never ended: the app was closed
     assert cli.main(["--session", OTHER, "msg", board.short_name(ASKER), "Are you there?"]) == 1 and "stale" in capsys.readouterr().err
 
 

@@ -10,14 +10,14 @@ In Claude Code's sandbox macOS itself keeps every command out of the folders you
 
 ### Changed
 
-- A command that leaves Claude Code's sandbox no longer waits for your code. It runs outside when it starts a program that has no way to work inside (`open`, `osascript`, `ssh`, `launchctl`, `docker`, Xcode's tools and others), or once the chat has run the same command inside. Any other goes back to the chat, to be tried inside first, and nobody is asked. One that the sandbox kept out of the folders your approvals rest on stays inside. Every other rule judges a command outside as it does inside: a message, a deploy or a deletion still waits for your code. What this gives up: outside the sandbox only the guard's own reading of a command, and Claude Code's own check, protect those folders, as on a Mac that has no sandbox.
+- A command that leaves Claude Code's sandbox no longer waits for your code. It runs outside when it starts a program that has no way to work inside (`open`, `osascript`, `ssh`, `launchctl`, `docker`, Xcode's tools and others), or once the chat has run the same command inside. Any other goes back to the chat, to be tried inside first, and nobody is asked. One that the sandbox kept out of the folders your approvals rest on stays inside, and one it kept out of the guard's or a harness's settings waits for your code. Every other rule judges a command outside as it does inside: a message, a deploy or a deletion still waits for your code. What this gives up: outside the sandbox only the guard's own reading of a command, and Claude Code's own check, protect those folders, as on a Mac that has no sandbox.
 - Claude Code's administrator file no longer holds the rule that made Claude Code itself ask you about each such command. A Mac that already has the file needs the new one: [The guard's sandbox](skills/synthesis-onboarding/references/harness-install.md) has the steps.
-- Your approval is not spent on a run that the sandbox stops. A command that waits for your code and cannot work inside goes back to the chat before you are asked, so one code covers it.
+- Your approval is not used up on a run that the sandbox stops. A command that needs your code runs outside, on that one code.
 - A chat is told at its start which programs have to run outside the sandbox.
 
 ### Fixed
 
-- A message reaches a Claude Code chat that has been quiet for more than eight hours, and wakes it, as long as its app is open. Until now it was refused as if the chat were gone, and a message kept for the chat's project woke nobody.
+- On a Mac that carries messages to another of yours, a message reaches a Claude Code chat that has been quiet for more than eight hours, and wakes it, as long as its app is open. Until now it was refused as if the chat were gone, and a message kept for the chat's project woke nobody.
 
 ## [5.84.0] - 2026-12-28
 
