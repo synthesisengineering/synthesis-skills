@@ -39,7 +39,8 @@ def _payload(principal, **more) -> dict:
 def _send_preview(principal, prepared, tool, key):
     install.refresh_launchers(paths.home())
     command = prepared.stdout.strip().splitlines()[-1]
-    payload = _payload(principal, tool_name=tool, tool_input={key: command}, cwd=str(principal.transcript.parent))
+    outside = {"dangerouslyDisableSandbox": True} if tool == "Bash" else {}  # what waits runs outside, on a Mac that has the administrator file
+    payload = _payload(principal, tool_name=tool, tool_input={key: command, **outside}, cwd=str(principal.transcript.parent))
     result = subprocess.run([sys.executable, "-m", "synthesis.hook", "pre-tool-use"],
                             input=json.dumps(payload), capture_output=True, text=True, cwd=ROOT, check=True)
     verdict = json.loads(result.stdout)["hookSpecificOutput"]
