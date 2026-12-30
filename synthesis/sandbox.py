@@ -52,13 +52,22 @@ WRITE_AREA = ("~/workspaces", "~/.Trash")  # Claude Code's beyond a session's ow
 PROJECT = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json")  # what any repository sets for Claude Code:
 # with unsandboxed commands allowed (D2) it honors a repository's settings that loosen the sandbox, and their hooks and
 # MCP servers run outside it, so no agent writes one anywhere
-ASK = "Bash(dangerouslyDisableSandbox:true)"  # the backstop to the guard's hold of an unsandboxed command (D2)
-# What everyday programs lacked in Claude Code's sandbox in the pilot of 2026-12-25, each of which would then wait for a code
-# outside it: the code hosts by name; the service `gh`, a Go program, has macOS check a certificate with (this key opens it);
+# What cannot do its work inside Claude Code's sandbox with the settings below, tried one by one on 2026-12-30. The guard lets a
+# command that starts one leave it at once, and any other once it was tried inside (`guards.check_leaving`); neither asks anyone.
+NO_WAY_INSIDE = ("ps top crontab traceroute "  # set-uid programs, which it does not start
+                 "kill pkill killall "  # a signal to what another command started
+                 "ping dig nslookup ssh scp sftp "  # a network protocol of their own
+                 "iostat nettop sysctl footprint log dscl diskutil fdesetup tccutil lpstat mdls mdfind qlmanage pbcopy pbpaste brctl "
+                 "fileproviderctl shortcuts "  # a service of macOS
+                 "open osascript launchctl docker ollama "  # another program that acts for them
+                 "swift xcrun xcodebuild sandbox-exec "  # a sandbox, or services, of their own
+                 "gcloud gsutil bq aws az "  # a saved sign-in it hides
+                 "claude codex muse").split()  # an agent, whose own records the seal keeps from a shell
+# What everyday programs lacked in Claude Code's sandbox in the pilot of 2026-12-25: the code hosts by name; the service `gh`, a Go program, has macOS check a certificate with (this key opens it);
 # and the one `pgrep` reads the process list from, since `ps` does not start there. None of them writes a file for the shell. Data can
 # leave by the hosts and, as Claude Code's documentation warns, by the certificate service: the seal keeps writes out, not data in.
 # What stays shut would act for it with full access: a local port (a connector may answer there with no sign-in), Apple
-# events, a socket, and `excludedCommands`, which runs a program outside the sandbox past the guard's hold.
+# events, a socket, and `excludedCommands`, which runs a program outside the sandbox before it was tried inside.
 OPEN = {"enableWeakerNetworkIsolation": True, "network": {"allowMachLookup": ["com.apple.sysmond"], "allowedDomains": [
     "github.com", "*.github.com", "*.githubusercontent.com", "bitbucket.org", "*.bitbucket.org"]}}
 HOOK = '"$HOME/.synthesis/v5/bin/synthesis-hook"'
@@ -143,7 +152,15 @@ def claude_managed() -> dict:
     return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True, **OPEN,
                         "filesystem": {"allowWrite": writes, "denyWrite": [tilde(p) for p, _, only in sealed() if only]}},
             "permissions": {"deny": [f"Edit({_rule(p)}{'/**' if folder else ''})" for p, folder, only in sealed() if not only]
-                            + [f"Edit(//**/{name})" for name in PROJECT], "ask": [ASK]}}
+                            + [f"Edit(//**/{name})" for name in PROJECT]}}
+
+
+def leaving_note() -> str:
+    """What a Claude Code chat is told at its start where the sandbox stands: which commands to run outside it, and when."""
+    return ("Shell commands here run inside a sandbox. One that starts any of these has no way inside, so make it with dangerouslyDisableSandbox: true "
+            f"the first time: {', '.join(NO_WAY_INSIDE)}, `synthesis handoff`, `synthesis sessions`. Run any other inside first, and only if the "
+            "sandbox stops it, make the same call with that flag. Neither asks anyone for a code. What the guard holds for a code runs outside too."
+            ) if CLAUDE_MANAGED.exists() else ""
 
 
 def codex_rules() -> list:

@@ -63,17 +63,20 @@ def test_a_file_that_holds_no_settings_is_refused_and_asks_nothing(settings, tex
     assert refused.returncode == 2 and "JSON object" in refused.stderr and approvals.pending() == []
 
 
-def test_the_launchers_settings_line_outside_the_sandbox_needs_only_the_code_of_the_change(settings, principal, tmp_path,
-                                                                                         monkeypatch):
+@pytest.mark.parametrize("flag", [{"dangerouslyDisableSandbox": True}, {"sandbox_permissions": "require_escalated"}])
+def test_the_launchers_settings_line_outside_the_sandbox_needs_only_the_code_of_the_change(settings, principal, tmp_path, monkeypatch, flag):
     launcher = str(paths.home() / "bin" / "synthesis")
     monkeypatch.setattr(guards, "_launcher", lambda word, name: word == launcher and name == "synthesis")
     line = f"{launcher} config apply {settings}"
-    call = {"command": line, "dangerouslyDisableSandbox": True}
-    assert "type approve followed by the code" in guards.check("Bash", call, {}, cwd=str(tmp_path))  # no change approved yet
+    principal.transcript.write_text("{}\n")
+    session = {"session_id": "S-principal", "transcript_path": str(principal.transcript)}
+    call, asked = {"command": line, **flag}, "sandbox_permissions" in flag
+    said = guards.check("Bash", call, {}, str(tmp_path), session)  # no change approved yet: the command itself says how to approve it
+    assert "type approve followed by the code" in said if asked else said is None
     principal(_cli("config", "apply", str(settings)).stdout)
-    assert guards.check("Bash", call, {}, cwd=str(tmp_path)) is None
-    other = {"command": f"synthesis config apply {settings}", "dangerouslyDisableSandbox": True}  # a `synthesis` the guard cannot place
-    assert "type approve followed by the code" in guards.check("Bash", other, {}, cwd=str(tmp_path))
+    assert guards.check("Bash", call, {}, str(tmp_path), session) is None
+    other = {"command": f"synthesis config apply {settings}", **flag}  # a `synthesis` the guard cannot place
+    assert bool(guards.check("Bash", other, {}, str(tmp_path), session)) is asked
 
 
 # --- an MCP tool that writes a file (design 4.5) ---------------------------------------------------------------------
@@ -124,7 +127,7 @@ def test_a_settings_path_that_is_no_regular_file_never_holds_the_guard_or_the_co
     monkeypatch.setattr(guards, "_launcher", lambda word, name: word == launcher)
     began = time.monotonic()
     hook.pre_tool_use({"session_id": "S1", "tool_name": "Bash", "cwd": str(tmp_path),
-                       "tool_input": {"command": f"{launcher} config apply {fifo}", "dangerouslyDisableSandbox": True}})
+                       "tool_input": {"command": f"{launcher} config apply {fifo}", "sandbox_permissions": "require_escalated"}})
     held = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecisionReason"]
     assert "type approve followed by the code" in held and time.monotonic() - began < 2, held
     refused = subprocess.run([sys.executable, "-m", "synthesis.cli", "config", "apply", str(fifo)], capture_output=True, text=True,

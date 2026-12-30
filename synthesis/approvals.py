@@ -1496,6 +1496,8 @@ def consume(kind: str, subject, session: dict | None = None, *, moment: bool = F
             SPENT.append((path, before))
             _ledger(data, record, shown)
             _row(data, "used", typed=shown[0])
+            for call in CALL:  # known to the call it was typed for: that one goes as it is
+                call["spent"] = True
             return True
         if problem == EXPIRED:
             return False

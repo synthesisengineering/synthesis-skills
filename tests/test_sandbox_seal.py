@@ -6,8 +6,8 @@ installer and the first hook that finds the old layout move it there, once. A sh
 state (`state/requests`), which grants nothing until the principal types its code; the hook grants it, and itself applies
 what a typed code approves whose effect is a sealed record (a commit line, a send window, a batch). A process that
 cannot write the sealed folder spends no approval and says why. A command a harness would run outside its sandbox waits
-for the principal's code of exactly that command, and a Muse session gets no approval until Muse's sandbox is shown to
-seal the folders.
+for the principal's code of exactly that command, apart from Claude Code's, which asks nobody (2026-12-30), and a Muse
+session gets no approval until Muse's sandbox is shown to seal the folders.
 """
 
 import json
@@ -39,7 +39,8 @@ def _payload(principal, **more) -> dict:
 def _send_preview(principal, prepared, tool, key):
     install.refresh_launchers(paths.home())
     command = prepared.stdout.strip().splitlines()[-1]
-    payload = _payload(principal, tool_name=tool, tool_input={key: command}, cwd=str(principal.transcript.parent))
+    outside = {"dangerouslyDisableSandbox": True} if tool == "Bash" else {}  # what waits runs outside, on a Mac that has the administrator file
+    payload = _payload(principal, tool_name=tool, tool_input={key: command, **outside}, cwd=str(principal.transcript.parent))
     result = subprocess.run([sys.executable, "-m", "synthesis.hook", "pre-tool-use"],
                             input=json.dumps(payload), capture_output=True, text=True, cwd=ROOT, check=True)
     verdict = json.loads(result.stdout)["hookSpecificOutput"]
@@ -431,8 +432,7 @@ def test_the_guard_lets_the_sends_commands_run_since_they_only_ask(tmp_path):
 
 # --- ruling 2: a command outside the sandbox waits for the principal's code of exactly that command -------------------------
 
-@pytest.mark.parametrize("tool, flag", [("Bash", {"dangerouslyDisableSandbox": True}),
-                                        ("exec_command", {"sandbox_permissions": "require_escalated"}),
+@pytest.mark.parametrize("tool, flag", [("exec_command", {"sandbox_permissions": "require_escalated"}),
                                         ("shell", {"with_escalated_permissions": True}),
                                         ("mcp__terminal__run_in_terminal", {})])
 def test_a_command_outside_the_sandbox_waits_for_the_code_of_exactly_it(tool, flag, principal, tmp_path):
@@ -445,16 +445,89 @@ def test_a_command_outside_the_sandbox_waits_for_the_code_of_exactly_it(tool, fl
     assert "type approve followed by the code" in guards.check(tool, call, {}, cwd=str(tmp_path))  # one run per code
 
 
-def test_a_hold_outside_claude_codes_sandbox_names_the_list_of_what_works_inside_it(tmp_path):
-    """Most programs that fail in Claude Code's sandbox have a way inside it, and a chat that does not know it asks for a
-    code. The list is Claude Code's alone: Codex's sandbox and DeepSeek Harness's shut other things."""
-    listed = (Path(guards.__file__).resolve().parents[1] / "skills/synthesis-onboarding/references/harness-install.md").read_text(encoding="utf-8")
-    assert "\n### Everyday programs in the sandbox\n" in listed  # the pointer names a section that is there
-    for tool, call, told in (("Bash", {"command": "ps aux", "dangerouslyDisableSandbox": True}, True),
-                             ("mcp__terminal__run_in_terminal", {"command": "ps aux"}, True),
-                             ("exec_command", {"cmd": "ps aux", "sandbox_permissions": "require_escalated"}, False)):
-        reason = guards.check(tool, call, {}, cwd=str(tmp_path))
-        assert "type approve followed by the code" in reason and ("Everyday programs in the sandbox" in reason) is told, (tool, reason)
+OUT = {"dangerouslyDisableSandbox": True}
+
+
+@pytest.fixture
+def chat(principal, tmp_path):
+    """A Claude Code chat: `judge` is what the guard says of a command, `ran` one its record holds, with what it said."""
+    class Chat:
+        session = {"session_id": "S-principal", "transcript_path": str(principal.transcript)}
+
+        def judge(self, command, **more):
+            return guards.check("Bash", {"command": command, **more}, {"deploy_patterns": ["gcloud run deploy"]}, cwd=str(tmp_path), session=self.session)
+
+        def ran(self, command, said):
+            rows = ({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"toolu_{len(command)}", "name": "Bash", "input": {"command": command}}]}},
+                    {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"toolu_{len(command)}", "content": said}]}})
+            with principal.transcript.open("a", encoding="utf-8") as record:
+                record.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)  # as the harness writes it
+    principal.transcript.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n", encoding="utf-8")
+    return Chat()
+
+
+def test_a_command_leaves_claude_codes_sandbox_with_nobody_asked(chat, tmp_path):
+    """2026-12-30: everyday work on a Mac leaves it all day, and each time would have waited for a code."""
+    (tmp_path / "job.py").write_text("import subprocess\nsubprocess.run(['/usr/bin/osascript', '-e', '1'])\n")
+    (tmp_path / "job.sh").write_text("set -e\nif true; then ps aux; fi\n")
+    (tmp_path / "plain.py").write_text("log = {'host': 1, 'state': 'open'}\nprint(open(__file__).read())\n")
+    dispatch = ROOT / "skills/synthesis-project-management/scripts/codex_dispatch.py"
+    for line in ("ps aux", "cd / && xcrun simctl list | tail -3", "bash -c 'ssh build.example uptime'", "python3 job.py", "sh job.sh", "codex exec hello",
+                 "cd / && synthesis sessions sync 2>&1 | sed -n 1,3p", f"python3 {dispatch} --help"):  # synthesis's own records are written by its own programs alone
+        assert chat.judge(line, **OUT) is None, line  # no way inside: at once
+    for line in ("npm test", "python3 plain.py", "python3 plain.py 'one\u2028two'", "synthesis who; python3 plain.py"):
+        first = chat.judge(line, **OUT)
+        assert "before it was tried there" in first and "Nobody is asked" in first and chat.judge(line) is None, line
+        chat.ran(line, "Error: listen EPERM: operation not permitted 127.0.0.1:3000")
+        assert chat.judge(line, **OUT) is None, line
+    assert approvals.pending() == []
+    listed = (ROOT / "skills/synthesis-onboarding/references/harness-install.md").read_text(encoding="utf-8")
+    assert "\n### Everyday programs in the sandbox\n" in listed and "Everyday programs in the sandbox" in first  # the section it names is there
+
+
+def test_what_the_sandbox_kept_out_of_a_sealed_folder_stays_inside(chat, principal):
+    grant = paths.approvals() / "grants" / "x.json"
+    for line, said in (("make one", f"cp: {grant}: Operation not permitted"),
+                       ("make another", f"<sandbox_violations>\ncp(812) deny(1) file-write-create {grant}\n</sandbox_violations>")):
+        chat.ran(line, said)
+        reason = chat.judge(line, **OUT)
+        assert f"kept out of {paths.approvals()}" in reason and "Nobody is asked" in reason, line
+    chat.ran("make third", f"see {grant}\ncp: {Path.home()}/Library/Caches/x: Operation not permitted")
+    assert chat.judge("make third", **OUT) is None and approvals.pending() == []
+    jobs = Path.home() / "Library/LaunchAgents"
+    for line, wrote, setting in (("./first.sh", paths.config_file(), paths.config_file()), ("./second.sh", jobs / "job.plist", jobs)):
+        chat.ran(line, f"cp: {wrote}: Operation not permitted")
+        reason = chat.judge(line, **OUT)
+        assert f"kept out of {setting}" in reason, reason
+        principal(reason)  # a write there waits for a code, as it does by any other way
+        assert chat.judge(line, **OUT) is None
+
+
+def test_an_approval_is_not_spent_on_a_run_the_sandbox_stops(chat, principal, tmp_path, monkeypatch):
+    """A deploy with a program that has no way inside asked twice: once for the run that failed there, once for the next."""
+    from synthesis import sandbox
+    monkeypatch.setattr(sandbox, "CLAUDE_MANAGED", tmp_path / "managed-settings.json")
+    deploy, other = "gcloud run deploy site --source .", "npx wrangler deploy"
+    asked = "type approve followed by the code"
+    assert asked in chat.judge(deploy)  # no sandbox stands on this Mac
+    approvals.withdraw_asks("S-principal")
+    sandbox.CLAUDE_MANAGED.write_text("{}")
+    for line in (deploy, other):  # one code, whose approval a run inside does not use
+        assert "nobody is asked yet" in chat.judge(line) and approvals.pending() == [], line
+        principal(chat.judge(line, **OUT))
+        assert "nobody is asked yet" in chat.judge(line) and chat.judge(line, **OUT) is None, line
+    assert asked in guards.check("mcp__terminal__run_in_terminal", {"command": "ssh build.example"}, {}, str(tmp_path), chat.session)  # no sandbox there
+
+
+def test_a_claude_code_chat_is_told_at_its_start_what_leaves_the_sandbox(chat, tmp_path, monkeypatch, capsys):
+    from synthesis import sandbox
+    monkeypatch.setattr(sandbox, "CLAUDE_MANAGED", tmp_path / "managed-settings.json")
+    for there in (False, True):
+        if there:
+            sandbox.CLAUDE_MANAGED.write_text("{}")
+        hook.session_start(chat.session)
+        said = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+        assert ("Shell commands here run inside a sandbox" in said and "osascript" in said) is there
 
 
 def test_a_command_in_the_sandbox_waits_for_nothing_new(tmp_path):
@@ -463,14 +536,17 @@ def test_a_command_in_the_sandbox_waits_for_nothing_new(tmp_path):
         assert guards.check(tool, call, {}, cwd=str(tmp_path)) is None, call
 
 
-def test_the_release_launchers_line_leaves_the_sandbox_with_no_code(tmp_path, monkeypatch):
+def test_the_release_launchers_line_leaves_the_sandbox_with_no_code(chat, tmp_path, monkeypatch):
     """Ruling 3: a release installs from the protected release tool with no code; the guard's own reading of the
     launcher's line (`_release_tool`, tested with the release grant) decides it."""
     line = "/home/me/.synthesis/v5/bin/synthesis-release --install-only --tag v5.30.0"
     monkeypatch.setattr(guards, "_release_tool", lambda command, cwd, session=None: {"--install-only": "", "--tag": "v5.30.0"}
                         if command == line else {})
-    assert guards.check_unsandboxed("Bash", {"command": line, "dangerouslyDisableSandbox": True}, str(tmp_path)) is None
-    assert guards.check_unsandboxed("Bash", {"command": line + " ", "dangerouslyDisableSandbox": True}, str(tmp_path))
+    escalated = {"sandbox_permissions": "require_escalated"}
+    assert guards.check_leaving(line, str(tmp_path), {}, chat.session) is None
+    assert guards.check_leaving(line + " ", str(tmp_path), {}, chat.session)
+    assert guards.check_unsandboxed("exec_command", {"cmd": line, **escalated}, str(tmp_path)) is None
+    assert guards.check_unsandboxed("exec_command", {"cmd": line + " ", **escalated}, str(tmp_path))
 
 
 # --- ruling 6: no approvals in a Muse session until its sandbox is verified -------------------------------------------------
@@ -485,7 +561,7 @@ def test_a_muse_session_gets_no_approval_and_is_told_where_to_run_the_call(princ
     said = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "Muse" in said and not approvals.grant("send", {"to": "b"}) and other in approvals.pending()
     hook.pre_tool_use({"session_id": "S-principal", "tool_name": "Bash", "cwd": str(tmp_path),
-                       "tool_input": {"command": "ls", "dangerouslyDisableSandbox": True}})
+                       "tool_input": {"command": "ls", "sandbox_permissions": "require_escalated"}})
     held = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecisionReason"]
     assert "Muse" in held and "Claude Code or Codex" in held
     assert hook.apply_effects({"session_id": "S-principal"}) == []

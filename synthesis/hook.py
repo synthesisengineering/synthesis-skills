@@ -160,6 +160,9 @@ def session_start(payload, plugin=""):
     if unbound_dsh and guard_note:
         guard_note = "Synthesis has a hook warning on this Mac. Details are available in the local Synthesis doctor."
     notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
+    if session.harness == "claude-code":
+        from synthesis import sandbox
+        notes += [n for n in [sandbox.leaving_note()] if n]
     if session.harness != "muse":  # a DeepSeek chat, bound or not, is told to ask with the guard's hold alone (C9)
         from synthesis import decisions
         notes.append(decisions.DSH_GUIDE if session.harness == "dsh" else decisions.GUIDE)

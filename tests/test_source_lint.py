@@ -1464,6 +1464,7 @@ NOT_PYTHON = {
     "guards._tox_config": ({"_code_of": 1}, "tox configuration in INI, CFG or TOML format"),
     "guards._unread": ({"_code_of": 1}, "the script of a program other than Python"),
     "guards._unread_answer": ({"_code_of": 2}, "the scripts a line runs, searched for the name of a sealed folder"),
+    "guards._no_way_inside": ({"_code_of": 1}, "the scripts a line runs, searched for a program Claude Code's sandbox stops"),
     "guards._walk": ({"_code_of": 2}, "a script a shell sources; what a program other than Python reads on its input"),
     "guards.check_deploy": ({"read_text": 1}, "the guard's record of a deploy"),
     "guards.check_travel": ({"open": 2}, "the principal's preferences; the travel check's reader, the release's own, its bytes "

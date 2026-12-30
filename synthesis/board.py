@@ -68,6 +68,12 @@ class Session:
         from synthesis import wait  # imported here: wait imports this module
         return not self.stale or bool(wait.live(self.session))
 
+    @property
+    def awake(self) -> bool:
+        """Reachable, or wakes by its own watcher (2026-12-30: an open chat, quiet for nine hours, got no message and no wake)."""
+        from synthesis import wait
+        return self.reachable or wait.watched(self.session)
+
 
 class ClaimConflict(Exception):
     pass
@@ -303,7 +309,7 @@ def _describe(found: list[Session]) -> str:
 
     def mark(s: Session) -> str:  # as `who` marks a seat: until when it waits, or that nothing reaches it
         until = max((w["until"] for w in wait.live(s.session)), default=0)
-        return time.strftime(", waiting until %H:%M", time.localtime(until)) if until else "" if s.reachable else ", stale"
+        return time.strftime(", waiting until %H:%M", time.localtime(until)) if until else "" if s.awake else ", stale"
     return "".join(f"\n  {s.session} (short {s.short}, project {s.project or '-'}, {s.harness or 'harness ?'}, "
                    f"last seen {int((now - s.seen) / 60)} min ago{mark(s)})"
                    for s in found[:20]) + (f"\n  ... and {len(found) - 20} more" if len(found) > 20 else "")
@@ -318,7 +324,7 @@ def resolve(address: str, *, exclude: str = "") -> Session:
         matches = [s for s in pool if s.project and s.project == address[len("project:"):]]
     else:
         matches = [s for s in pool if address and address in (s.session, s.short)]
-    alive = [s for s in matches if s.reachable]
+    alive = [s for s in matches if s.reachable] or [s for s in matches if s.awake]
     if len(alive) == 1:
         return alive[0]
     if alive:

@@ -502,7 +502,9 @@ def watcher(session, **times):
 
 
 @pytest.fixture
-def idle_chat():
+def idle_chat(monkeypatch):
+    from synthesis import sandbox
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: False)  # as a CI job on a Mac of the principal's is not
     now = time.time()
     board.save(board.Session(ASKER, harness="claude-code", prompted=now - 60, ended=now - 1, seen=now))
     return board.load(ASKER)
@@ -517,6 +519,20 @@ def test_an_idle_claude_code_chat_is_woken_by_its_own_watcher(idle_chat, capsys)
     assert ended == [2] and capsys.readouterr().err.strip() == board.NUDGE
     assert time.monotonic() - began < 3 or sys.platform != "darwin"  # at once where the system tells of a change in a folder
     assert not board._wake(ASKER).exists() and wait.unread(ASKER)
+
+
+def test_a_chat_quiet_for_long_gets_its_message_and_wakes_while_its_watcher_runs(idle_chat, capsys):
+    """2026-12-30: an open chat had been quiet for over eight hours. A message to it was refused, and one kept for its project woke nobody."""
+    then = time.time() - 9 * 3600
+    for to in (board.short_name(ASKER), "project:alpha"):
+        board.save(board.Session(ASKER, harness="claude-code", project="alpha", prompted=then - 60, ended=then, seen=then))
+        thread, ended = watcher(ASKER)
+        assert cli.main(["--session", OTHER, "msg", to, f"Wake up, {to}.", "--wake"]) == 0 and "woken through its own harness" in capsys.readouterr().out
+        thread.join(5)
+        assert ended == [2]
+        assert cli.main(["--session", OTHER, "msg", to, f"And this, {to}."]) == 0  # in the turn that began, for which no prompt is recorded
+    paths.write_json(wait._idle(ASKER), {"woke": then + 60})  # that turn never ended: the app was closed
+    assert cli.main(["--session", OTHER, "msg", board.short_name(ASKER), "Are you there?"]) == 1 and "stale" in capsys.readouterr().err
 
 
 def test_a_wake_that_comes_while_the_chat_works_is_taken_at_that_turns_end(idle_chat, capsys):

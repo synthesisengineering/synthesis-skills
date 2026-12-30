@@ -280,12 +280,13 @@ sudo rm "/Library/Application Support/ClaudeCode/managed-settings.json"
   places a session keeps its own records in, as Codex's profile names them, the three things
   [everyday programs](#everyday-programs-in-the-sandbox) need open, an `Edit`
   deny rule for every sealed path (it binds the file tools in every mode and the shell's
-  sandbox alike), Claude Code's own records denied to the shell alone (`denyWrite`, so the
-  file tools keep the memory files the guard allows), and an ask rule for a command run
-  outside the sandbox, behind the guard's own hold. Every repository's `.claude` settings and
+  sandbox alike), and Claude Code's own records denied to the shell alone (`denyWrite`, so the
+  file tools keep the memory files the guard allows). From 5.85.0 it has no ask rule for a
+  command run outside the sandbox: in auto mode that rule asked the principal each time. Every
+  repository's `.claude` settings and
   `.mcp.json` are denied too: with unsandboxed commands allowed, Claude Code honors a
   repository's settings that loosen the sandbox (an `excludedCommands` entry runs a command
-  outside it, past the guard's hold), and their hooks and MCP servers run with full access, so
+  outside it before it was tried inside), and their hooks and MCP servers run with full access, so
   the principal edits those files himself; `~/.claude.json`, which holds the user's and each
   project's MCP servers, is denied for the same reason. Managed values outrank every other settings file,
   and once they configure the sandbox's folders only managed settings can turn it off.
@@ -321,9 +322,33 @@ its search path.
 
 ### Everyday programs in the sandbox
 
-Claude Code's sandbox stops more than a write to a sealed folder, and a command that has to
-leave it waits for the principal's code of exactly that command. So look here before asking to
-leave it.
+Claude Code's sandbox stops more than a write to a sealed folder. A command that has to leave it
+asks nobody for a code (5.85.0): it runs outside when it is made with
+`dangerouslyDisableSandbox: true` and
+
+- it starts a program that has no way inside, on the line itself or in a script it runs:
+  `ps`, `top`, `crontab`, `traceroute`, `kill`, `pkill`, `killall`, `ping`, `dig`, `nslookup`,
+  `ssh`, `scp`, `sftp`, `iostat`, `nettop`, `sysctl`, `footprint`, `log`, `dscl`, `diskutil`,
+  `fdesetup`, `tccutil`, `lpstat`, `mdls`, `mdfind`, `qlmanage`, `pbcopy`, `pbpaste`, `brctl`,
+  `fileproviderctl`, `shortcuts`, `open`, `osascript`, `launchctl`, `docker`, `ollama`, `swift`,
+  `xcrun`, `xcodebuild`, `sandbox-exec`, `gcloud`, `gsutil`, `bq`, `aws`, `az`, `claude`, `codex`
+  or `muse`;
+- it runs the `synthesis` command or a script of the installed release, and nothing beside it on
+  the line could write: `synthesis handoff` and `synthesis sessions` write the sealed archive; or
+- this chat has run the same command inside before. The guard sends any other back to be tried
+  there first.
+
+A chat is told this list at its start where the administrator file stands. The guard judges the
+command by every other rule as it judges one inside: a send, a deploy or a deletion still waits
+for its code. Such a command runs outside: made without the flag, it goes back before anyone is
+asked, so that no approval is used up on a run the sandbox stops. A command the sandbox kept out
+of the folders the approvals rest on does not run outside: nothing would stop it there. One it
+kept out of the guard's or a harness's settings, a login job or a harness's program waits for a
+code, as a write there by any other way does. Then Claude Code's own mode decides, as for any
+command: auto mode's check judges it, and Manual mode asks the person.
+
+Outside the sandbox only the guard's reading of the command protects the sealed folders, so run
+inside what works there.
 
 From 5.81.0 the managed settings open three things that everyday programs lacked in a pilot on
 December 25, 2026: the hosts of GitHub and Bitbucket, by name; the macOS service that checks
@@ -341,22 +366,21 @@ administrator file installed before 5.81.0 opens none of the three until it is r
 | Git over SSH, `ssh`, `dig` | They can fail: the sandbox hides most of `~/.ssh` and the key agent, and `ssh` and `dig` do not use its way out to the network. An HTTPS address for the repository works. |
 | `git clone`, `git init` | They work in `$TMPDIR`, and can fail in a new folder beneath the session's own, where the sandbox protects `.git/config` and hooks. |
 | `git push -u`, `git config`, `git remote set-url` | The push arrives, but the repository's `.git/config` can stay as it was, for the same reason. |
-| `ps`, `top`, `crontab` | They do not start. `pgrep -afl <words>` gives each process's number and command line, not its age or memory. `uptime` gives the load. |
-| `kill`, `pkill` of a job an earlier command started | Refused: each command has a sandbox of its own. Start the job with the Bash tool's `run_in_background` and stop it with `TaskStop`. |
+| `ps`, `top`, `crontab` | They do not start: run them outside. `pgrep -afl <words>` gives each process's number and command line, not its age or memory, and `uptime` the load. |
+| `kill`, `pkill` of a job an earlier command started | Refused inside: each command has a sandbox of its own. Start the job with the Bash tool's `run_in_background` and stop it with `TaskStop`, or run the line outside. |
 | `mktemp` | It fails without a path, because it writes in a folder of macOS's own. `mktemp "$TMPDIR/x.XXXXXX"` works. |
 | `textutil`, `sips` | They fail when they write a file, for the same reason. `cupsfilter` makes a PDF of a text, and a Python or Node library makes a Word document or a picture. |
 | `uv`, and any tool whose cache lies outside the write area | Point the cache into `$TMPDIR`: `UV_CACHE_DIR="$TMPDIR/uv"`. |
 | A program that listens on a port, or talks to one on this computer | Refused, a test that starts a local server among them. A connector may answer on a local port with no sign-in, and would then act for the shell with full access. |
-| `open`, an `osascript` that controls another app, a job started through `launchctl`, Docker, the iOS Simulator | Refused: each has a program outside the sandbox act for the shell. `launchctl list` fails too, and `launchctl print gui/$UID` lists the jobs. |
-| `synthesis doctor` | It works. From 5.81.2 FileVault, the firewall, Muse's approval of the hooks and Codex's skill catalog read as `unknown` there, since the sandbox can hide them. That is no fault, and no reason to ask for a code: a run in Terminal tells, and so does each update. |
+| `open`, `osascript`, a job started through `launchctl`, Docker, Xcode's tools and the iOS Simulator, `swift build` | Run them outside: each has a program there act for the shell, or needs a sandbox or services of its own. `launchctl print gui/$UID` lists the jobs inside. |
+| `synthesis doctor` | It works. From 5.81.2 FileVault, the firewall, Muse's approval of the hooks and Codex's skill catalog read as `unknown` there, since the sandbox can hide them. That is no fault: a run in Terminal tells, and so does each update. |
 | `mdfind` | It finds nothing and reports no error. Use `find`, or `git ls-files` in a repository. |
-| `gcloud`, `aws`, `az` | They can say that nobody is signed in, or fail to start: the sandbox hides their saved sign-ins. No way inside. |
-| `/usr/bin/log`, `fileproviderctl`, `brctl`, `dscl` | They refuse to run in a sandbox. No way inside. |
+| `gcloud`, `aws`, `az` | They can say that nobody is signed in, or fail to start: the sandbox hides their saved sign-ins. Run them outside. |
+| `/usr/bin/log`, `fileproviderctl`, `brctl`, `dscl` | They refuse to run in a sandbox. Run them outside. |
 | A shell's write to iCloud Drive, or anywhere else outside the write area | Refused. The file tools can write there, except in a sealed folder. |
 
-For a command that has no way inside, ask the principal once, with the exact command. Never list
-it in `excludedCommands`: that runs it outside the sandbox past the guard's hold, and
-`synthesis doctor --seal` names each entry as a fault.
+Never list a command in `excludedCommands`: that runs it outside every time, tried inside or not,
+and `synthesis doctor --seal` names each entry as a fault.
 
 ### Working with Git in the sandbox
 
