@@ -204,7 +204,7 @@ approved the same way as a file line, bound to the repository and the line
 ## An entry's own time
 
 Off unless the config has `record_times` (`{}` turns it on; see the guardrails'
-[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-agent-guardrails/references/config.md)). In a Markdown
+[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.85.0/skills/synthesis-agent-guardrails/references/config.md)). In a Markdown
 file (`.md`, `.markdown`) outside a folder of transcripts and outside what the setting's
 `skip` list names, the check reads the time an added entry gives for itself. An entry
 states one in four places:
@@ -307,14 +307,14 @@ ending in T for a zone, neither of which those commits bear out
 In a project with an end, a commit that adds test lines is refused once the tests its author added to the repository since
 the project started are more than 200 lines ahead of the product code, and those on this branch more than 50 (5.84.0). So a
 fix with its own test passes, whatever others added. The refusal gives both counts. What it counts, and the way back under the limit, are in the project skill's
-[finish-line reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-project-management/references/finish-line.md). A count that cannot be made passes
+[finish-line reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.85.0/skills/synthesis-project-management/references/finish-line.md). A count that cannot be made passes
 with a note, since it protects no one's data
 (`test_the_tests_of_a_project_with_an_end_may_not_outgrow_its_product`).
 
 ## A status and its evidence
 
 Off unless the config has `status_evidence` (`{}` turns it on; see the guardrails'
-[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-agent-guardrails/references/config.md)). On 2026-11-12
+[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.85.0/skills/synthesis-agent-guardrails/references/config.md)). On 2026-11-12
 obligation statuses said colleagues could use a tool "now" when none of them could: the
 status had been written from an assumption, and nothing asked what it rested on. That a
 line claims a thing works is meaning, which the check does not read. That a table has a

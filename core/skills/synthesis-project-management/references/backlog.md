@@ -78,7 +78,7 @@ feed itself.
 
 For software, finish, ship and install the widest compatible set together.
 Before each build, use the [delivery method](../../synthesis-thinking-framework/references/delivery.md)
-and the [candidate check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.84.0/skills/synthesis-autopilot/references/plan-file.md#ready-work)
+and the [candidate check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.85.0/skills/synthesis-autopilot/references/plan-file.md#ready-work)
 on the whole list. Bring the board, open work and installed results into the
 same decision. Advance independent acceptance during waits. Account for
 requests the principal added and items reopened alongside verified closures. An
