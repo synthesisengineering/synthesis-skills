@@ -5732,6 +5732,14 @@ PLUGIN_BUDGET += 86 + 17 + 6 + 7 + 3 + 2
 CORE_BUDGET += 21
 PLUGIN_BUDGET += 21 + 1
 
+# 5.86.0 A POST that only looks something up at a web service needs no code (2026-12-31). CORE, 34 more. sends.py, 33: what an address is
+# asked against, the table and the setting (_looks_up 16 with its words, and 2 where a web call asks it), the test for a calendar's address
+# on its own (3), an address with no scheme and the words that hold a key, both told by _web_parts (7), the names of those options, the
+# table's place and what the shell fills in (4), and a key left out of the message (1). guards.py, 1: such a word is no address. PLUGIN, 117
+# more: build_lookups.py, which makes the table from what Google publishes.
+CORE_BUDGET += 33 + 1
+PLUGIN_BUDGET += 34 + 117
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

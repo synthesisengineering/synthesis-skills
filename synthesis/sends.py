@@ -161,17 +161,23 @@ LONG_TAKES = {"curl": {"--url", "--config", "--oauth2-bearer", "--aws-sigv4", "-
 CALENDAR_HOST = LazyPattern(r"calend|caldav|(?:^|\.)(?:googleapis\.com|graph\.microsoft\.com|outlook\.office(?:365)?\.com|"
                            r"calendly\.com|cal\.com|icloud\.com|zoom\.us)$", re.I)  # a host whose unread path may be a calendar's
 HTTPIE = ("http", "https", "xh", "xhs")
+KEYS = {"curl": frozenset("HuU"), "http": frozenset("a")}  # the options that hold a header or a sign-in, short and long
+LONG_KEYS = frozenset({"--header", "--proxy-header", "--user", "--proxy-user", "--password", "--auth", "--oauth2-bearer", "--bearer"})
+LOOKUPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lookups.txt")  # made by synthesis-skills-manager's build_lookups.py
+FILLED_IN = LazyPattern(r"\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|\$\{[^{}]*\}|\$\w+|(?:\$\(|`)[^:/?#]*")  # by the shell; one cut short ends the row
 
 
 def _web_parts(words: list) -> tuple:
-    """(method, whether it hands over a body, the addresses it names) of a curl, wget, HTTPie or xh call: a word with a
+    """(method, whether it hands over a body, the addresses it names, whether a word is left that may be one more, the
+    places of the words that hold a header or a sign-in) of a curl, wget, HTTPie or xh call. An address is a word with a
     scheme, an HTTPie address on this machine (`:3000/x`), HTTPie's or xh's first word after its method, and any word the
-    shell fills in that is no option's argument and no field. curl's -G sends its data in the address, as a read."""
+    shell fills in that is no option's argument and no field. curl's -G sends its data in the address, as a read; its -T
+    puts a file there."""
     from synthesis import guards
     head = os.path.basename(words[0])
     kind = "http" if head in HTTPIE else head
     long_takes = LONG_TAKES.get(kind, set()) | (guards.ADDRESSLESS if kind != "http" else set())
-    method, body, get, aims, i = "", False, False, [], 1
+    method, body, get, aims, left, keys, i = "", False, False, [], False, set(), 1
     while i < len(words):
         word, after = words[i], words[i + 1] if i + 1 < len(words) else ""
         if re.match(r"-[^-]", word):
@@ -179,14 +185,16 @@ def _web_parts(words: list) -> tuple:
                 get = get or kind == "curl" and letter == "G"
                 if letter in TAKES.get(kind, ()):
                     value, i = (word[j:], i) if word[j:] else (after, i + 1)
-                    method = value if kind == "curl" and letter == "X" else method
+                    keys |= {i} if letter in KEYS.get(kind, ()) else set()
+                    method = value if kind == "curl" and letter == "X" else method or "PUT" if kind == "curl" and letter == "T" else method
                     body = body or kind == "curl" and letter in "dFT"
                     break
         elif word.startswith("--"):
             name, eq, value = word.partition("=")
             if name in long_takes and not eq:
                 value, i = after, i + 1
-            method = value if name in ("--request", "--method") else method
+            keys |= {i} if name in LONG_KEYS else set()
+            method = value if name in ("--request", "--method") else method or "PUT" if name == "--upload-file" else method
             body = body or kind != "http" and (name in guards.BODIES - {"--json"} or re.match(r"--(?:data|form)", name) is not None
                                                 or name == "--json" and kind == "curl") or name == "--raw" and kind == "http"
             get = get or name == "--get"
@@ -196,20 +204,45 @@ def _web_parts(words: list) -> tuple:
             method, aims = word, []  # what came before it was an option's argument the tables do not name
         elif kind == "http" and aims and re.match(r"[\w.\[\]-]+(?::=|==|=|:|@)", word):  # a field, a header or a query
             body = body or not re.match(r"[\w.\[\]-]+(?:==|:(?!=))", word)
+            keys |= {i} if re.match(r"[\w.\[\]-]+:(?!=)", word) else set()
         elif re.match(r"(?i)[a-z][\w+.-]*://", word) or re.search(r"[$`]", word) or kind == "http" and not aims:
             aims.append(word)
+        else:
+            left = True
         i += 1
-    return (method or ("GET" if get else "")), body and not (get and not method), aims
+    return (method or ("GET" if get else "")), body and not (get and not method), aims, left, keys
 
 
-def _web_call(words: list) -> str:
-    """'calendar', 'web' or '' for a curl, wget, HTTPie or xh call: '' when it writes nothing, or writes only to this
-    machine; 'calendar' when an address it writes to names a calendar's web API, or is one the guard cannot read (a
-    variable the line does not set, a config file it cannot read), which may be a calendar's (A61)."""
+def _names_calendar(part) -> bool:
+    return bool(re.search(r"calend|caldav", part.hostname or "", re.I) or CALENDAR_PATH.search(part.path))
+
+
+def _looks_up(aim: str, config: dict) -> bool:
+    """Whether a POST to this address only looks something up, by what its service publishes (LOOKUPS) or the principal
+    says (`lookups`, each `POST https://host/path`): the same host and path, `{name}` standing for one part of the path,
+    which the shell may fill in. An entry whose last part is all `{name}` names no operation, so no whole site and no folder
+    of one is listed, and the setting frees no address that names a calendar."""
+    part = urllib.parse.urlsplit(FILLED_IN.sub("\0", aim))
+    if part.scheme != "https":
+        return False
+    with open(LOOKUPS, encoding="utf-8") as table:
+        entries = ["POST " + line.strip() for line in table if line[:1] != "#"]
+    entries += [] if _names_calendar(part) else listed(config, "lookups")
+    named = [re.fullmatch(r"POST https://([^/?#\s]+)(/[^?#\s]*)", entry) for entry in entries]
+    return any(m and m[1].lower() == part.netloc.lower() and re.sub(r"\{[^{}/]*\}", "", m[2].rstrip("/").rpartition("/")[2])
+               and re.fullmatch("[^/]+".join(map(re.escape, re.split(r"\{[^{}/]*\}", m[2]))), part.path) for m in named)
+
+
+def _web_call(words: list, config: dict) -> str:
+    """'calendar', 'web' or '' for a curl, wget, HTTPie or xh call: '' when it writes nothing, only looks something up, or
+    writes only to this machine; 'calendar' when an address it writes to names a calendar's web API, or is one the guard
+    cannot read (a variable the line does not set, a config file it cannot read), which may be a calendar's (A61)."""
     from synthesis import guards
-    method, body, aims = _web_parts(words)
+    method, body, aims, left, _ = _web_parts(words)
     if not (body or method.upper() in guards.WRITE_METHODS):
         return ""
+    if (method or "POST").upper() == "POST" and aims and not left and all(_looks_up(aim, config) for aim in aims):
+        return ""  # a POST only because its question doesn't fit in an address (2026-12-31)
     parts, unread = [], False
     for aim in aims:
         part = urllib.parse.urlsplit(aim if re.match(r"(?i)[a-z][\w+.-]*://", aim) else "http://" + ("localhost" if aim[:1] == ":" else "") + aim)
@@ -221,8 +254,7 @@ def _web_call(words: list) -> str:
             unread = True
     if not unread and all(LOCAL.match(p.hostname or "") for p in parts):
         return ""
-    return "calendar" if unread or any(re.search(r"calend|caldav", p.hostname or "", re.I) or CALENDAR_PATH.search(p.path)
-                                       for p in parts) else "web"
+    return "calendar" if unread or any(map(_names_calendar, parts)) else "web"
 
 
 API_VALUED = frozenset({"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "-d", "--input", "-P", "--param", "-q", "--jq",
@@ -322,7 +354,7 @@ def command_send(words: list, cwd: str, config: dict) -> str | None:
     if {"-h", "--help"} & set(words[1:]):
         return None  # help prints and posts nothing (2026-10-13: `bkt pr edit --help` asked for a code)
     if head in WEB:
-        return _web_call(words) or None
+        return _web_call(words, config) or None
     if head in ("osascript", "osacompile"):
         from synthesis import guards
         return guards.osa_send(words, cwd)
@@ -437,11 +469,12 @@ def _readable(text: str) -> str:
 def message_text(words: list, cwd: str, written: set = frozenset()) -> tuple[str, str]:
     """(text, problem): the message a posting command sends, which the register scan reads: its text words, every
     body it reads from a file (--body-file, gh's -F, --input, @file, $(cat file)) and every heredoc a substituted
-    command reads. Options, URLs, file names and the code around a heredoc are not the message (2026-10-13)."""
+    command reads. Options, URLs, file names and the code around a heredoc are not the message (2026-10-13), nor is what a
+    web call's header or sign-in takes from a command: a key, which is not to be put in the line instead (2026-12-31)."""
     from synthesis import guards
     flags = {"--body-file", "--input"} | ({"-F"} if os.path.basename(words[0]) == "gh" and words[1:2] in (["pr"], ["issue"]) else set())
-    names, parts, takes = [], [], False
-    for word in words[1:]:
+    names, parts, takes, keys = [], [], False, _web_parts(words)[-1] if os.path.basename(words[0]) in WEB else ()
+    for i, word in enumerate(words[1:], 1):
         if takes:  # the file a body flag names
             names.append(word)
             takes = False
@@ -455,7 +488,7 @@ def message_text(words: list, cwd: str, written: set = frozenset()) -> tuple[str
             continue
         try:
             commands, word = _substitutions(word)
-            for inner in commands:
+            for inner in () if i in keys else commands:
                 cat, heredocs = CAT.fullmatch(inner), [t[1] for t in guards._lex(inner) if t[0] == "in"]
                 if not (cat or heredocs):
                     return "", (f"its body comes from a command ({inner.strip()[:60]}) whose output the guard cannot "

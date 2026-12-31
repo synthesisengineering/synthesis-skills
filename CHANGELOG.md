@@ -6,13 +6,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.86.0] - 2026-12-31
 
-When someone asks for a change, “done and tested” is of use to them only once they can use it. From this release on a chat finishes such work before it answers, and you approve the release and the reply together.
+When someone asks for a change, “done and tested” is of use to them only once they can use it. From this release on a chat finishes such work before it answers, and you approve the release and the reply together. It also looks things up at a web service without asking you for a code.
+
+### Added
+
+- `lookups`, a setting that names what only looks something up at a web service synthesis does not know, your company's own included, so that a chat needs no code for it. Each entry is one exact address, such as `POST https://api.example.com/v1/{account}/search`, where `{account}` stands for a part that changes. An entry can't open a whole site, and an address that names a calendar waits all the same. [The settings](skills/synthesis-message-guard/references/config.md#keys) say how to write one.
 
 ### Changed
 
 - Before a chat shows you a message, it reads the draft as its recipient would. That read now asks one more question: can they use the work the message tells them of? A test on another machine, a ticket, a named owner or a date is a no. The draft then goes back to the chat, and you are not asked about it. The chat finishes the work, brings you the release and the exact reply as one decision, and sends the reply once the work is there for its reader. `synthesis sends reader-view` gives the question's words, under `usable`, and a draft that was read before this release is read again. The daily rituals say the same of a reported problem: the reply with the fix goes out once the person can use it.
 - Four kinds of message still go first: a warning that something is down, a question the work needs answered, a confirmation that can't wait, and what you asked to share early. The chat says which one it is in its private draft, under `first`, with the message's own words that say what is still open. The work stays on its list. [Work done for the reader](skills/synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader) has the steps.
 - A colleague's request reaches you once, in the message that reports it, with a recommendation. It is built only on your yes. When one chat does the work and another writes the reply, the first hands over the release decision it still needs along with the tested work. This is in [a colleague's request](skills/synthesis-project-management/references/coordination.md#a-colleagues-request).
+- A chat looks something up at a web service without asking you for a code. Many services take a question the way they take a message, as a POST, because it doesn't fit in an address: reading logs, querying metrics, asking which permissions an account has. Each of these waited for your code. Now such a call goes when the service itself says that it only looks something up: Google publishes which keys open each of its operations, and what every view-only key opens changes nothing. Synthesis carries the list of these for Cloud Logging, Monitoring, Resource Manager, Search Console and ten other Google services. It compares no words in the call. Everything else at those services waits as before, and so does a BigQuery query, whose SQL can also change data, until you list it. Suggested by TravisFarrellMCC.
+
+### Fixed
+
+- A web call that takes its key from a command, such as `-H "Authorization: Bearer $(gcloud auth print-access-token)"`, is no longer sent back with the advice to write that text into the command, which would have put the key into the chat's record. The guard reads the rest of the call as before, and you are asked about it.
 
 ## [5.85.0] - 2026-12-30
 
