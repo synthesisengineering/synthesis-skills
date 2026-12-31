@@ -28,6 +28,7 @@ messages and browser tab use. The guard refuses direct file and shell writes the
 - [Integration from a clean checkout (2026-12-01)](#integration-from-a-clean-checkout-2026-12-01)
 - [Priority, stale claims and takeover](#priority-stale-claims-and-takeover)
 - [Addressing a peer session](#addressing-a-peer-session)
+- [A colleague's request](#a-colleagues-request)
 - [Browser tabs shared by chats](#browser-tabs-shared-by-chats)
 - [Shared repositories and worktrees](#shared-repositories-and-worktrees)
 - [Release trains](#release-trains)
@@ -631,6 +632,25 @@ parent or a sibling claimed, and the parent commits its threads' work, while
 another session's claim still refuses all of them, and theirs refuse it.
 `synthesis release` with no paths takes back only the calling thread's claims,
 and `synthesis who` names the session a thread's seat works in.
+
+## A colleague's request
+
+A request from anyone but the principal adds nothing to a list by itself
+([the list is closed](backlog.md#the-list-is-closed)). The chat that reads it
+brings it to the principal once, in the message that reports it: who asks for
+what, what it would change for the people who use the product, and a
+recommendation with its reason. It is built only on the principal's yes. Until
+they answer, it is one line in the records of the project it belongs to, marked
+as asked, and no other chat asks again.
+
+Often one chat writes to the colleague and another does the work. The chat that
+does the work hands it back tested, together with the release decision it still
+needs: what the release changes, the exact step that makes it live, and a
+recommendation. A hand-back that says only that the work was tested leaves the
+other chat with words to send. The chat that answers brings the principal that
+release and its exact reply as one decision, and sends the reply once the change
+works where the colleague uses it: [work done for the
+reader](../../synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader).
 
 ## Shared repositories and worktrees
 

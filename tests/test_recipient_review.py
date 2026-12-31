@@ -12,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 A = "sam@example.com"
 B = "lee@example.com"
+NO_WORK = {"answer": "It tells of no work done for me.", "quote": None}  # what most readers answer to `usable`
 
 
 def call(tmp_path, action, draft, *, recipient=None, readings=None, filed_body=None):
@@ -54,6 +55,7 @@ def ready(tmp_path, draft):
                 "recipient": {"answer": "This affects their delivery.", "quote": "your water delivery"},
                 "action": {"answer": "No reply is due.", "quote": None},
                 "event_status": {"answer": "The announced opening is prospective.", "quote": "opens at 8"},
+                "usable": NO_WORK,
             },
         }
     return {"draft_sha256": prepared["draft_sha256"], "readings": checks}
@@ -90,7 +92,8 @@ def test_a_timing_edit_must_keep_the_relationship_its_recipient_needs(tmp_path, 
     reading = {"trigger": {"answer": "Check the import Monday.", "quote": "On Monday"},
                "recipient": {"answer": "I am setting up the catalog.", "quote": EARLIER},
                "action": {"answer": "Try the import.", "quote": "please try the import"},
-               "event_status": {"answer": "The request is for Monday.", "quote": "No need to work this weekend."}}
+               "event_status": {"answer": "The request is for Monday.", "quote": "No need to work this weekend."},
+               "usable": NO_WORK}
     record = {"view_sha256": result["view_sha256"], "reading": reading, "verdict": "ready"}
     evidence = {"draft_sha256": result["draft_sha256"], "readings": {A: record}}
     assert call(tmp_path, "checked-draft", draft, readings=evidence).returncode == 2
@@ -317,10 +320,49 @@ def test_visible_prior_can_supply_the_context_for_a_one_line_reply(tmp_path, dra
             "recipient": {"answer": "A reply in their own thread.", "quote": prior},
             "action": {"answer": "No reply requested.", "quote": None},
             "event_status": {"answer": "The location is given.", "quote": "Blue crate."},
+            "usable": NO_WORK,
         }
     result = call(tmp_path, "checked-draft", draft, readings=checks)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["body"] == "Blue crate."
+
+
+ASKED = "Could the weekly export show each delivery's date?"
+OPEN = "Your copy doesn't have it yet."
+
+
+def test_a_reply_about_work_its_reader_cannot_use_yet_goes_back_unless_it_says_why_it_goes_first(tmp_path):
+    """Someone asked for a change, and the reply told them that it had passed a test on another machine."""
+    draft = {"body": "The export shows each date now. I tested it on my laptop. " + OPEN, "thread": "export-3", "recipients": {A: [ASKED]}}
+
+    def read():
+        view = call(tmp_path, "reader-view", draft, recipient=A)
+        assert view.returncode == 0, view.stderr
+        prepared = json.loads(view.stdout)
+        assert "can you use it yourself now" in prepared["usable"]
+        assert '"first"' not in view.stdout and "receipt" not in view.stdout  # the sender's reason stays with the sender
+        reading = {"trigger": {"answer": "I asked for the dates.", "quote": ASKED},
+                   "recipient": {"answer": "I use the export.", "quote": ASKED},
+                   "action": {"answer": "Nothing is asked of me.", "quote": None},
+                   "event_status": {"answer": "It passed a test.", "quote": "I tested it on my laptop."},
+                   "usable": {"answer": "No, my export has no dates.", "quote": OPEN}}
+        record = {"view_sha256": prepared["view_sha256"], "verdict": "waits", "reading": reading}
+        return {"draft_sha256": prepared["draft_sha256"], "readings": {A: record}}
+
+    waits = read()
+    back = call(tmp_path, "checked-draft", draft, readings=waits)
+    assert back.returncode == 2 and not back.stdout
+    for words in ("Finish the work", "the release and that exact reply together", "outage, question, receipt, asked"):
+        assert words in back.stderr
+    for first in ({"why": "receipt", "open": "It goes live on Monday."}, {"why": "hurry", "open": OPEN}, {"why": "receipt"}):
+        draft["first"] = first  # words the message doesn't hold, a reason of the sender's own, and no words at all
+        refused = call(tmp_path, "checked-draft", draft, readings=waits)
+        assert refused.returncode == 2 and not refused.stdout and "still open" in refused.stderr
+    draft["first"] = {"why": "receipt", "open": OPEN}
+    assert call(tmp_path, "checked-draft", draft, readings=waits).returncode == 2  # read before its reason was named
+    passed = call(tmp_path, "checked-draft", draft, readings=read())
+    assert passed.returncode == 0, passed.stderr
+    assert json.loads(passed.stdout)["body"] == draft["body"]
 
 
 # A first contact: a new top-level post to a team that has seen nothing of what it introduces. Every name is invented.
@@ -370,7 +412,8 @@ GOOD = {"introduces": {"answer": "An app for booking loading-dock slots.", "quot
                   "defined": {"Dockwren": "Dockwren, a dock-booking app"}},
         "example": {"answer": "A driver's morning at Dock 4.", "quote": "At 5:40 on Tuesday"},
         "action": {"answer": "Optional: reply for a walkthrough before Monday.", "quote": INVITATION},
-        "event_status": {"answer": "The winter schedule is announced for Monday.", "quote": "the winter schedule starts on Monday"}}
+        "event_status": {"answer": "The winter schedule is announced for Monday.", "quote": "the winter schedule starts on Monday"},
+        "usable": {"answer": "Yes, from my phone.", "quote": "a driver can book or move a loading slot from a phone"}}
 # The same example's words offered as every answer, by a reader who marks where the example starts.
 FROM_EXAMPLE = {"introduces": ["moved her slot to 6:10"], "benefit": ["sent the change to her phone"],
                 "trigger": ["When the ferry ran late"], "recipient": ["the board already showed her name"], "names": {}}
@@ -381,7 +424,7 @@ def from_example():
     return {**reading, "names": {"answer": "Dockwren is never explained.", "defined": {}},
             "example": {"answer": "Rosa's morning at Dock 4.", "quote": "At 5:40 on Tuesday"},
             "action": {"answer": "No reply requested.", "quote": None},
-            "event_status": {"answer": "The slot moved.", "quote": "moved her slot to 6:10"}}
+            "event_status": {"answer": "The slot moved.", "quote": "moved her slot to 6:10"}, "usable": NO_WORK}
 
 
 def first_contact(tmp_path, body, sender=SENDER, reading=None, verdict="ready", **visible):
@@ -389,7 +432,7 @@ def first_contact(tmp_path, body, sender=SENDER, reading=None, verdict="ready", 
     view = call(tmp_path, "reader-view", draft, recipient=TEAM)
     assert view.returncode == 0, view.stderr
     prepared = json.loads(view.stdout)
-    assert prepared["questions"] == ["trigger", "recipient", "action", "event_status", "introduces", "benefit", "names",
+    assert prepared["questions"] == ["trigger", "recipient", "action", "event_status", "usable", "introduces", "benefit", "names",
                                      "example"] and "introduction" not in view.stdout
     record = {"view_sha256": prepared["view_sha256"], "verdict": verdict, "reading": reading or copy.deepcopy(GOOD)}
     evidence = {"draft_sha256": prepared["draft_sha256"], "readings": {TEAM: record}}
@@ -486,7 +529,7 @@ def test_an_optional_invitation_stays_optional(tmp_path, invitation):
     assert json.loads(result.stdout)["body"] == body and (INVITATION in body) == (invitation == "optional")
 
 
-QUESTION_NAMES = ("trigger", "recipient", "action", "event_status")
+QUESTION_NAMES = ("trigger", "recipient", "action", "event_status", "usable")
 
 
 def test_a_reply_in_a_shared_thread_passes_and_a_new_participant_needs_its_context(tmp_path):
@@ -495,7 +538,7 @@ def test_a_reply_in_a_shared_thread_passes_and_a_new_participant_needs_its_conte
     known = {"trigger": {"answer": "My question about the hinges.", "quote": asked},
              "recipient": {"answer": "I asked it.", "quote": asked},
              "action": {"answer": "Fetch the crate.", "quote": None},
-             "event_status": {"answer": "Where the crate is.", "quote": "The short crate by the loading door."}}
+             "event_status": {"answer": "Where the crate is.", "quote": "The short crate by the loading door."}, "usable": NO_WORK}
 
     def read(*readers, verdict="ready", reading=None):
         records = {}
@@ -600,7 +643,7 @@ def ordinary_read(tmp_path, reader, visible, now, why, ask):
                "names": {"answer": "I can place every name.", "defined": {}},
                "example": {"answer": "There is none.", "quote": None},
                "action": {"answer": "Say whether Thursday works." if ask else "Nothing is asked.", "quote": ask},
-               "event_status": {"answer": "Nothing is conditional.", "quote": None}}
+               "event_status": {"answer": "Nothing is conditional.", "quote": None}, "usable": NO_WORK}
     evidence = {"draft_sha256": prepared["draft_sha256"],
                 "readings": {reader: {"view_sha256": prepared["view_sha256"], "verdict": "ready", "reading": reading}}}
     return call(tmp_path, "checked-draft", draft, readings=evidence)

@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.86.0] - 2026-12-31
+
+When someone asks for a change, “done and tested” is of use to them only once they can use it. From this release on a chat finishes such work before it answers, and you approve the release and the reply together.
+
+### Changed
+
+- Before a chat shows you a message, it reads the draft as its recipient would. That read now asks one more question: can they use the work the message tells them of? A test on another machine, a ticket, a named owner or a date is a no. The draft then goes back to the chat, and you are not asked about it. The chat finishes the work, brings you the release and the exact reply as one decision, and sends the reply once the work is there for its reader. `synthesis sends reader-view` gives the question's words, under `usable`, and a draft that was read before this release is read again.
+- Four kinds of message still go first: a warning that something is down, a question the work needs answered, a confirmation that can't wait, and what you asked to share early. The chat says which one it is in its private draft, under `first`, with the message's own words that say what is still open. The work stays on its list. [Work done for the reader](skills/synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader) has the steps.
+- A colleague's request reaches you once, in the message that reports it, with a recommendation. It is built only on your yes. When one chat does the work and another writes the reply, the first hands over the release decision it still needs along with the tested work. This is in [a colleague's request](skills/synthesis-project-management/references/coordination.md#a-colleagues-request).
+
 ## [5.85.0] - 2026-12-30
 
 In Claude Code's sandbox macOS itself keeps every command out of the folders your approvals rest on. Many everyday programs cannot work inside it, though, and each command that had to leave it waited for your code. On a working Mac that would have been all day, for an answer that was always yes. From this release on it asks nobody.

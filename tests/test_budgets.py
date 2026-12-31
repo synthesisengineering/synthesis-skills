@@ -5726,6 +5726,12 @@ PLUGIN_BUDGET += 114 + 15 + 4 + 3 + 1 + 1
 CORE_BUDGET += 86 + 17 + 6 + 7 + 3 + 2
 PLUGIN_BUDGET += 86 + 17 + 6 + 7 + 3 + 2
 
+# 5.86.0 A message about work its reader can't use yet goes back to the chat that wrote it (2026-12-31). CORE, 21 more, all in
+# recipient_review.py: the words of the question (USABLE 4 and a comment), the four kinds that go first (FIRST 1 and a comment of 2), the
+# draft's reason for going first, held to its own words (7), and what the chat is told to do (6). PLUGIN, 1 more: the tests' conftest.py.
+CORE_BUDGET += 21
+PLUGIN_BUDGET += 21 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

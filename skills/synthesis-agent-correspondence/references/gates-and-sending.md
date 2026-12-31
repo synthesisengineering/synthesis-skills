@@ -4,7 +4,7 @@ What each channel discloses on its own, the three gates every message passes, ho
 
 Contents:
 - Channel disclosure is a fact, not a preference
-- Three gates: reply history before composing, voice and anti-slop before drafting, relevance and grounding at send time
+- Three gates: reply history before composing, voice and anti-slop before drafting, with the recipient read and work done for the reader, relevance and grounding at send time
 - Email construction and verification, and other human-readable posts
 - Attachments: stage the file in the outbox first
 - Related
@@ -33,25 +33,50 @@ Load whatever voice/style skill governs the principal's correspondence register 
 
 The recipient of a support form, a direct message or a letter is the person who will receive the outgoing words. Even when a private approval card is the first place the principal sees them, prepare its message through the same recipient read. Put the returned body in the card verbatim. A card asking for an ordinary decision about the principal's own work has no outside recipient.
 
-Before the first review, start with exactly what the recipient can see in the addressed message and their own visible thread. Leave linked and attached material closed. Identify why the message is arriving, why it reached that person and what action the reader would infer. Check whether the draft makes a possible event sound like a present fact. Preserve a genuine invitation as optional and a heads-up as informational. For a reader new to the context, the opening must say why now and why these readers before any example, and, when the message introduces something, what it is and how it helps: see [a reader new to the context](#a-reader-new-to-the-context).
+Before the first review, start with exactly what the recipient can see in the addressed message and their own visible thread. Leave linked and attached material closed. Identify why the message is arriving, why it reached that person and what action the reader would infer. Check whether the draft makes a possible event sound like a present fact. Preserve a genuine invitation as optional and a heads-up as informational. Where it tells of work done for the reader, ask whether they can use it: see [work done for the reader](#work-done-for-the-reader). For a reader new to the context, the opening must say why now and why these readers before any example, and, when the message introduces something, what it is and how it helps: see [a reader new to the context](#a-reader-new-to-the-context).
 
 Carry the result with the exact text and its audience through saving, filing and approval. Reread the stored draft on return. If the text, its introduction, the recipients or the relevant thread have changed, repeat the read before presenting or submitting the new version. When a read is missing or exposes a problem, correct the proposed version before offering it as ready. Show an existing original verbatim and keep a proposed edit visibly separate. A successful editorial read needs no second confirmation from the principal. Their ordinary send approval and provider readback still apply.
 
-Run `synthesis sends reader-view CURRENT --reader RECIPIENT` for each addressed person. The result gives them the exact body and only their own relevant earlier conversation. After the individual readings, `synthesis sends checked-draft CURRENT --readings READINGS` returns the body for presentation, filing or submission for approval. It stops when a reading is missing, calls for revision or describes an earlier draft. Refresh CURRENT from the saved draft and thread before relying on a prior reading. Keep the writing check separate from the provider’s dispatch and delivery receipts.
+Run `synthesis sends reader-view CURRENT --reader RECIPIENT` for each addressed person. The result gives them the exact body and only their own relevant earlier conversation. After the individual readings, `synthesis sends checked-draft CURRENT --readings READINGS` returns the body for presentation, filing or submission for approval. It stops when a reading is missing, calls for revision, finds that its reader can't use the work yet or describes an earlier draft. Refresh CURRENT from the saved draft and thread before relying on a prior reading. Keep the writing check separate from the provider’s dispatch and delivery receipts.
 
 When revising a reply for timing, tone or brevity, compare the requested change with the saved original before showing it. Keep the source passages a recipient needs under `revision.retain`. Ask a fresh reader how the people, names and actions connect. A quoted line from the recipient's own earlier exchange can supply a relationship that the revised reply leaves implicit. Record the comparison under `retained_facts` for that person. If the relationship appears only in the original or sender's notes, restore it to the visible draft and repeat the read.
 
+### Work done for the reader
+
+A message that tells its reader of something made, changed or fixed for them, or of a change they asked for that is still to come, waits until they can use it in the place they would go for it: the change is live at the address they open, or the file is where they look for it. A test on someone else's machine, a ticket, a named owner or a date gives them nothing to use, and they have to be written to again. An answer that the change won't be made waits for nothing.
+
+1. Finish the work, up to the release or deploy that the principal decides on. What a colleague asked for is built only on the principal's yes ([a colleague's request](../../synthesis-project-management/references/coordination.md#a-colleagues-request)).
+2. Write the reply as it will read once the work is there: what the reader can do, and where.
+3. Bring the principal both as one decision: what the release changes, and the reply word for word ([ask once](../../synthesis-agent-guardrails/references/one-decision.md)). A message goes out within 15 minutes of its approval, so when the release and its check take longer, put the reply in a batch of one with `synthesis sends batch`, which stays open for 12 hours.
+4. After the release, look at the work where the reader will: at the address they open, with the access they have. When it doesn't work there, fix it before anything is sent.
+5. Send the approved reply.
+
+The recipient read checks this. Each reader is asked whether they can use the work now (`usable`), and answers from the message alone. When they can't, the verdict is `waits`, and `checked-draft` returns the draft to the chat that wrote it. The principal is not asked about it.
+
+Four kinds of message go before the work is done. Name the kind as `why`, under `first` in the private working copy:
+
+- `outage`: something the reader relies on is down or wrong.
+- `question`: the work can't go on without the reader's answer.
+- `receipt`: the reader needs to know now that their message arrived.
+- `asked`: the principal said, in their own words, to share this one early.
+
+Each says what is still open. Give those exact words of the body as `open`:
+
+    "first": {"why": "receipt", "open": "Your export doesn't show the dates yet."}
+
+A `waits` then passes. The field is private: the reader never sees it, and naming it calls for a fresh read. The work stays on its list until it is delivered, and the reader hears of it then.
+
 ### Prepare and check the exact draft
 
-Use the core command with a private working copy before returning a new or saved draft. Put the exact text in `body`. In `recipients`, map each addressed identifier to the earlier messages visible to that person in this thread. Use an empty list for a new thread, a new top-level post or a new email. Optional fields are `subject`, `attachment_names`, `channel`, `account`, `thread` and, for a reader new to the context, `introduction` (below). Earlier messages count only when `thread` names the conversation they are in; channel history the reader may have scrolled past is not a thread. Keep sender notes in the private brief.
+Use the core command with a private working copy before returning a new or saved draft. Put the exact text in `body`. In `recipients`, map each addressed identifier to the earlier messages visible to that person in this thread. Use an empty list for a new thread, a new top-level post or a new email. Optional fields are `subject`, `attachment_names`, `channel`, `account`, `thread`, `first` for a message that goes before the work it tells of is done ([above](#work-done-for-the-reader)) and, for a reader new to the context, `introduction` (below). Earlier messages count only when `thread` names the conversation they are in; channel history the reader may have scrolled past is not a thread. Keep sender notes in the private brief.
 
     synthesis sends reader-view current.json --reader sam@example.com
 
-Give one independent reader just the returned `view`. For a reader who shares the thread, ask what prompted the message (`trigger`), why this person received it (`recipient`), what they would do (`action`) and what is established or conditional (`event_status`). For each, record an `answer` and an exact `quote` from the body, subject or their visible conversation. For `action` and `event_status`, a null quote can accompany a finding such as “no action requested.” Compare the reading with the sender’s intent before marking it ready.
+Give one independent reader just the returned `view`. For a reader who shares the thread, ask what prompted the message (`trigger`), why this person received it (`recipient`), what they would do (`action`), what is established or conditional (`event_status`) and whether they can use what was done for them (`usable`, in the words the command returns under that name). For each, record an `answer` and an exact `quote` from the body, subject or their visible conversation. For `action`, `event_status` and `usable`, a null quote can accompany a finding such as “no action requested” or “it tells of no work done for me.” Compare the reading with the sender’s intent before marking it ready, and `usable` with what will be true when the message goes out: a reader who expects to find what won’t be there was misled, and one who can’t tell needs the message to say.
 
 Use the returned `questions` for that recipient. A reader new to the context gets four more, set out in [a reader new to the context](#a-reader-new-to-the-context).
 
-Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, answers under `reading`, and a `verdict` of `ready` or `revise`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
+Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, answers under `reading`, and a `verdict` of `ready`, `revise` or, when only the work is missing, `waits`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
 
     synthesis sends checked-draft current.json --readings readings.json
 
@@ -71,7 +96,7 @@ Use the returned body for presentation or filing. A failed check returns no body
 
 #### A reader new to the context
 
-A reader is new to the context unless the draft names its `thread` and that reader can see earlier messages in it. A new top-level post in a channel, a new email and a person added to an existing thread are all new readers. Their read asks more than the four questions, because nothing they have seen explains what the message is about.
+A reader is new to the context unless the draft names its `thread` and that reader can see earlier messages in it. A new top-level post in a channel, a new email and a person added to an existing thread are all new readers. Their read asks more than those five questions, because nothing they have seen explains what the message is about.
 
 For a new reader, the opening must say, before any worked example, story or demonstration, what prompted the sender to write now and what experience or responsibility makes the message useful to these particular readers. When it introduces something these readers have not seen (a product, tool, project, proposal or change), the opening must also say what it is, in plain words (the kind of thing, not only its name), and how it helps them and whose problem it solves. A request, an answer passed on or a thank-you introduces nothing: its reasons are its whole opening, and it owes no sentence on benefits that a careful writer would not write. The opening is the subject and the body's first paragraph after a greeting line such as “Hi team,”, up to its sixtieth word; a message of sixty words or fewer is read whole, so all of it is the opening. Words further down a longer message never rescue its opening. Then define each name the reader may not place (a product, project, team, person or acronym) in the paragraph where they first meet it. A message that opens with an accurate example and explains a secondary feature further down fails: its reader can retell the example and still not know what the product is or why this group received it.
 
@@ -98,6 +123,7 @@ Give the independent reader the returned `view` and these questions, word for wo
 - `example`: Where does the first worked example, story or demonstration begin? Quote its first words, or give a null quote if there is none.
 - `action`: What would you do? An optional invitation is optional: record it so, and give a null quote when nothing is asked.
 - `event_status`: What is established, and what is still conditional?
+- `usable`: the words the command returns under this name.
 
 Record `names` as an `answer` and a `defined` object that maps each name to its quotation; every other answer has an `answer` and a `quote`. `checked-draft` returns no body for a new reader when an answer to `trigger` or `recipient` has a null quote; when an answer to any of the four rests on words outside the opening or after the point where the reader says the example begins, or lacks the sender's own words for it; when the reader quotes an introduction the sender did not state, or gives a null quote where the sender stated one; when a name the sender listed is missing from `defined`; or when a name's quotation does not hold its first use and the sender's defining words within one paragraph. The sender and the reader must point to the same words. A matching quotation is necessary, not sufficient: the reader still records `revise` when the words do not answer the question asked, and the command can tell an example from an introduction only where the reader marks it.
 
@@ -107,7 +133,7 @@ A reply in a thread the reader shares needs none of this: their own earlier mess
 
 ### 3. Pre-send relevance & grounding gate — at send time
 
-Approval of text is not approval of staleness. Immediately before transmitting: re-read the target thread or channel live — never from local transcripts alone — and check whether anyone has replied or moved the topic since composing. Re-verify every factual claim the message makes. A draft that has been sitting in an approval queue or drafts folder for more than about a day needs a full re-gate, not a glance. The verdict is always one of three: send, revise, or withdraw.
+Approval of text is not approval of staleness. Immediately before transmitting: re-read the target thread or channel live — never from local transcripts alone — and check whether anyone has replied or moved the topic since composing. Re-verify every factual claim the message makes; one that says something now works for the reader is verified where the reader uses it ([work done for the reader](#work-done-for-the-reader)). A draft that has been sitting in an approval queue or drafts folder for more than about a day needs a full re-gate, not a glance. The verdict is always one of three: send, revise, or withdraw.
 
 ## Email construction and verification
 
