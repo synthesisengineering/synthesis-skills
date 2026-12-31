@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -121,6 +122,48 @@ def test_own_repositories_written_as_no_list_name_none():
 def test_a_shell_command_that_posts_waits_for_a_code(command, posts, tmp_path):
     reason = guards.check("Bash", {"command": command}, CONFIG, cwd=str(tmp_path))
     assert (reason is not None and "posts to" in reason) is posts, reason
+
+
+KEY = '"Authorization: Bearer $(gcloud auth print-access-token)"'  # as chats write it
+PROJECTS = "https://cloudresourcemanager.googleapis.com/v1/projects"
+LOGS = "https://logging.googleapis.com/v2/entries"
+
+
+@pytest.mark.parametrize("command,waits", [
+    (f'curl -s -X POST -H {KEY} -d "{{}}" "{PROJECTS}/$PROJECT:testIamPermissions"', False),
+    (f'for P in $(gcloud projects list --format="value(projectId)"); do curl -X POST -H {KEY} "{PROJECTS}/$P:getIamPolicy"; done', False),
+    (f'curl -sH {KEY} -d "{{\\"resourceNames\\": [\\"projects/$PROJECT\\"]}}" {LOGS}:list', False),  # its header after a run of options
+    (f'curl -s -X POST -H {KEY} -d "{{}}" "{PROJECTS}/$PROJECT:setIamPolicy"', True),
+    (f"curl -s -X DELETE -H {KEY} {LOGS}:list", True),
+    (f"curl -s -X POST -d x=1 {LOGS}:list https://api.example.com/v1/notes", True),
+    (f"curl -s -X POST -d x=1 {LOGS}:list api.example.com/v1/notes", True),
+])
+def test_a_post_its_service_publishes_as_a_lookup_goes_and_any_other_call_there_waits(command, waits, tmp_path):
+    reason = guards.check("Bash", {"command": command}, CONFIG, cwd=str(tmp_path))
+    assert "approve" in reason if waits else reason is None, reason
+
+
+def test_the_setting_names_the_lookups_of_other_services_never_a_whole_site_or_a_calendar(tmp_path):
+    def asked(address, *entries):
+        command = f"curl -s -X POST -H {KEY} -d '{{\"query\": \"SELECT 1\"}}' \"{address}\""
+        return "approve" in (guards.check("Bash", {"command": command}, {**CONFIG, "lookups": list(entries)}, cwd=str(tmp_path)) or "")
+
+    query = "https://bigquery.googleapis.com/bigquery/v2/projects/{}/queries"  # what it is sent can also change data
+    assert asked(query.format("$PROJECT")) and not asked(query.format("$PROJECT"), "POST " + query.format("{project}"))
+    assert asked("https://api.example.com/v1/notes", "POST https://api.example.com/", "POST https://api.example.com/v1/{name}")
+    assert asked("https://www.googleapis.com/calendar/v3/freeBusy", "POST https://www.googleapis.com/calendar/v3/freeBusy")
+
+
+def test_the_key_a_web_call_takes_from_a_command_is_no_part_of_its_message(tmp_path):
+    post = f"curl -s -X POST -H {KEY} -d %s https://api.example.com/v1/notes"
+    assert "approve" in guards.check("Bash", {"command": post % "'text=hi'"}, CONFIG, cwd=str(tmp_path))
+    assert "its body comes from a command" in guards.check("Bash", {"command": post % '"$(make-note)"'}, CONFIG, cwd=str(tmp_path))
+
+
+def test_the_table_of_lookups_holds_https_addresses_and_nothing_that_changes_anything():
+    table = [line for line in Path(sends.LOOKUPS).read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
+    assert table and all(address.startswith("https://") for address in table)
+    assert not [a for a in table if a.endswith(("/queries", "/watch", "/stop")) or sends._names_calendar(urlsplit(a))]  # the script says why
 
 
 def test_a_posted_body_file_is_scanned_and_one_the_guard_cannot_read_is_refused(tmp_path):

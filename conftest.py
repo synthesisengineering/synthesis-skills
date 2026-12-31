@@ -42,6 +42,7 @@ def recipient_check_files(tmp_path):
         reading = {key: {"answer": "The fixture message's own words.", "quote": word} for key in OPENING}
         reading.update(action={"answer": "No separate action specified.", "quote": None},
                        event_status={"answer": "No event specified.", "quote": None},
+                       usable={"answer": "It tells of no work done for them.", "quote": None},
                        names={"answer": "No name is new here.", "defined": {}}, example={"answer": "None.", "quote": None})
         evidence = {"draft_sha256": draft.digest, "readings": {
             who: {"view_sha256": view["view_sha256"], "verdict": "ready",

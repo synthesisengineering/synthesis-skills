@@ -26,7 +26,7 @@ Every draft message must be grounded in primary sources before it is written. Th
 
 ### Investigate First, Ask Questions Later
 
-**Before drafting ANY reply to a bug report or user issue, spend 10 minutes investigating.** Read the relevant code, check the config, search for the pattern. If you can fix it in those 10 minutes, fix it and draft a reply with the fix — not a reply asking for more information.
+**Before drafting ANY reply to a bug report or user issue, spend 10 minutes investigating.** Read the relevant code, check the config, search for the pattern. If you can fix it in those 10 minutes, fix it, bring the fix to where they use it, and draft a reply that says it works there ([work done for the reader](../../synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader)) — not a reply asking for more information.
 
 This principle applies to ALL draft messages that respond to reported problems:
 
@@ -34,7 +34,7 @@ This principle applies to ALL draft messages that respond to reported problems:
 - **Do NOT draft** "We're looking into it" when you could have already shipped the fix.
 - **Do NOT draft** "Can you try again?" when you haven't investigated the root cause.
 - **DO investigate** code, config, logs, and infrastructure before composing a reply.
-- **DO fix the problem first** if possible, then draft a reply that leads with the fix.
+- **DO fix the problem first** if possible, then draft a reply that leads with the fix. It goes out once the person can use it.
 - **Only ask the user** for information you genuinely cannot obtain yourself (specific reproduction steps, subjective preferences, environment details unique to them).
 
 **Why:** The user's time is more valuable than the agent's. A fix shipped in 10 minutes builds more trust than a reply asking for more info. Action before questions.

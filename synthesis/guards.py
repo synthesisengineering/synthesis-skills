@@ -15853,9 +15853,10 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
             words = words + (_curl_config(words, where) if head == "curl" else [])
             aims = [a for a in (_mcp_endpoint("http://localhost" + w if head in ("http", "https", "xh") and re.match(r":\d*(?:/|$)", w) else w)
                                 for w in words[1:]) if a]
+            keys = sends._web_parts(words)[-1]  # a header's words and a sign-in's, also after a run of options (`-sH "…$(…)"`)
             shown = "$unread-config" in words or any(("$" in w or "`" in w) and words[i - 1] not in ADDRESSLESS and not (  # an address the shell
                 head in ("http", "https", "xh") and "://" not in w and re.match(r"[\w.\[\]-]+(?::=|==|=|:)", w)) and not _away(  # fills in, not a body,
-                re.split(r"[$`]", w)[0]) for i, w in enumerate(words[1:], 1) if not w.startswith(("-", "@")))  # a header, a field, another
+                re.split(r"[$`]", w)[0]) for i, w in enumerate(words[1:], 1) if i not in keys and not w.startswith(("-", "@")))  # a header, a field, another
             # host's address with its path filled in, or a config unread
             redirect = re.search(r"(?<![<\d])<\s*(['\"]?)([^\s'\"<>|;&]+)\1", line) if head in ("http", "https", "xh") and not feed else None
             feed = (_code_of(os.path.join(where, _home(redirect[2]))) or UNREAD_INPUT) if redirect else feed

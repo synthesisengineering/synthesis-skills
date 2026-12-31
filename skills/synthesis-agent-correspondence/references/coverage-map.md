@@ -94,6 +94,14 @@ reply: a new post or email is composed under the same gates. Version 4.7.0 becam
 the open conversation to the read back, one reply or several on one code. SKILL.md names it in Contents. Nothing moved
 and nothing was removed. Version 4.8.0 became 4.9.0.
 
+## Added in 4.11.0
+
+Binding rule 13 is new: deliver first, then reply. Its steps, the reader's question `usable`, the verdict `waits` and the
+draft's field `first` are in [gates-and-sending.md](gates-and-sending.md), under "Work done for the reader", between the
+recipient read and "Prepare and check the exact draft", which names the question, the verdict and the field where it lists
+the others. No text here had said when a reply about finished work may go out. Nothing moved and nothing was removed.
+Version 4.10.0 became 4.11.0.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.
