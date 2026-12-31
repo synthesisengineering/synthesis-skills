@@ -246,6 +246,12 @@ each two and a half hours of work that closed nothing, at a turn's end and in th
 and the question that only asks leave. The three days and the date stay the only stops, and binding rule 15 stays as it
 was. No sentence was taken out: the one on when the principal sees the line gains the hours.
 
+## Changes in 4.3.0 (2026-12-31)
+
+A colleague's request, in [coordination.md](coordination.md): the principal is asked once, with a recommendation, before
+anything is built, and the chat that does the work hands it back with the release decision it still needs. No earlier
+sentence changed or moved. SKILL.md names it in the Contents line for that file.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

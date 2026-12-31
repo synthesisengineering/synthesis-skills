@@ -65,7 +65,8 @@ the code of exactly that command.
 | `github_tools` | Globs of GitHub's tools on a server whose own name is not `github`, such as a connector named by an id (`mcp__3f0c2b6e-…__*`). What they write in one of `own_repos` needs no code. None by default. |
 | `own_hosts` | The principal's other machines, as Codex's app names each in `hostId` (for example `remote-control:env_…`, which a held message to a chat there shows). A message to a Codex chat on one needs no code, and its text is reviewed ([below](#messages-between-the-principals-own-chats)). None by default. |
 | `not_send_tools` | Tool globs never treated as sends, for a tool whose name reads like one but reaches no person. A message to the principal's own chat needs no entry here ([below](#messages-between-the-principals-own-chats)). |
-| `send_commands` | Extra `[channel, regex]` pairs for shell programs that post, matched from the start of a command's words (built in: `gh`, `bkt`, `glab`, `jira`/`acli`, `osascript` Messages or Mail, and `curl`, `wget`, HTTPie writes to another host). |
+| `lookups` | What only looks something up at a web service and still has to be sent as a POST, each as `POST https://host/path`, with `{name}` for one part of the path that changes: `POST https://api.example.com/v1/{account}/search`. A `curl`, `wget`, HTTPie or xh call whose every address is one of these needs no code; any other method, any other address at that site and a call with one more address wait as before. The host has to be exact, the address https and the last part of the path written out, if only its end (`…/{account}:search`), so an entry can't open a whole site or everything in one folder of it. An address that names a calendar waits, listed or not. Google's own lookups need no entry (reading logs, querying metrics, asking which permissions an account has). The guard carries them in `synthesis/lookups.txt`: the POSTs that, by what Google publishes, every view-only key of their service opens. BigQuery's query address is not among them, since the SQL sent there can also change data; a principal whose chats only read there can list `POST https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries`. A list; none by default. |
+| `send_commands` | Extra `[channel, regex]` pairs for shell programs that post, matched from the start of a command's words (built in: `gh`, `bkt`, `glab`, `jira`/`acli`, `osascript` Messages or Mail, and `curl`, `wget`, HTTPie writes to another host, except `lookups`). |
 | `send_window_signatures` | Regexes; inside an open send window, a send goes without a per-message code only if one matches its text. List the signatures of the lanes the principal lets a window cover. Empty means a window covers nothing. |
 | `forbidden_phrases[].channels` | Optional on a register rule: the channels (`jira`, `bitbucket`, `slack`, `docs`...) where it holds; elsewhere the rule is skipped. For a line that fits some channels only: on 2026-10-27 a line saying the principal had not reviewed the details, which fits scheduling, went out on Jira answers. |
 | `messaging_apps` | Extra bundle ids of chat apps where computer use counts as messaging (Return sends, shift with Return writes a line), beside the built-in list below. A value that is not a list of strings stops every computer-use action. |
@@ -204,7 +205,7 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   attendees: Google Calendar, Microsoft Graph, CalDAV, Calendly), to an address whose host the
   guard cannot read (a variable the line does not set, a config file it cannot read), or to one
   whose path the shell fills in on a host that serves calendars (Google's APIs, Microsoft Graph
-  and Outlook, iCloud, Calendly, Cal.com, Zoom), and an
+  and Outlook, iCloud, Calendly, Cal.com, Zoom) and is no lookup (`lookups`, above), and an
   AppleScript that writes to the Calendar app (A59's review round 2; "Deleting a calendar
   event", below). Each client's options are read as it reads them: curl's short options run
   together (`-sX DELETE`, `-sd '{…}'`), a variable the line sets put where its command uses it,
@@ -212,8 +213,8 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   whatever the shell fills in after it, so a write to this machine stays this machine's. The
   same names cost a window
   elsewhere: a repository or path named for a calendar, an `events` or `meetings` step of a
-  service that is no calendar, a Zapier action naming an event in any app, and a read sent as a
-  POST (Google's freeBusy, Graph's getSchedule) each wait for their own code. What it never
+  service that is no calendar, a Zapier action naming an event in any app, and a calendar read sent as
+  a POST (Google's freeBusy, Graph's getSchedule) each wait for their own code. What it never
   reads: a script file the line runs (`bash del.sh`, as with every shell send), a program's own
   requests (Python's `requests`), calendar command-line tools (`gcalcli`, `az rest`, `mgc`), a
   host written with no scheme to curl, and Zapier's Webhooks or Code steps. The calendar's own
@@ -585,7 +586,9 @@ and the directory each posting command runs in after its own `cd`, so the same c
 again from another directory still goes (2026-10-13). Global options before a subcommand (`bkt -c work pr
 edit`, `gh -R team/app pr comment`) do not hide it, and `--help` or `-h` never counts as a post. A substituted
 command's output is read only when it is `cat <file>` or a heredoc it reads (the code around the heredoc is not
-message); any other substitution is refused, since the guard cannot know what it prints. JSON is read as the
+message); any other substitution is refused, since the guard cannot know what it prints. What a web call's header or
+sign-in takes from a command (`-H "Authorization: Bearer $(…)"`, `-u`, `--oauth2-bearer`) is a key and no part of the
+message: the call is read without it, and the key stays out of the line (2026-12-31). JSON is read as the
 strings it carries, so an escaped emoji is the emoji. A command that writes its body file and posts it in one
 line is refused, since the guard would read the old contents (2026-10-14).
 

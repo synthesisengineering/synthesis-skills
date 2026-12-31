@@ -16,6 +16,11 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.35.1 — A fix is there before the reply
+
+[draft-grounding.md](draft-grounding.md), "Investigate First, Ask Questions Later": a reply with a fix goes out once the person can
+use the fix where they work. Two sentences changed; nothing moved.
+
 ## v3.35.0 — A line for each project's finish
 
 Projects had run for days and weeks on work they gave themselves, and shipped nothing (the principal, 2026-12-26). The

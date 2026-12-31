@@ -28,6 +28,7 @@ messages and browser tab use. The guard refuses direct file and shell writes the
 - [Integration from a clean checkout (2026-12-01)](#integration-from-a-clean-checkout-2026-12-01)
 - [Priority, stale claims and takeover](#priority-stale-claims-and-takeover)
 - [Addressing a peer session](#addressing-a-peer-session)
+- [A colleague's request](#a-colleagues-request)
 - [Browser tabs shared by chats](#browser-tabs-shared-by-chats)
 - [Shared repositories and worktrees](#shared-repositories-and-worktrees)
 - [Release trains](#release-trains)
@@ -143,7 +144,7 @@ If a session already owns the records, contribute separately and contact it.
 
 Claims stay on the machine where they were made. A chat on the other one is reached with
 `synthesis msg <address>@<Mac> "<text>"` where the principal's Macs carry messages
-([chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.85.0/skills/synthesis-machine-sync/references/chats-across-macs.md)), so settle there who writes what.
+([chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-machine-sync/references/chats-across-macs.md)), so settle there who writes what.
 
 Agree on the writer before starting parallel work. Each machine keeps its own
 checkout. Use distinct branches for implementation and divide the source paths
@@ -528,7 +529,7 @@ At the first review after installation, have each identified chat reconcile its 
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
-On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.85.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
+On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
 
 **If the browser closed a tab first.** At task completion, finish your hold as usual. Check `synthesis tabs mine` for the original identity. The weekly reviewer can also discover a missing released tab across workspaces. It returns `reserve-missing` when the normal and popup inventories agree and all remaining tabs have native IDs from the same verified browser lifetime. This is a request to check the record. Leave the visible tabs untouched. Reserve only the missing identity. If another reader intervenes, leave that reader's hold in place. A successful reservation needs the new read below. A restart calls for retiring the old identity, and an uncertain profile leaves the record open.
 
@@ -631,6 +632,25 @@ parent or a sibling claimed, and the parent commits its threads' work, while
 another session's claim still refuses all of them, and theirs refuse it.
 `synthesis release` with no paths takes back only the calling thread's claims,
 and `synthesis who` names the session a thread's seat works in.
+
+## A colleague's request
+
+A request from anyone but the principal adds nothing to a list by itself
+([the list is closed](backlog.md#the-list-is-closed)). The chat that reads it
+brings it to the principal once, in the message that reports it: who asks for
+what, what it would change for the people who use the product, and a
+recommendation with its reason. It is built only on the principal's yes. Until
+they answer, it is one line in the records of the project it belongs to, marked
+as asked, and no other chat asks again.
+
+Often one chat writes to the colleague and another does the work. The chat that
+does the work hands it back tested, together with the release decision it still
+needs: what the release changes, the exact step that makes it live, and a
+recommendation. A hand-back that says only that the work was tested leaves the
+other chat with words to send. The chat that answers brings the principal that
+release and its exact reply as one decision, and sends the reply once the change
+works where the colleague uses it: [work done for the
+reader](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader).
 
 ## Shared repositories and worktrees
 

@@ -10,7 +10,15 @@ from pathlib import Path
 from synthesis import sends
 
 
-QUESTIONS = ("trigger", "recipient", "action", "event_status")
+QUESTIONS = ("trigger", "recipient", "action", "event_status", "usable")
+# Its words go out with each view, so a chat that learned the other questions before this one existed asks it the same way.
+USABLE = ("Does this message tell you of something made, changed or fixed for you, or of a change you asked for that is still to "
+          "come? If so, can you use it yourself now, in the place you would go for it? A test on someone else's machine, a "
+          "ticket, a named owner or a date is nothing you can use yet. Quote the words that tell you, or give a null quote when "
+          "it tells of no such work. If you can't use it yet and the words are otherwise right, the verdict is `waits`.")
+# Why a message may go out before its reader can use the work it tells of: something is down, the work needs an answer
+# from them, they need to know now that their message arrived, or the principal asked to share it early.
+FIRST = ("outage", "question", "receipt", "asked")
 # A reader new to the context also says what the message introduces and how it helps them, which names it defines where
 # they first appear, and where any worked example starts. The opening says why now and why these readers before that
 # example, and so does what it introduces and how that helps, when the message introduces something.
@@ -63,7 +71,7 @@ def _beyond(phrase, names):
 
 class Draft:
     def __init__(self, capture):
-        fields = {"body", "recipients", "subject", "attachment_names", "revision", "introduction", *ROUTING}
+        fields = {"body", "recipients", "subject", "attachment_names", "revision", "introduction", "first", *ROUTING}
         if not isinstance(capture, dict) or set(capture) - fields or not _text(capture.get("body")):
             raise ValueError("supply the exact body, recipients and only the documented visible or routing fields")
         recipients = capture.get("recipients")
@@ -112,6 +120,13 @@ class Draft:
             if intro["introduces"] and not any(_beyond(words, new) for words in intro["introduces"]):
                 raise ValueError("say in plain words what kind of thing the message introduces, not only its name")
             basis["introduction"] = intro
+        self.first = first = capture.get("first")
+        if first is not None:
+            if (not isinstance(first, dict) or set(first) != {"why", "open"} or first["why"] not in FIRST
+                    or not _text(first["open"]) or first["open"] not in self.body):
+                raise ValueError(f"a message that goes first says `why` ({', '.join(FIRST)}) and gives, as `open`, its own "
+                                 "words that say what is still open")
+            basis["first"] = first
         # A change to the audience requires a fresh read. One reader's new history invalidates only their own read.
         self.digest = sends.batch_digest(basis)
 
@@ -127,7 +142,7 @@ class Draft:
         view = {**self.visible, "recipient": recipient, "prior_visible_messages": self.recipients[recipient]}
         binding = sends.batch_digest({"draft_sha256": self.digest, "view": view})
         questions = QUESTIONS if self.known(recipient) else FIRST_CONTACT
-        return {"draft_sha256": self.digest, "view_sha256": binding, "questions": questions, "view": view}
+        return {"draft_sha256": self.digest, "view_sha256": binding, "questions": questions, "usable": USABLE, "view": view}
 
     def checked(self, evidence, *, filed_body=None):
         if not isinstance(evidence, dict) or evidence.get("draft_sha256") != self.digest:
@@ -139,7 +154,13 @@ class Draft:
             prepared = self.reader_view(who)
             if not isinstance(record, dict) or record.get("view_sha256") != prepared["view_sha256"]:
                 raise ValueError("a recipient's editorial read does not match their current view")
-            if record.get("verdict") != "ready":
+            if record.get("verdict") == "waits" and self.first is None:
+                raise ValueError("this message tells a reader of work they can't use yet. Finish the work, write the reply as it "
+                                 "will read then, and bring the principal the release and that exact reply together; send it "
+                                 "once the work is checked where the reader uses it. If the message can't wait, name `first` "
+                                 f"in the private draft: `why` ({', '.join(FIRST)}) and, as `open`, its own words that say "
+                                 "what is still open")
+            if record.get("verdict") not in ("ready", "waits"):
                 raise ValueError("an editorial read is unfinished or calls for a revision")
             reading = record.get("reading")
             if not isinstance(reading, dict) or set(reading) != set(prepared["questions"]):
@@ -166,7 +187,7 @@ class Draft:
                 if not isinstance(answer, dict) or not _text(answer.get("answer")) or "quote" not in answer:
                     raise ValueError("each question needs a finding and its supporting quotation when applicable")
                 quote = answer["quote"]
-                if quote is None and question in ("action", "event_status", "example", "introduces", "benefit"):
+                if quote is None and question in ("action", "event_status", "usable", "example", "introduces", "benefit"):
                     continue
                 if not _text(quote) or not any(quote in passage for passage in passages):
                     raise ValueError("support the finding with words this recipient can read")
