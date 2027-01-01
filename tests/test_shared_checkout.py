@@ -9,6 +9,7 @@ session's work apart. Every repository here is a synthetic one in the test's own
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -640,9 +641,11 @@ def test_work_that_conflicts_with_the_remote_is_refused_whole_and_nothing_is_lef
     assert git(w.records, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
-def test_two_macs_cannot_publish_an_unreviewed_combination_of_one_project_record(world, capsys):
+@pytest.mark.parametrize("only", [[], ["--records-only", "CONTEXT.md"]], ids=["everything", "selected"])
+def test_two_macs_cannot_publish_an_unreviewed_combination_of_one_project_record(world, write_config, clean_checkouts, capsys, only):
     """Disjoint lines can be inconsistent. One Mac changes the decision, the other its next step."""
     w = world
+    write_config({"knowledge_roots": [str(w.records)]})
     name = "projects/alpha/CONTEXT.md"
     start = "# alpha\nDecision: pending\n\n## Checks\nAll checks passed.\n\nNext: wait\n"
     publish_elsewhere(w, {name: start})
@@ -651,10 +654,11 @@ def test_two_macs_cannot_publish_an_unreviewed_combination_of_one_project_record
     proposed = start.replace("Next: wait", "Next: deploy")
     write(w.records / name, proposed)
     remote_head = publish_elsewhere(w, {name: start.replace("pending", "declined")})
-    result = cli.main(["--session", "A", "handoff"])
+    result = cli.main(["--session", "A", "handoff", *only])
     report = capsys.readouterr().out
     assert git(w.remote, "rev-parse", "main") == remote_head, blob(w.remote, "main", name)
-    assert result == 1 and "NOT READY" in report and name in report
+    assert result == 1 and ("differ from the selected checkpoint" in report if only else "NOT READY" in report and name in report)
+    assert clean_checkouts() == [{name}]  # the combination was made and judged there, and given up
     assert blob(w.records, "HEAD", name) == (w.records / name).read_text() == proposed
 
 
@@ -804,6 +808,192 @@ def test_resume_reads_records_published_from_a_clean_checkout_as_published(world
     told = project.resume("alpha", "A2")
     assert "unpushed" not in told and "CONFLICT" not in told, told
     assert "synthesis worktree land" in told, told
+
+
+# --- The clean checkout of a large repository: the files of the published commits, or every file where a hook may read any
+
+LIBRARY = {f"library/{n:02}.md": f"page {n}\n" for n in range(60)}  # only a checkout of the whole repository holds all these
+
+
+@pytest.fixture
+def library(world):
+    """The records repository with sixty more files and a folder of two, here and on the remote."""
+    publish_elsewhere(world, {**LIBRARY, "library/parts/one.md": "one\n", "library/parts/two.md": "two\n"})
+    git(world.records, "pull", "-q", "--ff-only")
+    return world
+
+
+def names(repo, *args) -> set:
+    """The paths a git command lists with -z."""
+    return set(git(repo, *args).split("\0")) - {""}
+
+
+def hands_off(w, capsys) -> tuple:
+    """Session A, which holds the whole checkout, hands off: (the exit code, what it said)."""
+    board.claim("A", [f"{w.records}/**"], project="alpha")
+    return cli.main(["--session", "A", "handoff"]), capsys.readouterr().out
+
+
+def test_two_files_go_out_of_a_large_repository_from_a_clean_checkout_of_those_two(runtime, library, clean_checkouts, slow_disk, capsys):
+    """2027-01-01: the clean checkout was made with every file of the repository. In a large one, on a busy Mac, that took longer
+    than a git command may, so nothing was published when two small files were to go out. A file that is not there is not taken
+    for deleted, the commit check judges the commit as anywhere, no setting the repository's other checkouts read is changed,
+    and nothing of the clean checkout is left."""
+    w, settings = library, (library.records / ".git/config").read_bytes()
+    w.upstream = publish_elsewhere(w, UPSTREAM)
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    code, said = hands_off(w, capsys)
+    assert code == 0, said
+    assert clean_checkouts() == [set(A_WORK)]
+    assert names(w.remote, "diff", "--name-only", "-z", w.upstream, "main") == set(A_WORK)
+    assert git(w.records, "worktree", "list", "--porcelain").count("worktree ") == 1 and os.listdir(slow_disk) == []
+    assert (w.records / ".git/config").read_bytes() == settings
+
+
+def test_every_kind_of_change_arrives_whole_from_a_clean_checkout_of_its_own_files(library, clean_checkouts, capsys):
+    """A rename, a deletion, a new mode, a link, a file made a folder and the reverse, and names with a space, a line break or
+    another script: the remote gets the session's change to the byte and the mode, and nothing about a file that was not there."""
+    w, top = library, library.records / "library"
+    (top / "01.md").rename(top / "page one.md")
+    (top / "02.md").unlink()
+    (top / "03.md").chmod(0o755)
+    (top / "04.md").unlink()
+    (top / "04.md").symlink_to("05.md")
+    (top / "06.md").unlink()
+    write(top / "06.md" / "part one.md", "one\n")
+    shutil.rmtree(top / "parts")
+    write(top / "parts", "one file now\n")
+    for name in ("a line\nbreak", "日本語 é", "star*[x]?", "-dash", '!#quo"te\\'):
+        write(top / name, name)
+    git(w.records, "add", "-A")
+    git(w.records, "commit", "-q", "-m", "Update project records")
+    mine = git(w.records, "rev-parse", "HEAD")
+    w.upstream = publish_elsewhere(w, UPSTREAM)
+    code, said = hands_off(w, capsys)
+    assert code == 0, said
+    change = ("diff-tree", "-r", "-z", "--no-renames")
+    assert git(w.remote, *change, w.upstream, "main") == git(w.records, *change, f"{mine}^", mine)
+    touched = names(w.records, *change, "--name-only", f"{mine}^", mine)
+    assert len(touched) == 15 and clean_checkouts() == [touched & names(w.records, "ls-tree", "-r", "-z", "--name-only", mine)]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_of_several_commits_one_the_remote_holds_is_skipped_and_one_in_conflict_stops_them_all(library, clean_checkouts, capsys, conflict):
+    w, rel, same = library, "projects/alpha/CONTEXT.md", {"library/agreed.md": "both Macs wrote this\n"}
+    for name, text in {**same, "library/first.md": "first\n", rel: A_WORK[rel]}.items():
+        write(w.records / name, text)
+        git(w.records, "add", name)
+        git(w.records, "commit", "-q", "-m", f"Update {name}")
+    w.upstream = publish_elsewhere(w, {**same, **({rel: "# alpha\nstate: changed on another Mac\n"} if conflict else {})})
+    code, said = hands_off(w, capsys)
+    if conflict:
+        assert code == 1 and f"(Update {rel}) has a conflict with origin/main in {rel}; nothing was pushed" in said, said
+        assert git(w.remote, "rev-parse", "main") == w.upstream
+    else:
+        assert code == 0, said
+        went = git(w.remote, "log", "--reverse", "--format=%s", f"{w.upstream}..main").splitlines()
+        assert went == ["Update library/first.md", f"Update {rel}"]
+        assert names(w.remote, "diff", "--name-only", "-z", w.upstream, "main") == {"library/first.md", rel}
+    assert clean_checkouts() == [{"library/first.md"}, {"library/first.md", rel}][:1 if conflict else 2]
+
+
+def test_the_repositorys_merge_attributes_and_a_rename_decide_in_the_clean_checkout_too(library, clean_checkouts, capsys):
+    """Git reads `.gitattributes` from disk alone while it merges. Without it, two Macs' lines of a log, which the repository
+    says to keep side by side, were a conflict."""
+    w, log = library, "journal/day.log"
+    publish_elsewhere(w, {"journal/.gitattributes": "*.log merge=union\n", log: "start\n"})
+    git(w.records, "pull", "-q", "--ff-only")
+    write(w.records / log, "start\nhere\n")
+    write(w.records / "library/05.md", "A's page\n")
+    git(w.elsewhere, "mv", "library/05.md", "library/five.md")
+    publish_elsewhere(w, {log: "start\nthere\n"})
+    code, said = hands_off(w, capsys)
+    assert code == 0 and blob(w.remote, "main", log) == "start\nthere\nhere\n", said
+    assert blob(w.remote, "main", "library/five.md") == "A's page\n" and blob(w.remote, "main", "library/05.md") is None
+    assert clean_checkouts() == [{"journal/.gitattributes", log, "library/five.md"}]
+
+
+OWN = {  # a program of the repository's own: the folder it is in, its name there, and the settings by which git finds it
+    "a tracked hook": ("elsewhere", ".githooks/pre-commit", {}),
+    "a tracked hook new with this work": ("records", ".githooks/pre-commit", {}),
+    "this clone's hook, after the commit check": ("records", ".git/hooks/commit-msg", {}),
+    "this clone's hook": ("records", ".git/hooks/pre-commit", {}),
+    "a hooks folder of its own": ("root", "hooks/pre-commit", {"core.hooksPath": "{root}/hooks"}),
+    "a hook in git's configuration": ("root", "hook", {"hook.own.event": "pre-commit", "hook.own.command": "'{root}/hook'"}),
+    "a merge driver": ("root", "driver", {"merge.own.driver": "'{root}/driver' && git merge-file -q --union %A %O %B"}),
+}
+
+
+@pytest.mark.parametrize("program", OWN)
+def test_a_program_of_the_repositorys_own_finds_every_file_however_long_the_copy_takes(library, slow_disk, request, capsys, program):
+    """A hook of the repository's own may read any file of it, so unless the repository says which, the clean checkout holds them
+    all, and git gets the time a long copy takes. A tracked hook missing from it would not run, and nobody would be told."""
+    w, log, journal = library, library.root / "ran", "journal/day.log"
+    if "tracked" in program or "commit check" in program:  # the check runs these after itself
+        request.getfixturevalue("runtime")
+    publish_elsewhere(w, {".gitattributes": "*.log merge=own\n", journal: "start\n"})
+    folder, name, settings = OWN[program]
+    own = getattr(w, folder) / name
+    write(own, f"#!/bin/sh\npwd -P >> '{log}'\ntest -f library/07.md\n")
+    own.chmod(0o755)
+    publish_elsewhere(w, {"library/more.md": "more\n"})
+    git(w.records, "pull", "-q", "--ff-only")
+    for key, value in settings.items():
+        git(w.records, "config", key, value.format(root=w.root))
+    publish_elsewhere(w, {journal: "start\nthere\n"} if program == "a merge driver" else UPSTREAM)
+    write(w.records / journal, "start\nhere\n")
+    code, said = hands_off(w, capsys)
+    assert code == 0 and "here\n" in blob(w.remote, "main", journal), said
+    ran = {os.path.dirname(top) for top in log.read_text(encoding="utf-8").splitlines()} if log.exists() else set()
+    if not ran and "configuration" in program:
+        pytest.skip("this git runs no hook that its configuration names")
+    assert os.path.realpath(slow_disk) in ran and os.listdir(slow_disk) == []
+
+
+def test_a_repository_that_says_what_its_hooks_read_is_copied_no_further(runtime, library, clean_checkouts, slow_disk, capsys):
+    """2027-01-01: the large repository that two files could not leave has a hook of its own, and a hook may read any file."""
+    w, log, hook = library, library.root / "ran", library.elsewhere / ".githooks/pre-commit"
+    write(hook, f"#!/bin/sh\necho \"$(pwd -P) $(find library -type f)\" >> '{log}'\ntest -f library/parts/one.md\n")
+    hook.chmod(0o755)
+    publish_elsewhere(w, {".githooks/reads": "# what it reads\n/library/parts/\n!/library/parts/two.md\n"})
+    git(w.records, "pull", "-q", "--ff-only")
+    publish_elsewhere(w, UPSTREAM)
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    code, said = hands_off(w, capsys)
+    assert code == 0, said
+    assert clean_checkouts() == [{*A_WORK, ".githooks/pre-commit", ".githooks/reads", "library/parts/one.md"}]
+    at, *found = log.read_text(encoding="utf-8").splitlines()[-1].split(" ")
+    assert os.path.dirname(at) == os.path.realpath(slow_disk) and found == ["library/parts/one.md"]  # it ran there too
+
+
+def test_a_landing_looks_only_where_it_writes_and_still_finds_what_stands_above(library, monkeypatch):
+    """A status of the whole checkout reads every file to answer for the few a landing writes. Asked about those few alone, git
+    says nothing of what stands in place of a folder above one, and the landing would write over it."""
+    w, at, trace = library, library.records / "projects", library.root / "trace"
+    above = {"a file": "untracked", "a link": "untracked", "ignored": "ignored", "staged": "staged", "a repository": "untracked"}
+    publish_elsewhere(w, {f"projects/{name}/notes.md": "new\n" for name in above})
+    write(at / "a file", "B's own\n")
+    (at / "a link").symlink_to("alpha")
+    write(w.records / ".git/info/exclude", "ignored/\n")
+    write(at / "ignored/notes.md", "B's own\n")
+    write(at / "staged", "B's own\n")
+    git(w.records, "add", "projects/staged")
+    (at / "staged").unlink()
+    (at / "staged").mkdir()
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    landed, why = worktree.land(str(w.records))
+    monkeypatch.delenv("GIT_TRACE2_EVENT")
+    assert not landed and all((f"projects/{name} ({what})" in why) == (name != "a repository") for name, what in above.items()), why
+    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    asked = {e["sid"] for e in events if e["event"] == "cmd_name" and e["name"] == "status"}
+    looked = sum(int(e["value"]) for e in events if e["event"] == "data" and e["sid"] in asked and e["key"] in
+                 ("refresh/sum_lstat", "preload/sum_lstat", "paths-visited"))
+    assert asked and looked < len(LIBRARY) / 2, looked
+    git(w.records, "init", "-q", "projects/a repository")
+    landed, why = worktree.land(str(w.records))
+    assert not landed and "projects/a repository (untracked)" in why, why
 
 
 # --- The close: completed, claimed work is committed when a claim is released -------------------------------------------

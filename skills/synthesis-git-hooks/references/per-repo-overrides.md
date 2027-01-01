@@ -12,6 +12,14 @@ The default policy (Tier 0 always + Tier 1 in strict and public-surface repos) i
 
 The universal check (`~/.synthesis/v5/git-hooks/pre-commit`, running `synthesis/commit_check.py`) chains to the repository's own hooks after its own checks pass: `.githooks/pre-commit`, then `.git/hooks/pre-commit`, each once, never itself. A repository that must not run without its own hook declares `.githooks/required`; a missing or non-executable `.githooks/pre-commit` then blocks the commit and names the fix (see [scanning.md](scanning.md#repository-hooks)). `commit-msg` chains the same way to `.githooks/commit-msg` and `.git/hooks/commit-msg`; a clean automatic merge runs `.githooks/pre-commit` too.
 
+**In a large repository, say what your hooks read.** When others have published since, `synthesis handoff` commits a session's work on top of theirs in a temporary checkout, where the hooks run again. A hook may read any file, so that checkout holds every file of the repository, which takes minutes in a large one. A tracked `.githooks/reads` names the files the hooks read from disk, and the checkout then holds those, the hooks and the files being committed, and is made in a second. It is written like a `.gitignore`: one pattern a line, from the top of the repository with a leading `/`, `!` to leave something out, `#` for a comment. Leave it empty for hooks that read only the staged files through git. Name every file they read: one that is missing from the list is missing from the checkout, and a hook that passes over a missing file would then check nothing.
+
+```text
+# What the hooks here read from disk
+/records/people/
+!/records/people/photos/
+```
+
 The repo-local hook receives `$SYNTHESIS_REPO_CLASS` (`personal`, `public-surface` or `strict`) in its environment, so the repo-local logic can adapt to the same classification the universal engine used.
 
 ## Override pattern: extra allowlist

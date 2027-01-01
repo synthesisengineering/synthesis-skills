@@ -1,6 +1,6 @@
 {
   "name": "synthesis-skills",
-  "version": "5.86.0",
+  "version": "5.86.1",
   "description": "Synthesis Engineering workflows for durable human-agent work across Claude Code, ChatGPT, Codex, and other Agent Skills runtimes.",
   "author": {
     "name": "Rajiv Pant",

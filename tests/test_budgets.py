@@ -5740,6 +5740,22 @@ PLUGIN_BUDGET += 21 + 1
 CORE_BUDGET += 33 + 1
 PLUGIN_BUDGET += 34 + 117
 
+# 5.86.1 Chance letters in encoded data are no key, and a key inside it is one (2027-01-01: seven files refused in a day, with no way to
+# approve them). CORE, 36 more. commit_check.py, 31: what a long run of base64 holds (decoded 12, ENCODED and CHECKSUM 2, their comment 6, 4
+# blank lines), the patterns in their own case, which the archive's mask reads too (key_patterns 4, 2 blank lines), a private key found
+# encoded (2), its import and a line of the docstring (2), less 3 of scan. sessions.py, 5: a run that holds a credential is masked whole.
+CORE_BUDGET += 31 + 5
+PLUGIN_BUDGET += 31 + 5
+
+# 5.86.1 A large repository's files go out while the Mac is busy (2027-01-01): the clean checkout a handoff publishes from was made with
+# every file of the repository, which took git longer than the two minutes it is given, so nothing went out when two small files were to go.
+# CORE, 49 more. integrate.py, 47: what the repository's own programs read there (_reads 18: every file, or those READS names); the checkout
+# that holds only that and what goes out (_without_files 14); which of the two is made (_integrate 3, one of them its docstring's); a landing's
+# check that asks git about the paths it writes, not about every file (_blocking 5); READS, ASKED, an import and 4 blank lines (7).
+# worktree.py, 2: the time a copy of every file gets, there and for a new worktree (COPY_SECONDS and a blank line).
+CORE_BUDGET += 47 + 2
+PLUGIN_BUDGET += 47 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

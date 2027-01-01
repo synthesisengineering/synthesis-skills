@@ -12,7 +12,8 @@ disclosure line that already exists verbatim in HEAD is moved or copied text, no
 disclosure; a credential blocks wherever it moves. Any other disclosure hit passes only once
 the principal approves that exact line (ruling of 2026-10-06): no word list can tell a leak
 from a legitimate mention, and rewording text to get past the check weakens both. An image is
-checked through the text it carries, never its pixels (2026-10-30).
+checked through the text it carries, never its pixels (2026-10-30), and a long run of base64 through what it
+decodes to (2027-01-01).
 Anything it can't read or decide blocks the commit (R3.5); a machine with no board advises.
 After its own checks it runs the repository's own hooks (E37): the `.githooks/<hook>`
 delegate, then `.git/hooks/<hook>`, each once and never itself; a repository that declares
@@ -21,6 +22,7 @@ delegate, then `.git/hooks/<hook>`, each once and never itself; a repository tha
 
 from __future__ import annotations
 
+import base64
 import codecs
 import fnmatch
 import json
@@ -375,6 +377,28 @@ def _inflate(packed: bytes, room: list) -> bytes:
     return text + stream.unused_data
 
 
+# --- encoded text: what it decodes to, never its letters ---------------------------------------
+# A picture in a page, a font in a style sheet and a table in a built file are each one long run of base64. Its letters
+# are chance: read as words, they matched a key's pattern in seven files on one day, and no credential can be approved
+# (2027-01-01). A run that decodes is read as what it holds: an image by the text it carries, text whole, anything else
+# by its runs of 16 or more printable characters (no key is shorter). One that doesn't decode is read as it stands.
+ENCODED = re.compile(rb"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{200,}={0,2}")
+CHECKSUM = re.compile(rb"\bsha(?:1-[A-Za-z0-9+/]{27}=|256-[A-Za-z0-9+/]{43}=|384-[A-Za-z0-9+/]{64}|512-[A-Za-z0-9+/]{86}==)")
+
+
+def decoded(line: bytes) -> bytes:
+    """The line with what each long run of base64 holds in the run's place, and without package checksums."""
+    def held(run) -> bytes:
+        try:
+            data = base64.b64decode(run.group(), validate=True)
+        except ValueError:
+            return run.group()
+        text = data.decode("utf-8", "replace").encode() == data
+        lines = image_text(data) or ([data] if text else re.findall(rb"[ -~]{16,}", data))
+        return b"\n" + decoded(b"\n".join(lines)) + b"\n"
+    return ENCODED.sub(held, CHECKSUM.sub(b" ", line))
+
+
 # --- reading the commit, byte for byte --------------------------------------------------------
 
 
@@ -509,6 +533,12 @@ def _own(found: str, own: set) -> bool:
     return len(plain) >= 4 and any(plain in name for name in own)
 
 
+def key_patterns(policy: dict) -> list:
+    """(name, pattern) for every credential, the built-in ones and the policy's, each in the case it is written."""
+    return [(name, re.compile(p)) for name, p in CREDENTIALS.items()] + [
+        ("credential pattern", regex(p, 0)) for p in leaves(policy.get("tier_0_always"))]
+
+
 def scan(lines: list, policy: dict | None, patterns: list[str], deadline: float, approve, staged: bool = True,
          own: set = frozenset(), texts: dict | None = None) -> list[str]:
     """Credentials and keys in every line; exposure patterns outside catalog files and allowlisted lines, each
@@ -516,23 +546,24 @@ def scan(lines: list, policy: dict | None, patterns: list[str], deadline: float,
     A key header is left to the key rule (header plus body), whichever tier-0 pattern names it; in an image, the
     rule reads the text in `texts`."""
     policy, texts, found, by_path, skip, hits = policy or {}, texts or {}, [], {}, {}, []
-    tier0 = [(n, re.compile(p)) for n, p in CREDENTIALS.items()] + [("credential pattern", regex(p)) for p in leaves(policy.get("tier_0_always"))]
-    exposed = [regex(p) for p in patterns]
+    tier0, exposed = key_patterns(policy), [regex(p) for p in patterns]
     allow = [regex(p) for p in leaves(policy.get("allowlist_lines"))]
     excluded = [re.compile(p) for p in CATALOG_PATHS + leaves(policy.get("diff_exclude_paths"))]
     for path, number, line in lines:
-        text = line.decode("utf-8", "replace")
-        valid = text.encode("utf-8") == line
-        probe = EXAMPLE_KEYS.sub(b" ", KEY_HEADER.sub(b" ", line)).decode("utf-8", "replace")
+        text, view = line.decode("utf-8", "replace"), decoded(line)
+        valid, seen = text.encode("utf-8") == line, view.decode("utf-8", "replace")
+        probe = EXAMPLE_KEYS.sub(b" ", KEY_HEADER.sub(b" ", view)).decode("utf-8", "replace")
         name = next((n for n, rx in tier0 if rx.search(probe)), None)
         if name:
             found.append(f"{_show(path, number, line)}  <- looks like {'an' if name[0] in 'AEIOU' else 'a'} {name}; remove it, and rotate it if it was real")
+        if view != line and key_lines(view.split(b"\n")):
+            found.append(f"{_show(path, number, line)}  <- holds an encoded private key; never commit a key")
         if KEY_HEADER.search(line) or KEY_INLINE.search(line) or KEY_BODY.fullmatch(line):
             by_path.setdefault(path, set()).add(number)
         if path not in skip:  # a path with invalid UTF-8 or a newline earns no exclusion
             shown = path.decode("utf-8", "replace")
             skip[path] = shown.encode("utf-8") == path and "\n" not in shown and any(rx.search(shown) for rx in excluded)
-        if exposed and not skip[path] and any(not _own(m.group(0), own) for rx in exposed for m in rx.finditer(text)):
+        if exposed and not skip[path] and any(not _own(m.group(0), own) for rx in exposed for m in rx.finditer(seen)):
             if not (valid and any(rx.search("+" + text) for rx in allow)):
                 hits.append((path, number, line))
     for path, numbers in by_path.items():
