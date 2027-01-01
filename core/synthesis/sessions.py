@@ -85,8 +85,8 @@ def mask(text: str) -> str:
     list loaded as the check loads it, private keys (whole, or a header with its body, as in JSON text) and bearer
     tokens. Masking with exactly what the check stops keeps a sessions repo's commits clean (2026-10-30: a quoted
     `sk-ant-api` pattern, matched only by the tier-0 list, stopped the first sync)."""
+    from synthesis import commit_check
     if not _SECRETS:
-        from synthesis import commit_check
         try:
             policy = commit_check.load_policy(paths.config()) or {}  # None where the config names no policy
         except (commit_check.Refused, OSError, ValueError) as exc:  # named and not read: what it would hide cannot be masked
@@ -95,13 +95,18 @@ def mask(text: str) -> str:
         _SECRETS.append(("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]{40,}?"
                                                    r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----")))
         _SECRETS.append(("private key", re.compile(r"(?<=PRIVATE KEY-----)(?:\\[nr]|\s)+[A-Za-z0-9+/]{40,}={0,2}")))
-        _SECRETS.extend((name, re.compile(rx)) for name, rx in commit_check.CREDENTIALS.items())
-        _SECRETS.extend(("credential pattern", commit_check.regex(rx))
-                        for rx in commit_check.leaves(policy.get("tier_0_always")))
+        _SECRETS.extend(commit_check.key_patterns(policy))
         _SECRETS.append(("bearer token", re.compile(r"(?i)(?<=bearer )[A-Za-z0-9._~+/-]{20,}=*")))
+
+    def redacted(name: str, found: str) -> str:
+        return f"[redacted {name} {hashlib.sha256(found.encode('utf-8')).hexdigest()[:12]}]"
+
+    def encoded(run) -> str:  # one that holds a credential goes whole: the check reads what it decodes to
+        held = commit_check.decoded(run.group(0).encode()).decode("utf-8", "replace")
+        return run.group(0) if held == run.group(0) or mask(held) == held else redacted("encoded credential", run.group(0))
     for name, rx in _SECRETS:
-        text = rx.sub(lambda m: f"[redacted {name} {hashlib.sha256(m.group(0).encode('utf-8')).hexdigest()[:12]}]", text)
-    return text
+        text = rx.sub(lambda m: redacted(name, m.group(0)), text)
+    return re.sub(commit_check.ENCODED.pattern.decode(), encoded, text)
 
 
 def _clean(value):

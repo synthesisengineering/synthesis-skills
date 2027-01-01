@@ -89,13 +89,34 @@ structure:
 `test_an_edited_image_is_checked_for_the_text_its_last_commit_did_not_carry`,
 `test_image_text_inflates_within_its_bound_and_follows_concatenated_images`.)
 
+## Encoded text
+
+A picture in a page, a font in a style sheet and a table in a built file are each one long
+run of base64. Its letters are chance: read as words, they matched a key's pattern in seven
+files on one day, and no credential can be approved, so none of the seven could be committed
+(2027-01-01). A run of 200 or more base64 characters that decodes is read as what it holds,
+whatever stands before it:
+
+- an image, by the text it carries, as an image file is;
+- text, whole, and any run inside it in the same way;
+- anything else (a font, a compiled file), by its runs of 16 or more printable characters,
+  since no key is shorter.
+
+A real key inside an embedded file is found this way, which its scrambled letters never
+showed: a service account's file encoded into a settings file blocks as an encoded private
+key. A run that doesn't decode is read as it stands. Package checksums (`sha1-`, `sha256-`,
+`sha384-` and `sha512-`, each followed by as many letters as it has) are left out
+(`test_chance_letters_in_encoded_data_are_no_key_and_no_name`,
+`test_what_encoded_data_holds_is_found`).
+
 ## Credentials
 
 Built in: AWS access keys, GitHub tokens (classic and fine-grained), GitLab tokens, Slack
 tokens, Anthropic and OpenAI keys, Google API keys, and the access key on a Docs image link
 (`googleusercontent.com/...?key=` or `docs.google.com/docs-images-rt/...?key=`, 16 or more characters;
 `key=REDACTED` passes), which opens the image to anyone holding the URL. The second host was added after
-14 such keys were committed past the first pattern (2026-10-20). The policy's `tier_0_always` adds to them. Every added line in every path is scanned, before path exclusions and allowlist
+14 such keys were committed past the first pattern (2026-10-20). The policy's `tier_0_always` adds to them. Each pattern matches in the case it is written, since a key is exact
+(`test_a_credential_pattern_matches_in_its_own_case_unless_it_says_otherwise`). Every added line in every path is scanned, before path exclusions and allowlist
 lines, in every repository class (`test_without_a_policy_credentials_still_block_and_nothing_else_does`).
 No credential is ever approvable. The one exception is a vendor's published example key,
 passed by its exact value, whole: AWS's documented access key ID and secret access key from
@@ -204,7 +225,7 @@ approved the same way as a file line, bound to the repository and the line
 ## An entry's own time
 
 Off unless the config has `record_times` (`{}` turns it on; see the guardrails'
-[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-agent-guardrails/references/config.md)). In a Markdown
+[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-agent-guardrails/references/config.md)). In a Markdown
 file (`.md`, `.markdown`) outside a folder of transcripts and outside what the setting's
 `skip` list names, the check reads the time an added entry gives for itself. An entry
 states one in four places:
@@ -307,14 +328,14 @@ ending in T for a zone, neither of which those commits bear out
 In a project with an end, a commit that adds test lines is refused once the tests its author added to the repository since
 the project started are more than 200 lines ahead of the product code, and those on this branch more than 50 (5.84.0). So a
 fix with its own test passes, whatever others added. The refusal gives both counts. What it counts, and the way back under the limit, are in the project skill's
-[finish-line reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-project-management/references/finish-line.md). A count that cannot be made passes
+[finish-line reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-project-management/references/finish-line.md). A count that cannot be made passes
 with a note, since it protects no one's data
 (`test_the_tests_of_a_project_with_an_end_may_not_outgrow_its_product`).
 
 ## A status and its evidence
 
 Off unless the config has `status_evidence` (`{}` turns it on; see the guardrails'
-[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-agent-guardrails/references/config.md)). On 2026-11-12
+[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-agent-guardrails/references/config.md)). On 2026-11-12
 obligation statuses said colleagues could use a tool "now" when none of them could: the
 status had been written from an assumption, and nothing asked what it rested on. That a
 line claims a thing works is meaning, which the check does not read. That a table has a

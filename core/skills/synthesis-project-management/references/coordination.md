@@ -144,7 +144,7 @@ If a session already owns the records, contribute separately and contact it.
 
 Claims stay on the machine where they were made. A chat on the other one is reached with
 `synthesis msg <address>@<Mac> "<text>"` where the principal's Macs carry messages
-([chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-machine-sync/references/chats-across-macs.md)), so settle there who writes what.
+([chats-across-macs.md](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-machine-sync/references/chats-across-macs.md)), so settle there who writes what.
 
 Agree on the writer before starting parallel work. Each machine keeps its own
 checkout. Use distinct branches for implementation and divide the source paths
@@ -446,8 +446,13 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   that holds nothing but the session's commits on top of the upstream is pushed as it is. Otherwise (the remote moved
   on, or the branch holds another session's commits) the session's own commits are applied oldest first on the
   fetched upstream in a temporary worktree of it, each committed there with `git commit` so every hook judges it,
-  and pushed as a fast-forward. An upstream that moves meanwhile is fetched and tried again, three times in all. A
-  conflict publishes nothing and names the files; the session's work stays committed in its checkout for it to
+  and pushed as a fast-forward. The worktree holds only the files those commits change, and each `.gitattributes`. A
+  repository with hooks of its own names what they read in `.githooks/reads` (`synthesis-git-hooks`,
+  references/per-repo-overrides.md), and the worktree holds that too. Where it names nothing, and with a merge driver
+  or any other hook of its own, which may read any file, the worktree holds them all. In a large repository that copy
+  takes minutes, and git is stopped after 30: run the handoff in the background there, since a shell with a shorter
+  limit would stop it midway. An upstream that moves meanwhile is fetched and tried again, three times in all.
+  A conflict publishes nothing and names the files; the session's work stays committed in its checkout for it to
   reconcile, by hand or in a worktree of its own. A commit is the session's when the commits log records it so.
   One the log gives to another live session is never published; any other is the session's when every file it
   changes lies inside its claims and no other local branch holds it.
@@ -529,7 +534,7 @@ At the first review after installation, have each identified chat reconcile its 
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
-On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
+On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
 
 **If the browser closed a tab first.** At task completion, finish your hold as usual. Check `synthesis tabs mine` for the original identity. The weekly reviewer can also discover a missing released tab across workspaces. It returns `reserve-missing` when the normal and popup inventories agree and all remaining tabs have native IDs from the same verified browser lifetime. This is a request to check the record. Leave the visible tabs untouched. Reserve only the missing identity. If another reader intervenes, leave that reader's hold in place. A successful reservation needs the new read below. A restart calls for retiring the old identity, and an uncertain profile leaves the record open.
 
@@ -650,7 +655,7 @@ recommendation. A hand-back that says only that the work was tested leaves the
 other chat with words to send. The chat that answers brings the principal that
 release and its exact reply as one decision, and sends the reply once the change
 works where the colleague uses it: [work done for the
-reader](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader).
+reader](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-agent-correspondence/references/gates-and-sending.md#work-done-for-the-reader).
 
 ## Shared repositories and worktrees
 

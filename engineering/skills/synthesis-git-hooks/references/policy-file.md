@@ -87,7 +87,9 @@ never demotion through a broad personal pattern.
 
 Patterns are written for `grep -E`, as the 2.x engine ran them. The check runs them with
 Python's `re`, translating POSIX bracket classes such as `[[:space:]]` and `[^[:alnum:]_]`.
-Content and remote matching ignore case; path matching does not. Every pattern is
+A credential pattern matches in the case it is written, since a key is exact; start it with
+`(?i)` to ignore case. Exposure patterns, allowlist lines and remotes ignore case, and paths
+do not. Every pattern is
 compiled when the policy loads; an empty pattern, a control character (a regex escape
 that a double-quoted scalar turned into a literal) or an invalid regex blocks commits
 and names the key.
@@ -104,7 +106,7 @@ pattern would still compile and the protection would be dead.
 ## The disclosure ledger
 
 The ledger records names the principal has personally published, each with evidence; see
-the [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.0/skills/synthesis-disclosure-policy/SKILL.md) skill.
+the [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.86.1/skills/synthesis-disclosure-policy/SKILL.md) skill.
 Under `entities:`, each entry carries:
 
 - `evidence`: one or more citations. Precedent without evidence is not precedent; an
