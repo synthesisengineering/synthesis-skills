@@ -1551,9 +1551,12 @@ def test_masking_covers_the_principals_tier_0_list_as_the_commit_check_loads_it(
     monkeypatch.setattr(commit_check, "load_policy", lambda config: {"tier_0_always": {"made_up": ["zz-test-secret-[0-9]+"]}})
     monkeypatch.setattr(sessions, "_SECRETS", [])
     header = "-----BEGIN " + "RSA PRIVATE KEY-----"
-    masked = sessions.mask("grep -rn ZZ-TEST-SECRET-42 .; key " + header + "\\n" + "A" * 64)
-    assert "ZZ-TEST-SECRET-42" not in masked and "[redacted credential pattern" in masked
+    masked = sessions.mask("grep -rn zz-test-secret-42 .; key " + header + "\\n" + "A" * 64)
+    assert "zz-test-secret-42" not in masked and "[redacted credential pattern" in masked
     assert "A" * 40 not in masked and "[redacted private key" in masked
+    held, plain = (base64.b64encode(text.encode() * 20).decode() for text in ("zz-test-secret-42 ", "nothing held here "))
+    assert sessions.mask(f"a {held} b {plain}").startswith("a [redacted encoded credential ")  # what the check reads in a file's text
+    assert sessions.mask(f"a {held} b {plain}").endswith(f" b {plain}")
 
 
 def test_a_refused_month_leaves_nothing_staged_for_the_next_commit(synced, monkeypatch):

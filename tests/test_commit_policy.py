@@ -4,6 +4,8 @@ Fixtures are anonymized: "Bluebird" stands for a private client name, "Example D
 former employer the principal has published, example-person for the principal's own namespace.
 """
 
+import base64
+import json
 import subprocess
 import sys
 import time
@@ -34,6 +36,7 @@ disclosure_ledger: '{ledger}'
 tier_0_always:
   api_keys:
     - 'sk-ant-api[a-zA-Z0-9-]+'
+    - 'AKIA[0-9A-Z]{{16}}'
   private_key_markers:
     - '{key_marker}'
 tier_1_strict_only:
@@ -425,6 +428,45 @@ def test_image_text_inflates_within_its_bound_and_follows_concatenated_images(mo
     monkeypatch.setattr(cc, "MAX_CONTEXT", 1000)
     assert cc.image_text(png((b"zTXt", b"k\0\0" + zlib.compress(b"x" * 999)))) is not None
     assert cc.image_text(png((b"zTXt", b"k\0\0" + zlib.compress(b"x" * 1001)))) is None
+
+
+# --- encoded text ---------------------------------------------------------------------------------
+
+def encoded(data):
+    return base64.b64encode(data).decode()
+
+
+CHANCE = (FAKE_AWS + "Bluebird").swapcase()  # 28 letters as base64 may hold them by chance: a key's and a name's, in another case
+
+
+@pytest.mark.parametrize("name,text", [("page.html", f'<img src="data:image/jpeg;base64,{"A" * 200}{CHANCE}">\n'),
+                                       ("bundle.js", f'const table = decodeBase64("{"A" * 200}{CHANCE}");\n'),
+                                       ("package-lock.json", f'"integrity": "sha512-{CHANCE}{"A" * 58}==",\n')])
+def test_chance_letters_in_encoded_data_are_no_key_and_no_name(tmp_path, policy, name, text):
+    """2027-01-01: seven files were refused in one day for keys they did not hold: letters in the pictures of five
+    pages, in a package's checksum and in a table of a built file. No credential can be approved, so each stayed out."""
+    result = commit(make_repo(tmp_path, STRICT), {name: text})
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("held,said", [
+    (f"<svg><!-- {FAKE_AWS} --></svg>".ljust(200).encode(), "AWS access key"),
+    (bytes(200) + FAKE_AWS.encode() + bytes(range(256)), "AWS access key"),  # a compiled file: neither text nor an image
+    (json.dumps({"private_key": "\n".join([KEY, *BODY])}).encode(), "encoded private key"),  # a service account's file
+    (png((b"tEXt", b"Comment\0Bluebird launch"), (b"IDAT", PIXELS * 3)), "unapproved disclosure"),
+    (f'<image href="data:;base64,{encoded(png((b"tEXt", b"Comment.Bluebird launch"), (b"IDAT", PIXELS * 3)))}"/>'.encode(), "unapproved disclosure")])
+def test_what_encoded_data_holds_is_found(tmp_path, policy, held, said):
+    result = commit(make_repo(tmp_path, STRICT), {"page.html": f'<object data="data:;base64,{encoded(held)}"></object>\n'})
+    assert result.returncode != 0 and said in result.stderr, result.stderr
+
+
+def test_a_credential_pattern_matches_in_its_own_case_unless_it_says_otherwise(tmp_path, policy):
+    repo = make_repo(tmp_path, PERSONAL)
+    assert commit(repo, {"a.md": f"id {FAKE_AWS.swapcase()}\n"}).returncode == 0
+    result = commit(repo, {"b.md": "x" * 201 + FAKE_AWS + "\n"})  # 221 letters are no whole run of base64, so they are read as they stand
+    assert result.returncode != 0 and "credential pattern" in result.stderr
+    policy.write_text(policy.read_text().replace("'AKIA[", "'(?i)AKIA["))
+    assert commit(make_repo(tmp_path, PERSONAL, "either"), {"a.md": f"id {FAKE_AWS.swapcase()}\n"}).returncode != 0
 
 
 # --- the YAML subset ----------------------------------------------------------------------------
