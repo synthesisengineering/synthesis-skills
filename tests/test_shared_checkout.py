@@ -927,8 +927,8 @@ OWN = {  # a program of the repository's own: the folder it is in, its name ther
 
 @pytest.mark.parametrize("program", OWN)
 def test_a_program_of_the_repositorys_own_finds_every_file_however_long_the_copy_takes(library, slow_disk, request, capsys, program):
-    """A hook of the repository's own may read any file of it, so the clean checkout then holds them all, and git gets the time a
-    long copy takes. A tracked hook missing from it would not run, and nobody would be told."""
+    """A hook of the repository's own may read any file of it, so unless the repository says which, the clean checkout holds them
+    all, and git gets the time a long copy takes. A tracked hook missing from it would not run, and nobody would be told."""
     w, log, journal = library, library.root / "ran", "journal/day.log"
     if "tracked" in program or "commit check" in program:  # the check runs these after itself
         request.getfixturevalue("runtime")
@@ -949,6 +949,23 @@ def test_a_program_of_the_repositorys_own_finds_every_file_however_long_the_copy
     if not ran and "configuration" in program:
         pytest.skip("this git runs no hook that its configuration names")
     assert os.path.realpath(slow_disk) in ran and os.listdir(slow_disk) == []
+
+
+def test_a_repository_that_says_what_its_hooks_read_is_copied_no_further(runtime, library, clean_checkouts, slow_disk, capsys):
+    """2027-01-01: the large repository that two files could not leave has a hook of its own, and a hook may read any file."""
+    w, log, hook = library, library.root / "ran", library.elsewhere / ".githooks/pre-commit"
+    write(hook, f"#!/bin/sh\necho \"$(pwd -P) $(find library -type f)\" >> '{log}'\ntest -f library/parts/one.md\n")
+    hook.chmod(0o755)
+    publish_elsewhere(w, {".githooks/reads": "# what it reads\n/library/parts/\n!/library/parts/two.md\n"})
+    git(w.records, "pull", "-q", "--ff-only")
+    publish_elsewhere(w, UPSTREAM)
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    code, said = hands_off(w, capsys)
+    assert code == 0, said
+    assert clean_checkouts() == [{*A_WORK, ".githooks/pre-commit", ".githooks/reads", "library/parts/one.md"}]
+    at, *found = log.read_text(encoding="utf-8").splitlines()[-1].split(" ")
+    assert os.path.dirname(at) == os.path.realpath(slow_disk) and found == ["library/parts/one.md"]  # it ran there too
 
 
 def test_a_landing_looks_only_where_it_writes_and_still_finds_what_stands_above(library, monkeypatch):

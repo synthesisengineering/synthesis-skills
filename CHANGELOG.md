@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.86.1] - 2027-01-01
+
+What you save reaches GitHub on the first try. A picture, a checksum or a built file no longer stops a commit as if it held a key, and a large repository publishes in seconds.
+
+### Fixed
+
+- The commit check read embedded pictures, package checksums and built files as plain text. In so many letters some spell the start of a key by chance, and the commit was refused with no way to approve it. Each credential pattern in your policy now matches in the case it is written, and a long run of encoded data is read for what it holds. A key hidden inside one, which passed until now, is found. The chats' archive masks it too. If a pattern of your own has to match in any case, begin it with `(?i)`.
+- `synthesis handoff` publishes from a large repository in seconds, also when others have published since. It copied the whole repository to put your work on top of theirs, and on a busy Mac it gave up after two minutes with nothing published. It now copies only the files that go out.
+- A repository with commit hooks of its own is still copied whole, because a hook may read any file. Name the files your hooks read in `.githooks/reads` and it is as quick: [say what your hooks read](skills/synthesis-git-hooks/references/per-repo-overrides.md#the-delegation-mechanism). Where everything has to be copied, and for the files of a new `synthesis worktree create`, git now gets 30 minutes instead of two.
+
 ## [5.86.0] - 2026-12-31
 
 When someone asks for a change, “done and tested” is of use to them only once they can use it. From this release on a chat finishes such work before it answers, and you approve the release and the reply together. It also looks things up at a web service without asking you for a code. Thank you to Travis Farrell (@TravisFarrellMCC), who suggested this and laid out the exact calls.

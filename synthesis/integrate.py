@@ -35,6 +35,7 @@ LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
 TRIES = 3  # an upstream that keeps moving while the work is published is read again, this many times in all
 REGISTRY = "projects/index.yaml"  # the shared project index: `synthesis index set` commits it alone, pushes nothing
 TOLD_SECONDS = 3600  # the same notice reaches its owner at most once an hour
+READS = ".githooks/reads"  # where a repository names what its own hooks read from disk, beside the files of the commit
 ASKED = 200  # the paths a status is asked about one by one: about 500 take as long as every file of a large repository
 BEGUN = {"MERGE_HEAD": "a merge", "CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_HEAD": "a revert", "rebase-merge": "a rebase",
          "rebase-apply": "a rebase or git am"}  # what git keeps while an operation someone began waits for them
@@ -176,25 +177,30 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     return mine
 
 
-def _reads_any(repo, base: str, mine: list) -> bool:
-    """Whether a program that may read any file of the repository runs as `mine` is committed on `base`: a merge driver, or a
-    hook that is not synthesis's own, whether git runs it or the commit check does (`commit_check.repository_hooks`)."""
+def _reads(repo, base: str, mine: list) -> str | None:
+    """The files, as patterns, that programs other than synthesis's read as `mine` is committed on `base`: none where none runs;
+    the tracked hooks (`commit_check.repository_hooks`) and what READS says they read; None, which is every file, where it says
+    nothing, and for a merge driver or any other hook git runs."""
     from synthesis import install
     folder = _out(repo, "config", "--type=path", "core.hooksPath")
     shared = os.path.join(_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "hooks")
     names = install.GIT_HOOKS if folder else os.listdir(shared) if os.path.isdir(shared) else ()  # git runs those of one folder
     tree = _git(repo, "ls-tree", "--full-tree", "--name-only", base)
     tops = [f.split("/")[0] for f in (*tree.stdout.splitlines(), *(f for c in mine for f in c["files"]))]
-    return (tree.returncode != 0 or bool(folder) and os.path.realpath(folder) != os.path.realpath(paths.home() / "git-hooks")
+    if (tree.returncode != 0 or bool(folder) and os.path.realpath(folder) != os.path.realpath(paths.home() / "git-hooks")
             or any(os.path.lexists(os.path.join(shared, n)) and not n.endswith(".sample") for n in names)
-            or ".githooks" in map(str.casefold, tops)
-            or _git(repo, "config", "--name-only", "--get-regexp", r"^(hook|merge)\..+\.(command|driver)$").returncode != 1)
+            or _git(repo, "config", "--name-only", "--get-regexp", r"^(hook|merge)\..+\.(command|driver)$").returncode != 1):
+        return None
+    if ".githooks" not in map(str.casefold, tops):
+        return ""
+    told = _git(repo, "show", f"{base}:{READS}")
+    return None if told.returncode else f"/.githooks/\n{told.stdout}"
 
 
-def _without_files(repo, temp: str, base: str) -> subprocess.CompletedProcess:
-    """A worktree of `base` at `temp` with every file in its index and none in its folder but each `.gitattributes`, which
-    a merge reads from disk alone. A cherry-pick there writes out what it changes, and a commit changes nothing else. The
-    pattern that says so is this worktree's own, read by this one command: no setting another worktree reads is changed."""
+def _without_files(repo, temp: str, base: str, read: str) -> subprocess.CompletedProcess:
+    """A worktree of `base` at `temp` with every file in its index and none in its folder but those that match `read` and each
+    `.gitattributes`, which a merge reads from disk alone. A cherry-pick there writes out what it changes, and a commit changes
+    nothing else. The patterns are this worktree's own, read by this one command: no setting another worktree reads is changed."""
     done = _git(repo, "worktree", "add", "--quiet", "--detach", "--no-checkout", temp, base)
     where = done if done.returncode else _git(temp, "rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout")
     if where.returncode:
@@ -202,7 +208,7 @@ def _without_files(repo, temp: str, base: str) -> subprocess.CompletedProcess:
     patterns = where.stdout.rstrip("\n")
     os.makedirs(os.path.dirname(patterns), exist_ok=True)
     with open(patterns, "w", encoding="utf-8") as own:
-        own.write(".gitattributes\n")
+        own.write(f".gitattributes\n{read}")
     return _git(temp, "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", "read-tree", "-m", "-u",
                 "--no-recurse-submodules", "HEAD")
 
@@ -212,12 +218,13 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session
     `base` already, "refused" with why, or "push failed" with git's words. `mine` is applied oldest first on `base` in a
     temporary worktree of it, each change committed with `git commit -C` so every hook judges it, then pushed as a
     fast-forward of <remote>/<target>. Writing out every file of a large repository takes minutes, so the worktree holds
-    only those `mine` changes, unless a program that may read any other runs there. It is this function's own and holds
-    nothing else, so it is reset and removed freely."""
+    only those `mine` changes and those a program there reads (`_reads`). It is this function's own and holds nothing else,
+    so it is reset and removed freely."""
     temp = tempfile.mkdtemp(prefix=checkout.INTEGRATION)
     try:
+        read = _reads(repo, base, mine)
         added = (_git(repo, "worktree", "add", "--quiet", "--detach", temp, base, timeout=worktree.COPY_SECONDS)
-                 if _reads_any(repo, base, mine) else _without_files(repo, temp, base))
+                 if read is None else _without_files(repo, temp, base, read))
         if added.returncode:
             return "refused", f"{repo}: no clean checkout of {remote}/{target} could be made ({_said(added)}); nothing pushed.", 0
         applied = 0
