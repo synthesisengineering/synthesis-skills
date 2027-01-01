@@ -1571,8 +1571,8 @@ ELSEWHERE = {
                                                                          "sessions._finish_archive_commit sessions._ritual_history "
                                                                          "sessions._sync_workspace sessions._write_synced sessions._writer sessions.lost",
     "a repository, or a temporary folder of the system's": "checkout.index_set commit_check._in_head commit_check.git_bytes "
-                                                           "doctor._version_probe integrate._integrate macs._asked project._carry_out "
-                                                           "worktree._remove_unpopulated worktree._unregister_empty",
+                                                           "doctor._version_probe integrate._integrate integrate._without_files macs._asked "
+                                                           "project._carry_out worktree._remove_unpopulated worktree._unregister_empty",
     "each place named, by the seal check's own probes": "sandbox._append sandbox._create sandbox._delete sandbox._hook sandbox._remove sandbox._rename "
                                                         "sandbox.probes",
     "no file: a table in memory, and an older release's file opened read-only": "tables._older tables.opened",

@@ -278,6 +278,17 @@ def test_git_reporting_an_interrupted_registration_keeps_the_claim(repo, monkeyp
     assert (Path(repo.wt) / ".git").is_file() and board.load("S1").claims == [repo.wt + "/**"]
 
 
+def test_a_worktree_of_a_large_repository_gets_the_time_its_files_take(repo, slow_disk):
+    """2027-01-01: git was stopped after two minutes, while it wrote out a large repository's files on a busy Mac, and what
+    it had written was left behind as a partial worktree."""
+    for n in range(60):
+        Path(repo.main, f"{n}.md").write_text(f"page {n}\n", encoding="utf-8")
+    git(repo.main, "add", "-A")
+    git(repo.main, "commit", "-q", "-m", "a library")
+    assert "Created worktree" in worktree.create(repo.main, repo.wt, "feature", session_id="S1")
+    assert len(os.listdir(repo.wt)) == 62 and git(repo.wt, "status", "--porcelain") == ""  # README.md and .git beside them
+
+
 @pytest.mark.parametrize("failure", ["read-tree", "hook"])
 def test_a_failure_after_checkout_starts_retains_the_registration_branch_and_claim(repo, monkeypatch, failure):
     # Simulate the materialization and hook results. Neither command runs, and no index data is staged.

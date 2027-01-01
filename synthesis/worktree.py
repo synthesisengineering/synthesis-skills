@@ -18,6 +18,8 @@ import tempfile
 
 from synthesis import board, paths
 
+COPY_SECONDS = 1800  # for a git command that writes out every file of a large repository, where any other gets 120
+
 
 class Refused(Exception):
     pass
@@ -30,8 +32,8 @@ def _git(repo: str, *args: str, timeout: int = 120, raw: bool = False,
                           errors=None if raw else "surrogateescape", env=env, timeout=timeout)
 
 
-def _out(repo: str, *args: str, env=None) -> str:
-    result = _git(repo, *args, env=env)
+def _out(repo: str, *args: str, env=None, timeout: int = 120) -> str:
+    result = _git(repo, *args, env=env, timeout=timeout)
     if result.returncode != 0:
         raise Refused(f"git {' '.join(args)} failed in {repo}: {(result.stderr or result.stdout).strip()}")
     return result.stdout.strip()
@@ -180,7 +182,7 @@ def select_checkout_files(target: str, head: str, env=None) -> list:
 
 def first_checkout(target: str, head: str, env=None) -> None:
     """Populate a new clone or linked worktree and run the post-checkout hook that --no-checkout postponed."""
-    _out(target, "read-tree", "-m", "-u", "--no-recurse-submodules", head, env=env)
+    _out(target, "read-tree", "-m", "-u", "--no-recurse-submodules", head, env=env, timeout=COPY_SECONDS)
     _out(target, "hook", "run", "--ignore-missing", "post-checkout", "--", "0" * len(head), head, "1", env=env)
 
 
