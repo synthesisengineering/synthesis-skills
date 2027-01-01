@@ -446,8 +446,11 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   that holds nothing but the session's commits on top of the upstream is pushed as it is. Otherwise (the remote moved
   on, or the branch holds another session's commits) the session's own commits are applied oldest first on the
   fetched upstream in a temporary worktree of it, each committed there with `git commit` so every hook judges it,
-  and pushed as a fast-forward. An upstream that moves meanwhile is fetched and tried again, three times in all. A
-  conflict publishes nothing and names the files; the session's work stays committed in its checkout for it to
+  and pushed as a fast-forward. The worktree holds only the files those commits change, and each `.gitattributes`. In a
+  repository with a hook or a merge driver of its own, which may read any file, it holds them all. In a large one that
+  copy takes minutes, and git is stopped after 30: run the handoff in the background there, since a shell with a
+  shorter limit would stop it midway. An upstream that moves meanwhile is fetched and tried again, three times in all.
+  A conflict publishes nothing and names the files; the session's work stays committed in its checkout for it to
   reconcile, by hand or in a worktree of its own. A commit is the session's when the commits log records it so.
   One the log gives to another live session is never published; any other is the session's when every file it
   changes lies inside its claims and no other local branch holds it.

@@ -5747,6 +5747,15 @@ PLUGIN_BUDGET += 34 + 117
 CORE_BUDGET += 31 + 5
 PLUGIN_BUDGET += 31 + 5
 
+# 5.86.1 A large repository's files go out while the Mac is busy (2027-01-01): the clean checkout a handoff publishes from was made with
+# every file of the repository, which took git longer than the two minutes it is given, so nothing went out when two small files were to go.
+# CORE, 42 more. integrate.py, 40: whether a program of the repository's own, which may read any file, runs there (_reads_any 13); the checkout
+# that holds only what goes out (_without_files 14); which of the two is made (_integrate 2, one of them its docstring's); a landing's check
+# that asks git about the paths it writes, not about every file (_blocking 5); ASKED, an import and the 4 blank lines of the two functions (6).
+# worktree.py, 2: the time a copy of every file gets, there and for a new worktree (COPY_SECONDS and a blank line).
+CORE_BUDGET += 40 + 2
+PLUGIN_BUDGET += 40 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

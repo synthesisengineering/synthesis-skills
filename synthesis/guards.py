@@ -7124,7 +7124,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("board", "_claim _claim_lock _describe _post ask_wake claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify once release resolve save touch woken"),
     ("macs", "_brought _deliver _hand_on _learn _look _publish _queued _sent _take _tell arrived join leave look route send"),  # to the other Macs
     ("checkout", "_append _changes _kept _look _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
-    ("integrate", "_integrate _tell _waits checkpoint land publish"),
+    ("integrate", "_integrate _tell _waits _without_files checkpoint land publish"),
     ("decisions", "_once card leave prepare problem reply_leave reply_problem review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_brief cmd_carry cmd_claim cmd_config cmd_doctor cmd_finish cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_wake cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),

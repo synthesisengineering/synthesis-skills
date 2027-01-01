@@ -8,9 +8,9 @@ integrates in a checkout that holds anyone else's work:
 - `checkpoint` commits exactly the files it is given, with every hook (`git commit --only`), and records the commit
   as the session's in the board's commits log. A handoff and a close (`synthesis release`) make one.
 - `publish` takes the session's own commits that the upstream lacks (`owned`), applies them oldest first on top of
-  the freshly fetched upstream in a temporary worktree of it, commits each there with `git commit` so every hook
-  judges it, and pushes a fast-forward. A conflict publishes nothing, and an upstream that moved meanwhile is fetched
-  and tried again.
+  the freshly fetched upstream in a temporary worktree of it that holds only the files they change, commits each there
+  with `git commit` so every hook judges it, and pushes a fast-forward. A conflict publishes nothing, and an upstream
+  that moved meanwhile is fetched and tried again.
 - `land` moves a checkout to its upstream only when every commit it holds is there already by content and no
   uncommitted file lies where the move writes. Where both hold the same files, the branch alone moves, and only from
   the commit that was inspected. Any other divergent move resets the whole index, so it also requires an empty
@@ -27,19 +27,21 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unicodedata
 
-from synthesis import board, checkout, paths
+from synthesis import board, checkout, paths, worktree
 
 LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
 TRIES = 3  # an upstream that keeps moving while the work is published is read again, this many times in all
 REGISTRY = "projects/index.yaml"  # the shared project index: `synthesis index set` commits it alone, pushes nothing
 TOLD_SECONDS = 3600  # the same notice reaches its owner at most once an hour
+ASKED = 200  # the paths a status is asked about one by one: about 500 take as long as every file of a large repository
 BEGUN = {"MERGE_HEAD": "a merge", "CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_HEAD": "a revert", "rebase-merge": "a rebase",
          "rebase-apply": "a rebase or git am"}  # what git keeps while an operation someone began waits for them
 
 
-def _git(repo, *args, env: dict | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True, text=True, timeout=120,
+def _git(repo, *args, env: dict | None = None, stdin: str | None = None, timeout: int = 120) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True, text=True, timeout=timeout,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
 
@@ -174,15 +176,48 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     return mine
 
 
+def _reads_any(repo, base: str, mine: list) -> bool:
+    """Whether a program that may read any file of the repository runs as `mine` is committed on `base`: a merge driver, or a
+    hook that is not synthesis's own, whether git runs it or the commit check does (`commit_check.repository_hooks`)."""
+    from synthesis import install
+    folder = _out(repo, "config", "--type=path", "core.hooksPath")
+    shared = os.path.join(_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "hooks")
+    names = install.GIT_HOOKS if folder else os.listdir(shared) if os.path.isdir(shared) else ()  # git runs those of one folder
+    tree = _git(repo, "ls-tree", "--full-tree", "--name-only", base)
+    tops = [f.split("/")[0] for f in (*tree.stdout.splitlines(), *(f for c in mine for f in c["files"]))]
+    return (tree.returncode != 0 or bool(folder) and os.path.realpath(folder) != os.path.realpath(paths.home() / "git-hooks")
+            or any(os.path.lexists(os.path.join(shared, n)) and not n.endswith(".sample") for n in names)
+            or ".githooks" in map(str.casefold, tops)
+            or _git(repo, "config", "--name-only", "--get-regexp", r"^(hook|merge)\..+\.(command|driver)$").returncode != 1)
+
+
+def _without_files(repo, temp: str, base: str) -> subprocess.CompletedProcess:
+    """A worktree of `base` at `temp` with every file in its index and none in its folder but each `.gitattributes`, which
+    a merge reads from disk alone. A cherry-pick there writes out what it changes, and a commit changes nothing else. The
+    pattern that says so is this worktree's own, read by this one command: no setting another worktree reads is changed."""
+    done = _git(repo, "worktree", "add", "--quiet", "--detach", "--no-checkout", temp, base)
+    where = done if done.returncode else _git(temp, "rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout")
+    if where.returncode:
+        return where
+    patterns = where.stdout.rstrip("\n")
+    os.makedirs(os.path.dirname(patterns), exist_ok=True)
+    with open(patterns, "w", encoding="utf-8") as own:
+        own.write(".gitattributes\n")
+    return _git(temp, "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", "read-tree", "-m", "-u",
+                "--no-recurse-submodules", "HEAD")
+
+
 def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session: str, records=(), expected="") -> tuple:
     """(how it went, what it says, commits applied): "pushed" with the commit pushed, "nothing" when every change is on
     `base` already, "refused" with why, or "push failed" with git's words. `mine` is applied oldest first on `base` in a
     temporary worktree of it, each change committed with `git commit -C` so every hook judges it, then pushed as a
-    fast-forward of <remote>/<target>. The worktree is this function's own and holds nothing else, so it is reset and
-    removed freely."""
+    fast-forward of <remote>/<target>. Writing out every file of a large repository takes minutes, so the worktree holds
+    only those `mine` changes, unless a program that may read any other runs there. It is this function's own and holds
+    nothing else, so it is reset and removed freely."""
     temp = tempfile.mkdtemp(prefix=checkout.INTEGRATION)
     try:
-        added = _git(repo, "worktree", "add", "--quiet", "--detach", temp, base)
+        added = (_git(repo, "worktree", "add", "--quiet", "--detach", temp, base, timeout=worktree.COPY_SECONDS)
+                 if _reads_any(repo, base, mine) else _without_files(repo, temp, base))
         if added.returncode:
             return "refused", f"{repo}: no clean checkout of {remote}/{target} could be made ({_said(added)}); nothing pushed.", 0
         applied = 0
@@ -225,8 +260,8 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session
         pushed = _git(temp, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")
         return ("pushed", _out(temp, "rev-parse", "HEAD"), applied) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
     finally:
+        shutil.rmtree(temp, ignore_errors=True)  # first: it has no time limit, and every file of a large repository may be there
         _git(repo, "worktree", "remove", "--force", temp)
-        shutil.rmtree(temp, ignore_errors=True)
 
 
 def _selected_start(repo, mine, base, records, after):
@@ -351,12 +386,17 @@ def _blocking(repo, changed: set) -> list:
     """(path, what it is) for each uncommitted file, modified, staged, untracked or ignored, at a path the move from
     `head` to `up` writes or removes, in a folder above one, or below one (a file the move makes a folder of, or the
     reverse). git writes over an ignored file there without a word. A status git cannot read blocks everything."""
-    folders = set()
-    for path in changed:
-        while "/" in path:
-            path = path.rsplit("/", 1)[0]
-            folders.add(path)
-    done = _git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames")
+    folders = {path[:i] for path in changed for i, ch in enumerate(path) if ch == "/"}
+    # A whole status reads every file of the checkout, so git is asked about these paths alone, and about a folder above one
+    # only where something else is in its place (a staged file, a file, a link), or all it holds would be read. The whole is
+    # read where that is no slower, and where git could miss a path: another repository is there, or its name is respelled.
+    staged = _git(repo, "diff", "--cached", "--name-only", "-z", "--no-renames", "--ita-visible-in-index", "--ignore-submodules=none")
+    held, at = set(staged.stdout.split("\0")), {f: os.path.join(str(repo), f) for f in folders}
+    asked = [*sorted(changed), *(f for f in folders if f in held or os.path.islink(at[f]) or os.path.isfile(at[f]))]
+    if (staged.returncode or len(asked) > ASKED or any(os.path.lexists(os.path.join(at[f], ".git")) for f in folders)
+            or not all("\n" not in path and unicodedata.is_normalized("NFC", path) for path in asked)):
+        asked = []
+    done = _git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", *asked, env=LITERAL)
     if done.returncode:
         return [(str(repo), f"its status could not be read: {_said(done)}")]
     found = []
@@ -424,7 +464,7 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
     if listing.returncode or (listing.stdout and not listing.stdout.endswith("\0")):
         return False, f"Not landed: could not verify changed paths in {where}: {_said(listing)}"
     changed = set(listing.stdout.split("\0")[:-1])
-    blocked = _blocking(repo, changed)
+    blocked = _blocking(repo, changed) if changed else []
     if kept or blocked:
         state = (f"{'is ahead of' if _is_ancestor(repo, up, head) else 'diverged from'} {name}" if kept else
                  f"has uncommitted work where the {'fast-forward' if forward else 'move'} to {name} writes")

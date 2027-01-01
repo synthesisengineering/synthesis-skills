@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -196,6 +197,57 @@ def compiled_runtime(isolated_home):
     from synthesis import install
     install.install(Path(__file__).resolve().parents[1])
     return isolated_home / "current"
+
+
+@pytest.fixture
+def clean_checkouts(isolated_home, tmp_path):
+    """What a publish's clean checkout holds on disk whenever a commit is judged in it, oldest first: [its files]. A pre-commit
+    hook in synthesis's own hooks folder writes it down, in front of the commit check where that is installed: a hook anywhere
+    else would be the repository's own, which may read any file."""
+    from synthesis import checkout
+    hooks, log = isolated_home / "git-hooks", tmp_path / "on-disk"
+    hook, behind = hooks / "pre-commit", hooks / "behind" / "pre-commit"  # the check reads the event off its launcher's name
+    behind.parent.mkdir(parents=True)
+    log.mkdir()
+    if hook.exists():
+        hook.rename(behind)
+    hook.write_text(f"""#!/bin/sh
+n=$(ls '{log}' | wc -l | tr -d ' ')
+{{ printf '%s\\0' "$(pwd -P)"; find . -name .git -prune -o '(' -type f -o -type l ')' -print0; }} > '{log}'/"$n"
+[ ! -x '{behind}' ] || exec '{behind}' "$@"
+""", encoding="utf-8")
+    hook.chmod(0o755)
+    subprocess.run(["git", "config", "--file", os.environ["GIT_CONFIG_GLOBAL"], "core.hooksPath", str(hooks)], check=True)
+
+    def read() -> list:
+        runs = [at.read_text(encoding="utf-8").split("\0")[:-1] for at in sorted(log.iterdir(), key=lambda at: int(at.name))]
+        return [{name[2:] for name in names} for top, *names in runs if os.path.basename(top).startswith(checkout.INTEGRATION)]
+    return read
+
+
+@pytest.fixture
+def slow_disk(tmp_path, monkeypatch):
+    """A busy Mac, where git takes ten seconds for each file it writes into a checkout or takes out of one, and is stopped once
+    that passes the limit its caller gave it: sixty files take ten minutes. Returns the folder temporary ones are made in."""
+    temporary, run = tmp_path / "temporary", subprocess.run
+    temporary.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+
+    def files() -> int:
+        count = 0
+        for _, folders, names in os.walk(tmp_path):
+            folders[:] = [name for name in folders if not name.endswith(".git") and name != "synthesis-home"]
+            count += len(names)
+        return count
+
+    def paced(command, *args, timeout=None, **kwargs):
+        before = files()
+        done = run(command, *args, timeout=timeout, **kwargs)
+        if timeout and abs(files() - before) * 10 > timeout:
+            raise subprocess.TimeoutExpired(command, timeout)
+        return done
+    monkeypatch.setattr(subprocess, "run", paced)
+    return temporary
 
 
 @pytest.fixture

@@ -519,7 +519,7 @@ REGISTRY = ("- id: alpha\n  name: Alpha\n  status: active\n  last_session: \"202
 
 
 @pytest.mark.parametrize("between", ["nothing", "another session's close", "the same line changed upstream"])
-def test_a_records_publish_carries_this_sessions_own_index_commits(records, tmp_path, capsys, between):
+def test_a_records_publish_carries_this_sessions_own_index_commits(records, tmp_path, clean_checkouts, capsys, between):
     """2026-12-22: a session set two dates with `synthesis index set`, which commits alone and pushes nothing, then
     published its records. The publish took only the commits that touch the selected records, so it went out from a
     clean copy of the upstream and the two index commits stayed behind; within ten minutes three sessions' publishes
@@ -561,6 +561,8 @@ def test_a_records_publish_carries_this_sessions_own_index_commits(records, tmp_
         assert not carried and "Not landed" in said and held[:12] in said
         assert '"2026-12-21"' in _git(remote, "show", "main:projects/index.yaml")
     assert _git(records, "status", "--porcelain") == "" and (alpha / "CONTEXT.md").read_text() == "alpha, next checkpoint\n"
+    both = [{"projects/index.yaml"}, {"projects/index.yaml", "projects/alpha/CONTEXT.md"}]  # and never beta's record
+    assert clean_checkouts() == {"nothing": [], "another session's close": both}.get(between, both[1:])
 
 
 @pytest.mark.parametrize("error", [OSError("the board folder cannot be written"), subprocess.TimeoutExpired(["git", "status"], 120)])
@@ -816,7 +818,7 @@ def test_publish_a_selected_checkpoint_after_a_mixed_local_history(records, tmp_
 
 
 @pytest.mark.parametrize("peer_change", ["unrelated", "decision", "mode", "deletion"])
-def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(records, tmp_path, peer_change):
+def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(records, tmp_path, clean_checkouts, peer_change):
     from synthesis import integrate
     remote, peer = tmp_path / "records.git", tmp_path / "peer"
     page, note = "projects/alpha/CONTEXT.md", "projects/alpha/decision.md"
@@ -874,6 +876,8 @@ def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(r
     assert _git(records, "show", "HEAD:" + page) == "third checkpoint"
     assert _git(records, "show", ":projects/beta/CONTEXT.md") == "staged"
     assert other.read_text() == "working"
+    went = [{page, note}, {page, note}, {page}]  # and no file of another session's or a peer's
+    assert clean_checkouts() == (went if peer_change == "unrelated" else went[:2])  # the others conflict before a commit
 
 
 @pytest.mark.parametrize("status", [0, 1])
