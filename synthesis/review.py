@@ -232,7 +232,7 @@ def _programs(repo: Path, subs: tuple) -> list:
 def _present(harness: str) -> bool:
     """Whether this Mac has the harness's command line where the doctor looks for one: found, never run."""
     given = os.environ.get(doctor.CLIENT_ENV[harness])
-    places = [given] if given else [shutil.which(harness) or ""] + [p for c in paths.INSTALLS[harness] for p in paths.expand_install(c)]
+    places = [given] if given else [shutil.which(paths.PROGRAMS[harness]) or ""] + [p for c in paths.INSTALLS[harness] for p in paths.expand_install(c)]
     return any(p and os.path.isfile(os.path.expanduser(p)) and os.access(os.path.expanduser(p), os.X_OK) for p in places)
 
 

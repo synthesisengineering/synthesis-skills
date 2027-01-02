@@ -37,7 +37,7 @@ so.
 ## Source: the lint
 
 In the source checkout, `python3 -m pytest -q tests/test_source_lint.py` (CI runs it on
-every pull request): the three plugin manifests agree; the CHANGELOG's newest entry is
+every pull request): the plugin manifests agree; the CHANGELOG's newest entry is
 that version; skill names are unique and match their folders; every `depends_on`
 resolves; every skill has an SPDX license and `agents/openai.yaml`; Muse's manifest
 lists every skill; Codex's catalog fits its 8,000-character fallback budget; no personal
@@ -55,7 +55,7 @@ CLI ships inside the ChatGPT desktop app), rejecting a stale Codex launcher with
 bounded `--version` probe.
 
 Each line carries its check's name. Every name has an item below, which opens with the
-names it covers (`<harness>` is `claude`, `codex` or `muse`, or `claude <folder>` for each other
+names it covers (`<harness>` is `claude`, `codex`, `muse`, `opencode` or `antigravity`, `<name>` one of the last two, or `claude <folder>` for each other
 Claude folder: another Claude account's, and ~/.claude when the doctor runs in that account's seat; `<ws>` is a workspace).
 `tests/test_doctor.py` reads the names from `synthesis/doctor.py`, so a check added
 there with no item here fails:
@@ -101,7 +101,7 @@ there with no item here fails:
   install's own, loaded, and has looked within the last fifteen minutes that this Mac was awake; no repository failed it
   for half an hour, with git's reason where one did; this is the Mac that was set up; and when each other Mac was last
   heard from;
-- `harnesses`: at least one of the three harnesses was found on this Mac;
+- `harnesses`: at least one of the five harnesses was found on this Mac;
 - `<harness> plugin`, `<harness> package`, `<harness> hooks`: per harness, the plugin
   installed and enabled, its code equal to the runtime (never a version label), all four
   events wired to the stable hook. The plugin is the one that carries the guard there:
@@ -197,6 +197,12 @@ there with no item here fails:
   and the date it proves; it warns, never fails, when no refusal inside a script was found
   or the proof is from an older Codex than the newest one that ran a script, and says
   nothing where no rollout read holds a code-mode script; records that cannot be listed make it `unknown`;
+- `<name> version`: each part of OpenCode and of Antigravity that is on this Mac (Antigravity's app and its
+  command `agy` are updated apart) is new enough for the guard; an older one may refuse every call, or run without the
+  guard, so the line says to update it;
+- `opencode plugins`: where OpenCode's background service runs, it says itself that the guard and the skills are at
+  work in the folder the doctor runs in, which a repository's own settings can change; where it does not run, or the
+  shell cannot reach it, the line says that nobody was asked, and the files above are what was judged;
 - `muse hook approval`, `<harness> shell guard`: for Muse, hooks approved, and its shell
   tool name treated as a shell by the guard; a trust state Muse reports none of is `unknown`. Inside a sandbox Muse
   reports none and Codex does not start for its catalog, so both lines name a run in Terminal there (5.81.2). A hook that waits for the person's approval
@@ -496,7 +502,7 @@ match the marker's sha256, is flagged; rebuild it with `build_packet.py`.
 - Use native adapters for platform differences.
 - Make `AGENTS.md` canonical for tracked repository instructions.
 - Make `CLAUDE.md` a small documented import adapter: `@AGENTS.md`.
-- Install public skills as the `synthesis-skills` plugin on Claude, Codex and Muse.
+- Install public skills as the `synthesis-skills` plugin in each supported harness.
 - Install private skills to `~/.claude/skills` and `~/.agents/skills`.
 - Do not create a second source-managed copy under `~/.codex/skills`.
 

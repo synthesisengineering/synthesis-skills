@@ -23,8 +23,7 @@ The guard keeps a deadline of its own, 4 seconds from when the hook starts judgi
 (5.21.1): past it the send is held, and any process the guard started is stopped, so a slow guard
 answers closed in every harness inside its 5-second limit. What still lets a send through in Muse,
 and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its deadline is
-set: Python itself slow to start by more than about a second. An unreadable config and an error
-inside a guard still block in all three, since the guard catches those itself.
+set: Python itself slow to start by more than about a second. In OpenCode the guard plugin holds a send whose hook does not answer. In Google Antigravity a hook that runs out of the harness's own limit lets the send through. An unreadable config and an error inside a guard still block in every harness, since the guard catches those itself.
 
 ## What asks the principal, and what never does (5.84.0)
 
@@ -679,7 +678,7 @@ keeps the session's record, as its prompt hook noted it, else the environment it
 before any code is issued, a connector entry whose name that hook never gives a call, naming the one it gives, or, where
 a listing joined an app and its tool with one `_`, each one it may be: the right one is the one whose `<app>` is the
 app's own name, as Codex lists its namespace (`mcp__codex_apps__<app>`). A Claude Code session takes no name of Codex's
-apps connector, and outside a Claude Code or Codex session (a Muse session gets no approval) a batch with a connector
+apps connector, and outside a Claude Code or Codex session (a Muse, OpenCode or Antigravity session gets no approval) a batch with a connector
 entry is refused, since no hook's names are known there to check it by: run the command in the session that will send
 it. A spend still compares the name exactly, so no spelling spends an entry written with another.
 
@@ -713,8 +712,7 @@ Slack gives no slot for one. Once the code has opened the batch, in the same cha
 
 Nothing is shared before the third step. When a slot has expired (Slack answers 401 after about an hour) or an upload
 failed, ask for a new slot and run the command with its ID: the same code covers it. When the answer of the third step is
-lost, the entry stays spent, so read the conversation back before anything else. This works in Claude Code and Codex, whose
-records hold what the connector answered; elsewhere each call takes its own code.
+lost, the entry stays spent, so read the conversation back before anything else. This works in Claude Code and Codex, whose records hold what the connector answered. In DeepSeek Harness each call takes its own code; in Muse, OpenCode and Antigravity none counts.
 
 **Reviewing a batch.** `synthesis sends batch <file>` prints the file path, count, digest and exact command to request review in the same chat within 15 minutes. The digest is the SHA-256 of the canonical UTF-8 JSON with sorted keys and compact separators. `--show` displays the listing without preparing a review. Run the printed review command for the guard’s preview of every recipient and text. Every listing quotes each text as JSON and prints as it
 is a letter, mark, digit, punctuation or symbol, a plain space and a line break; every other character (a control,
@@ -1473,8 +1471,7 @@ tool is called, and waits as before.
 
 ## Wiring and health
 
-The plugin's hooks file registers the PreToolUse hook for every harness, matching shell
-tools and every MCP tool whose name holds send, draft, reply, forward or schedule (plus
+Each harness's own wiring registers the PreToolUse hook, matching at least shell tools and every MCP tool whose name holds send, draft, reply, forward or schedule (plus
 the calendar and sharing verbs the account guard needs), and `synthesis doctor` proves
 each harness actually calls it. A tool added through `send_tools` must also match that
 matcher, or it never reaches the guard. There is no per-client patterns file and no

@@ -11,7 +11,7 @@ Describe the user-visible behavior and what you expected.
 
 ## Runtime
 
-- Client and surface (for example, Claude Code CLI or Codex desktop):
+- Harness, and whether it is the app or the command line (Claude Code, Codex, Muse, DeepSeek Harness, OpenCode or Google Antigravity):
 - Client version:
 - Synthesis Skills plugin version:
 - Operating system:

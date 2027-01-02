@@ -12,7 +12,7 @@ file's repair waits for the principal's code.
 
 **The file is the principal's to change.** It sets what every approval means, so an agent's
 write to it waits for the principal's code for exactly that write: by a file tool (Write,
-Edit, MultiEdit, NotebookEdit, Codex's `apply_patch`, Muse's `write_file` and `edit_file`),
+Edit, MultiEdit, NotebookEdit, Codex's `apply_patch`, Muse's `write_file` and `edit_file`; OpenCode's and Google Antigravity's file tools are read under these names),
 by an MCP tool that writes files (Serena's editors, a filesystem server's), judged by its
 path arguments as a file tool is, or by any shell command the guard reads (a redirect,
 `cp`, `mv`, `tee`, `install`, `ln`, `sed -i`, `rm`, a program that writes it), however its
@@ -23,11 +23,9 @@ copy that installs the principal's settings from a private repository waits too,
 code binds the file it copies as it stood. Reading needs no code (`cat`, `head`, `grep`,
 `jq`, `diff`, and `cat … > copy` for a copy); `cp` and `ln` of it wait, as for every file
 the guard protects. The installer's own route (`synthesis install`, `synthesis update`) is
-unchanged. A write to a shell's startup files, Claude Code's shell snapshots or the harness
-programs (`claude`, `codex`, `muse`, `gh` wherever each resolves) waits the same way, since
+unchanged. A write to a shell's startup files, Claude Code's shell snapshots or the harness programs (`claude`, `codex`, `muse`, `dsh`, `opencode`, `agy`, `gh` wherever each resolves) waits the same way, since
 each runs with no code. So does a harness's own command that changes its settings, plugins,
-hooks, MCP servers, skills, marketplaces, trust or sign-in (`claude plugin disable`, `codex
-mcp add`, `muse plugins reject`), one that starts a session without the guard (`claude
+hooks, MCP servers, skills, marketplaces, trust or sign-in (`claude plugin disable`, `codex mcp add`, `muse plugins reject`, `opencode plugin remove`, `agy plugin disable`), one that starts a session without the guard (`claude
 --setting-sources project`, `CLAUDE_CODE_SIMPLE=1 claude -p`, `codex exec -c
 features.hooks=false`, `muse exec --yolo`), whether run from the shell or started by a
 script, a gh alias, extension or editor that runs later unread, and the desktop app's own
@@ -52,7 +50,7 @@ reason, and git or any other process the guard started is stopped, so a slow rep
 a lock answers closed in every harness inside its 5-second limit. What still lets a call through
 in Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its
 deadline is set: Python itself slow to start by more than about a second, under heavy load or on
-a stalled disk. In every harness an unreadable config and an error inside a guard still block,
+a stalled disk. In OpenCode the guard plugin holds a call whose hook does not answer. In Antigravity a hook that runs out of the harness's own limit lets the call through. In every harness an unreadable config and an error inside a guard still block,
 since the guard catches those itself.
 
 **Trusted policy files.** The guard reads the files named by `commit_policy`,

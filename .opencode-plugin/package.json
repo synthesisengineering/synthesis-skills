@@ -1,0 +1,8 @@
+{
+  "name": "synthesis-skills",
+  "version": "5.87.0",
+  "description": "Synthesis's skills for OpenCode, from the folder beside this one.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { "./server": "./index.js" }
+}

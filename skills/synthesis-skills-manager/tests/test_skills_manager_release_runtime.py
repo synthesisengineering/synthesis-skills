@@ -82,8 +82,7 @@ def checkout(where, version="5.1.0", runtime=False, carry=""):
         (repo / scripts / name).write_bytes((ROOT / scripts / name).read_bytes())
     (repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{version}] - 2026-11-15\n\n- x\n")
     if runtime:
-        (repo / "synthesis").mkdir()
-        for source in (ROOT / "synthesis").glob("*.py"):
+        for source in (ROOT / "synthesis").glob("*.py"):  # beside the guard's package, one of the manifests above
             (repo / "synthesis" / source.name).write_bytes(source.read_bytes())
         init = repo / "synthesis" / "__init__.py"
         init.write_text(re.sub(r'__version__ = "[\d.]+"', f'__version__ = "{version}"', init.read_text()))

@@ -1,7 +1,6 @@
 # Leaving one Mac and arriving on another
 
-Read before moving work to another Mac, and on the Mac that receives it. Same-Mac switching
-between Claude Code, Codex and Muse needs none of this: on one Mac the files on disk are the
+Read before moving work to another Mac, and on the Mac that receives it. Switching between harnesses on the same Mac needs none of this: on one Mac the files on disk are the
 handoff, and nothing needs committing.
 
 Contents: Working on both Macs · Leaving a Mac · Arriving on a Mac · What never moves between Macs · Why.

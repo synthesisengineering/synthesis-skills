@@ -1,11 +1,11 @@
 ---
 name: synthesis-agent-conformance
-description: "Check synthesis behaves the same in Claude Code, Codex and Muse: hooks, skill catalogs, adapters. Use for parity audits or after install."
+description: "Check synthesis in Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity: hooks, skill catalogs, adapters. Use for parity audits or after install."
 license: "Apache-2.0"
 depends_on: ["synthesis-project-management", "synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.9.3"
+  version: "2.10.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -31,6 +31,7 @@ instructions small enough for every harness.
 8. **Follow a generator-backed artifact only when it is verifiably the generator's output.** A hand-made decision packet skips what the generator guarantees.
 9. **When a desktop client cannot read a protected file, find the engine responsible** and report UNKNOWN until an observed check shows otherwise.
 10. **DeepSeek Harness is claimed only as far as its live run passed.** Report dsh as protected only where the doctor's `dsh` line is `ok`, and then only within the limits the runtime contract names ([references/audit.md](references/audit.md#deepseek-harness-the-live-run)).
+11. **Report a stated limit as a limit, never as a fault.** In Muse, OpenCode and Antigravity no approval code counts, and a held call stays held.
 
 ## Contents
 

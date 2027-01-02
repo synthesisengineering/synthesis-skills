@@ -12,8 +12,7 @@ canonical installer runs, and a verify step proves the installed copy equals sou
 Two mechanics changed:
 
 - **Public skills** ship as the `synthesis-skills` plugin. Steps 6 and 7 below are
-  `release.py` (see [release.md](release.md)): it installs into Claude Code, Codex and
-  Muse with each harness's own commands and verifies the installed bytes against the
+  `release.py` (see [release.md](release.md)): it installs into Claude Code, Codex and Muse with each harness's own commands, into DeepSeek Harness with `--dsh`, and into OpenCode and Google Antigravity through setup, and verifies the installed bytes against the
   tag, which is the `diff -q` proof done for every file.
 - **Private and shared skills** still deploy with their repository's own installer to
   `~/.claude/skills/` and `~/.agents/skills/` (never `~/.codex/skills/`, which Codex
@@ -59,7 +58,7 @@ When updating any skill — whether one file or several — follow this exact se
 5. **Push to EVERY configured push remote**, not just `origin`. Loop over the remote names from step 4. Single-remote repos still use this step — it just iterates once.
 
 6. **Refresh deployments using the source’s canonical path.** For public
-   skills, update/reinstall the `synthesis-skills` plugin in Claude and Codex.
+   skills, update/reinstall the `synthesis-skills` plugin in each supported harness.
    For private/shared skills, run the repository installer, which deploys to
    `~/.claude/skills/` and `~/.agents/skills/` (plus declared project/Cursor
    targets), writes provenance, and reports whole-directory drift.

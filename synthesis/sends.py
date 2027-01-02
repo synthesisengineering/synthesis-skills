@@ -598,7 +598,7 @@ def _send_context(session: dict | None) -> dict:
     if not isinstance(session, dict) or not (approvals.IN_HOOK or isinstance(session, _SenderContext)):
         return {}
     me = session.get("session_id")
-    if not isinstance(me, str) or not me or approvals._muse(session):
+    if not isinstance(me, str) or not me or approvals.shut(session):
         return {}
     if "dsh" in session or os.environ.get("DSH_SESSION_ID") == me:
         from synthesis import dsh

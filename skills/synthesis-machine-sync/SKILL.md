@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-mac-sync", "synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.1"
+  version: "2.1.2"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -25,7 +25,7 @@ sessions and its own claims.
 1. **Clean install only.** Never copy one Mac's `~/.synthesis`, board session files, harness caches or transcript caches onto another; shared state arrives only through its remote or the sync folder.
 2. **Leave only when nothing claimed is stranded:** `synthesis handoff` per project, then the strand scan. Dirty, unpushed or upstream-less work means the move is not done, and nothing reports it ready.
 3. **Arrive without overwriting:** never pull over uncommitted changes; list them and decide with the principal first.
-4. **Resume from the records alone:** project files, git and this Mac's board. No step depends on which harness (Claude Code, Codex, Muse) picks the work up.
+4. **Resume from the records alone:** project files, git and this Mac's board. No step depends on which harness picks the work up.
 5. **Secrets travel only through the sync folder's sensitive files** (`chmod 600`), never through git, a board message, a log or a prompt.
 6. **Synced config stays `~`-rooted;** a literal `/Users/<name>/` path breaks on the other Mac. Consumers expand `~` and `$HOME` when they load.
 7. **A new Mac is protected before its first commit:** setup, config pull, then `synthesis doctor` healthy. A fresh Mac is where a scanner once failed open.

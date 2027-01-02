@@ -1,0 +1,8 @@
+{
+  "name": "synthesis-guard",
+  "version": "5.87.0",
+  "description": "Synthesis in OpenCode: the brief at the start of a chat, the guard on each call and the check at a turn's end.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { "./server": "./index.js" }
+}

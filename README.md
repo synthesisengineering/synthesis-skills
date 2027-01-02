@@ -2,12 +2,12 @@
 
 # Synthesis Skills
 
-Synthesis Skills is one plugin for Claude Code, Codex and Muse. It carries 75 skills
+Synthesis Skills is one plugin for six agentic AI harnesses: Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity. It carries 75 skills
 for software engineering, writing, project management, correspondence and daily
 operations, plus a small runtime: a `synthesis` command and four lifecycle hooks. The
 skills follow the [Agent Skills](https://agentskills.io) standard. The runtime keeps
 project state in git, keeps parallel sessions from overwriting each other, holds sends
-and deploys until a person approves them, and refuses destructive commands.
+and deploys until a person approves them, and refuses destructive commands. What it can do in each harness differs: see [Supported harnesses](#supported-harnesses).
 
 Version 5 rebuilt the runtime from its requirements and rewrote every skill into one
 format. [CHANGELOG.md](CHANGELOG.md) has the full history; this page describes what is
@@ -26,12 +26,36 @@ here now.
   agents, from a shared configuration repository.
 
 The methodology skills (writing, review, planning, reasoning) are plain instructions
-and work in any client that reads Agent Skills. The skills that coordinate sessions or
-guard actions need the runtime, which installs in Claude Code, Codex and Muse.
+and work in any client that reads Agent Skills. The skills that coordinate sessions or guard actions need the runtime and its hooks, which run in the six [supported harnesses](#supported-harnesses).
 
 The whole set is the way to install synthesis. Someone who wants one discipline can
 pick collections of the skills instead, and add others later; every collection comes with
 the core and the guard: see [Pick your collections](#pick-your-collections).
+
+## Supported harnesses
+
+Synthesis works in six agentic AI harnesses. What it can do differs, because each gives a plugin different things to work with. The project brief is the local time, the project's instructions and its current state; a new chat gets it at your first prompt after you choose a project.
+
+| | Claude Code | Codex | Muse | DeepSeek Harness | OpenCode | Google Antigravity |
+|---|---|---|---|---|---|---|
+| The skills | Yes | Yes | Yes | Yes | Yes | Yes |
+| The project brief at the start of a chat | Yes | Yes | Yes (1) | Yes (2) | Yes | Yes (3) |
+| The guard holds sends and deploys, and stops destructive commands | Yes | Yes | Yes (4) | Yes (5) | Yes (6) | Yes (3, 4) |
+| You can approve a held action in the same chat | Yes | Yes | No (7) | Yes (5) | No (7) | No (7) |
+| Each reply is checked at the end of a turn | Yes | Yes | Yes | Yes | Yes | Yes |
+| Messages between chats | Yes, and an idle chat can be woken (8) | Yes, and an idle chat can be woken | Yes, shown at the next prompt (8) | It receives them, shown at the next prompt (2) | Yes, shown at the next prompt | Yes, shown at the next prompt (3) |
+| Conversations are copied to your other Macs | Yes (9) | Yes (9) | Yes (9) | No | No | No |
+| The harness has a sandbox of its own | Yes | Yes | Yes, but not shown to protect approvals | Yes | No | Yes |
+
+1. Muse: whether the brief comes back after a long chat is compacted has not been tested. `synthesis brief` prints it at any time.
+2. DeepSeek Harness: choose the chat's project from a Terminal window, since the app's sandbox keeps the chat's own shell from recording it. The brief and messages from other chats come after that.
+3. Antigravity: a first message sent right after it starts can run before the hooks load, so that turn has no brief and no guard. This is an open bug in Antigravity (2860). An agent whose file sets `inheritCustomizations: false` runs with no hook, so it has no guard either. Its sandbox also hides `~/.synthesis` from the agent's shell, so skills that run the `synthesis` command need a rule that you add, such as `command(synthesis)`.
+4. Muse and Antigravity: a call goes through if the hook runs out of the time the harness gives it.
+5. DeepSeek Harness: the guard and approvals are claimed for its desktop app on macOS, on the release they were tested with (0.3.0-rc.4), with its default sandbox setting.
+6. OpenCode: the guard judges what the agent does. What you type after `!` or in a terminal is not checked. OpenCode also loads a plugin that a repository brings without asking you, and that plugin runs with your full rights.
+7. Muse, OpenCode and Antigravity: no approval code counts, because synthesis cannot be sure there that you gave the approval and not the agent or another program. The action stays held. Make it in Claude Code, Codex or DeepSeek Harness, or do it yourself.
+8. Claude Code: an idle chat can be woken once you have turned on messages between your Macs. Muse: synthesis can run Muse's own command to wake a chat, which has not been tried on a live one.
+9. The copies go to a private repository that you choose for each workspace, with secrets masked.
 
 ## What you get
 
@@ -53,13 +77,13 @@ to the plugin's files, so the plugin ships none to Codex: setup declares the fou
 in Codex's Settings > Hooks. Codex asks again only when a release changes one or an upgrade
 changes how Codex hashes one (Codex 0.173.0 began to hash the guard's `onFailure`). `synthesis
 doctor` reports an approval that has gone stale, and the release script names it as waiting on
-you.
+you. In DeepSeek Harness an adapter inside the app runs the hooks, and setup installs it only when you ask. In OpenCode a plugin runs them. In Antigravity they are one entry in its own `~/.gemini/config/hooks.json`. None of these three asks you to approve the hooks.
 
 | Event | What it does |
 |---|---|
-| SessionStart | States the local time; injects the active project's `PRIME-DIRECTIVE.md` and the current-state block of its `CONTEXT.md`, this session's autopilot run if it has one, one line of ritual state, and a count of unread board messages. Once a day it starts the check for a newer release in the background, never in the hook. Claude Code and Codex run it again after compacting the conversation, so the brief comes back on its own. In a home no runtime has been in, the plugin's session start installs one from the plugin folder; a plugin newer than the installed runtime it names once, with the command that installs it, since a session start never replaces a runtime. |
-| UserPromptSubmit | Reads your prompt for `approve <code>` (several codes may follow the word on its line) and grants each pending request it names, when the line is a plain approval: a question, a condition, a change or a quotation in its paragraph grants nothing. In Codex it counts only in a turn you began, not one a queued message, `codex exec` or an automation began. Delivers up to five unread board messages, and runs no turn for a board wake whose mail was read after it was queued. While GitHub has a release newer than the runtime, the first prompt you type each day has that chat offer you the update. |
-| PreToolUse | Checks shell commands and message, calendar, mail and sharing tool calls before they run (see below). If its config can't be read or a guard fails, the call is blocked, never waved through. |
+| SessionStart | States the local time; injects the active project's `PRIME-DIRECTIVE.md` and the current-state block of its `CONTEXT.md`, this session's autopilot run if it has one, one line of ritual state, and a count of unread board messages. Once a day it starts the check for a newer release in the background, never in the hook. Claude Code, Codex, DeepSeek Harness, OpenCode and Antigravity get it again after the conversation is compacted, so the brief comes back on its own. In a home no runtime has been in, the plugin's session start installs one from the plugin folder; a plugin newer than the installed runtime it names once, with the command that installs it, since a session start never replaces a runtime. |
+| UserPromptSubmit | Reads your prompt for `approve <code>` (several codes may follow the word on its line) and grants each pending request it names, when the line is a plain approval: a question, a condition, a change or a quotation in its paragraph grants nothing. In Codex it counts only in a turn you began, not one a queued message, `codex exec` or an automation began. A code counts in Claude Code, Codex and DeepSeek Harness; in Muse, OpenCode and Antigravity none does. Delivers up to five unread board messages, and runs no turn for a board wake whose mail was read after it was queued. While GitHub has a release newer than the runtime, the first prompt you type each day has that chat offer you the update, except in DeepSeek Harness and Antigravity, whose sandboxes refuse an install's writes. |
+| PreToolUse | Checks shell commands and message, calendar, mail and sharing tool calls before they run (see below). If its config can't be read or a guard fails, the call is blocked, never waved through. One gap is left: in Claude Code before 2.1.295, in Codex before 0.173.0, in Muse and in Antigravity, a call goes through when the hook runs out of the time the harness gives it. |
 | Stop | Sends the agent's final reply back once if it uses deferring language, quotes someone with words that appear nowhere in the session, or (when `reply_file_links` is set) names a file without a clickable absolute-path link. For an autopilot run, it asks the session to continue to the plan's next open item. An update offer the reply did not make goes to the next prompt you type. It fails open, since a turn-end check that fails closed would loop forever. |
 
 What PreToolUse holds is what is yours to decide. What it can't read never asks you: it runs, or, where it comes near
@@ -77,7 +101,7 @@ It holds:
   file changes, or the commit or remote branch of a push or deploy does, the request and any unused approval of it
   end the next time the agent makes the call, and the new request says what changed. To approve several calls at once, type the
   word once and the codes after it on the same line: `approve <code> <code>`. Only the UserPromptSubmit hook can grant
-  it, because it reads the prompt you typed, which the agent cannot write.
+  it, because it reads the prompt you typed, which the agent cannot write. Approving works in Claude Code, Codex and DeepSeek Harness. In Muse, OpenCode and Antigravity no code counts: the call stays held, and you make it in one of those three or do it yourself.
 - **Deploys** (`wrangler deploy`, `vercel --prod`, `netlify deploy --prod`,
   `firebase deploy`, `npm publish`, `twine upload`, `gh release create`, a push to the
   branch that a repository listed in `push_deploys` deploys from, a push or merge to one listed in
@@ -98,10 +122,9 @@ It holds:
   needs none.
 - **What runs before or instead of the agent's commands.** An agent's write to a shell's
   startup files (`~/.zshenv`, `~/.zshrc`, `~/.bash_profile` and the rest), Claude Code's
-  shell snapshots, or `claude`, `codex`, `muse` and `gh` wherever each resolves (and the
+  shell snapshots, or `claude`, `codex`, `muse`, `dsh`, `opencode`, `agy` and `gh` wherever each resolves (and the
   folders their installers keep them in) waits for your code the same way, as does an
-  installer told to change one of those programs. Reading, sourcing and running them, and
-  installing other tools, need none.
+  installer told to change one of those programs. Reading and sourcing them, and installing other tools, need none. Running them needs none either, except for a command that changes a harness's settings, plugins or sign-in, or starts a session outside the guard, and for `dsh`, where only its version and help run freely.
 - **Account routing.** Calendar, mail and sharing calls are checked against the account
   you configure for the workspace a session runs in, since an invitation sent from the
   wrong account cannot be unsent. Nothing is routed until you set `account_routing`.
@@ -133,8 +156,8 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 |---|---|
 | `synthesis use <project>` | Set this session's active project. |
 | `synthesis brief [project]` | Print the project's directive and current state, and any problems with its records. |
-| `synthesis resume <project>` | Pick up a project: directive, state, next actions, plan and warnings (a newer copy elsewhere, upstream changes, other sessions working there), then the project's latest prompts and replies from any harness. If the project differs from the session's own, it asks first; `--switch` switches after you agree. |
-| `synthesis sessions export\|sync\|list\|show\|recent\|search\|prompts` | Keep every harness's session transcripts in one form under `~/.synthesis/v5/sessions/<workspace>/`, secrets masked; copy each workspace's conversation and tool calls to its own sessions repo (`sync`, run by handoff and day-end); read them: a session in full, a cited record (`show <session> --seq <n>`), a project's latest conversation, or a search. `prompts --workspace <W> --records <folder>` lists what the person typed on a day that no record cites. `export --lost <session>` clears, on the person's approval, a transcript that was never copied and is gone. |
+| `synthesis resume <project>` | Pick up a project: directive, state, next actions, plan and warnings (a newer copy elsewhere, upstream changes, other sessions working there), then the project's latest prompts and replies from Claude Code, Codex and Muse. If the project differs from the session's own, it asks first; `--switch` switches after you agree. |
+| `synthesis sessions export\|sync\|list\|show\|recent\|search\|prompts` | Keep the session transcripts of Claude Code, Codex and Muse in one form under `~/.synthesis/v5/sessions/<workspace>/`, secrets masked; copy each workspace's conversation and tool calls to its own sessions repo (`sync`, run by handoff and day-end); read them: a session in full, a cited record (`show <session> --seq <n>`), a project's latest conversation, or a search. `prompts --workspace <W> --records <folder>` lists what the person typed on a day that no record cites. `export --lost <session>` clears, on the person's approval, a transcript that was never copied and is gone. |
 | `synthesis who` | List live sessions and their claims (`--all` includes stale ones). A session that holds a live `synthesis wait` is listed for the wait's whole bound, marked `waiting until HH:MM`. |
 | `synthesis claim <paths>` | Claim absolute paths or patterns before writing; a claim covers everything beneath what it names, unless that is an existing file. A refused claim names the holder. `--take` takes over a claim that has been quiet for 8 hours and tells its holder. |
 | `synthesis release [paths]` | Release some or all of this session's claims, committing the completed work under them (every hook running); `--hand-to <session\|project:id>` hands work in progress over uncommitted instead. |
@@ -160,12 +183,11 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 ## Install
 
 The installer targets macOS. It needs `git`, `python3` 3.9 or newer (the `/usr/bin/python3`
-that ships with macOS is enough) and at least one of the harnesses. On a Mac without
+that ships with macOS is enough) and at least one of Claude Code, Codex, Muse, OpenCode (2.7.0 or newer) and Antigravity (app 2.41.1 or newer). DeepSeek Harness has [a step of its own](#one-harness-at-a-time). On a Mac without
 Apple's Command Line Tools, which provide `git` and `python3`, the installer opens Apple's
 installer for them and carries on when it finishes. The Claude desktop app counts as a
 harness: setup finds the Claude Code it keeps, so a separate command-line install is not
-needed. With no harness on the Mac, setup stops before changing anything and says what to
-install.
+needed. With none of those five on the Mac, setup stops before changing anything and says what to install.
 
 Run onboarding from your usual macOS account. Its plugin, runtime and settings belong to
 that account. A dedicated account, firewall configuration and runner services apply only
@@ -181,8 +203,7 @@ curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skil
 On an update, it fetches the selected release and checks out that commit with a detached
 HEAD. Rerun onboarding to update. If you use that checkout for development, set
 `SYNTHESIS_SOURCE` to a separate empty folder and use that folder for subsequent updates.
-The onboarding skill's [setup.py](skills/synthesis-onboarding/scripts/setup.py) installs the plugin in
-every harness it finds, using each harness's own commands; sets the Codex settings it
+The onboarding skill's [setup.py](skills/synthesis-onboarding/scripts/setup.py) installs the plugin in every harness it finds except DeepSeek Harness, using the harness's own commands where it has them (OpenCode gets two linked plugins, and Antigravity an entry in its list of plugins and one in its hooks file); sets the Codex settings it
 needs; installs the runtime and links `~/.local/bin/synthesis` if that name is free;
 asks whether to turn on the commit check; on a fresh install asks two questions for a
 first config; and asks once whether to add a short compaction brief (what a summary keeps
@@ -215,14 +236,19 @@ git clone --branch stable https://github.com/synthesisengineering/synthesis-skil
 python3 ~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py plugin --clients codex
 ```
 
-`--clients` takes `claude`, `codex`, `muse` or a comma-separated list. The step installs
-the plugin with that harness's own commands, installs the runtime, links the `synthesis`
+`--clients` takes `claude`, `codex`, `muse`, `opencode`, `antigravity` or a comma-separated list. The step installs the plugin in each, installs the runtime, links the `synthesis`
 command, and for Codex declares the four hooks in `~/.codex/hooks.json`, the only copy of
 them Codex runs, sets `[features] hooks = true`, raises
 `project_doc_max_bytes` to at least 98,304 and lets the sandbox write the synthesis board
 and outbox (`~/.synthesis/v5/board` and `~/.synthesis/v5/outbox`) and the other places where
 a session keeps its own records (through a permissions profile) in `~/.codex/config.toml`,
 after a backup.
+
+DeepSeek Harness has its own step. Ask a chat in Claude Code or Codex to run it, since it waits for an approval that you type in that chat, and nothing changes before then:
+
+```bash
+python3 ~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py dsh
+```
 
 These are the native commands it runs, if you would rather type them yourself:
 
@@ -236,8 +262,8 @@ codex plugin marketplace add synthesisengineering/synthesis-skills --ref stable
 codex plugin add synthesis-skills@synthesis-engineering
 ```
 
-Muse installs from a local bundle that setup builds, so it has no standalone command.
-The native commands give you the skills and the hooks, but not the Codex settings or the
+Muse, DeepSeek Harness, OpenCode and Antigravity install from files that setup writes, so they have no standalone command.
+The native commands give you the skills, and in Claude Code the hooks too, but not the Codex settings or the
 `~/.local/bin/synthesis` link. In Claude Code the SessionStart hook installs the runtime
 from the plugin folder the first time it runs; the command is then at
 `~/.synthesis/v5/bin/synthesis`.
@@ -248,7 +274,7 @@ from the plugin folder the first time it runs; the command is then at
    conversation you were in.
 2. Approve the hooks where the harness asks: in Codex's Settings > Hooks (`/hooks` in its
    terminal), trust the four synthesis hooks setup declared in `~/.codex/hooks.json`; in Muse
-   run `muse plugins approve synthesis-skills`. Setup never approves them for you.
+   run `muse plugins approve synthesis-skills`. Setup never approves them for you. The other four ask for no approval of the hooks.
 3. Run `synthesis doctor`. It prints one line per check and names any hook still
    waiting for approval.
 
@@ -290,7 +316,7 @@ moved to and what changed, with the step to refresh any skill text it loaded ear
 `python3 ~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py uninstall --dry-run`
 to see what would go, then again without `--dry-run`. It removes the plugin from each
 harness, restores your previous `core.hooksPath`, removes the unedited files the install
-wrote, and keeps your config and the board.
+wrote, and keeps your config and the board. While DeepSeek Harness holds synthesis's adapter, uninstall stops; remove the adapter first with `setup.py dsh --remove`.
 
 `install.sh` remains only so older links keep working; it runs `onboard.sh`.
 
@@ -303,7 +329,7 @@ deploys for your approval and refuse destructive commands, and the runtime they 
 `synthesis` command, the board and the rituals' records. Picking collections leaves out skills,
 never the guard.
 
-Setup installs them in every harness it finds, each with its own commands:
+Setup installs them in every harness it finds except DeepSeek Harness, which takes the whole set:
 
 ```bash
 # A whole Mac with the writing skills alone: the writing collection, the core and the guard
@@ -404,7 +430,7 @@ eleven foundational skills (agent-conformance, anti-shortcuts, autopilot, checkp
 code-planning, context-lifecycle, grounding-discipline, implementation-integrity,
 project-management, skill-router and thinking-framework) load the same way; the rest
 are reached through `synthesis-skill-router` or by name as `$synthesis-<name>`, which
-keeps Codex's skill catalog within its budget.
+keeps Codex's skill catalog within its budget. In OpenCode and Antigravity the model sees every skill's description and loads the one a request needs.
 
 ### Projects and sessions
 
@@ -513,7 +539,7 @@ keeps Codex's skill catalog within its budget.
 | Skill | What it does |
 |---|---|
 | [synthesis-onboarding](skills/synthesis-onboarding/SKILL.md) | Install synthesis on a Mac, bring a workspace onto a new Mac, enroll in an organization, update or uninstall. |
-| [synthesis-agent-conformance](skills/synthesis-agent-conformance/SKILL.md) | Audit that synthesis behaves the same in Claude Code, Codex and Muse: installed parity, hooks, instruction adapters, handoff. |
+| [synthesis-agent-conformance](skills/synthesis-agent-conformance/SKILL.md) | Audit synthesis in Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity: installed parity, hooks, instruction adapters, handoff. |
 | [synthesis-skills-manager](skills/synthesis-skills-manager/SKILL.md) | Release this plugin and keep installs true to source. |
 | [synthesis-skill-router](skills/synthesis-skill-router/SKILL.md) | Route a request to the right synthesis skill while keeping specialist metadata out of Codex's prompt. |
 | [synthesis-machine-sync](skills/synthesis-machine-sync/SKILL.md) | Move work and messages between Macs, and set up or retire a Mac. |

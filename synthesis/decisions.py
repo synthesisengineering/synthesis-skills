@@ -214,7 +214,7 @@ def _proposal(reference, cwd, session):
     """The action a chat prepared, read as the hook reads it for a review or a withdrawal: that chat's own, in its folder."""
     from synthesis import guards
     sid = str(session.get("session_id") or "")
-    if approvals.CALL or not sid or approvals._muse(session):
+    if approvals.CALL or not sid or approvals.shut(session):
         raise ValueError("a preview needs the original chat in a harness that can approve")
     staged = approvals.staged_send(reference, sid)
     if staged["kind"] != "tool-preview" or staged["subject"]["cwd"] != os.path.realpath(cwd):
@@ -238,7 +238,7 @@ def withdraw(reference, config, cwd, session):
     nothing, grants nothing and shows no code."""
     from synthesis import guards
     sid, keys, blocked = str(session.get("session_id") or ""), None, approvals.unreadable()
-    if approvals.CALL or not sid or not approvals.IN_HOOK or approvals._muse(session) or paths.harness(session) == "dsh":
+    if approvals.CALL or not sid or not approvals.IN_HOOK or approvals.shut(session) or paths.harness(session) == "dsh":
         raise ValueError("a withdrawal needs the original chat in a harness that can preview")
     if blocked:
         raise ValueError(f"what waits cannot be read ({blocked})")

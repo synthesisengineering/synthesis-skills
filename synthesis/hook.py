@@ -1,4 +1,5 @@
-"""Hook entry point for every harness: `python3 -S <plugin>/synthesis/hook.py <event> [<its plugin folder, at session start>]`.
+"""Hook entry point for every harness: `python3 -S <plugin>/synthesis/hook.py <event> [<its plugin folder, at session start>]
+[--from <harness>]`. With `--from`, the harness's own module puts its event in Claude Code's shape and the answer back in its own.
 
 session-start: register the session and re-inject the active project's brief
 (also after compaction, R1.2). user-prompt-submit: grant typed approvals, deliver
@@ -31,15 +32,28 @@ def _defuse(text):
     return re.sub(r"(?i)\b(approve|reject|withdraw)\s+(\d[0-9a-f]{5})\b", r"\1 code \2", text)
 
 
-def _emit(event, context="", deny="", message=""):
-    context, deny = _defuse(context), _defuse(deny)
-    if deny:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": deny}}))
-    elif context:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context},
-                          **({"systemMessage": _defuse(message)} if message else {})}))
+ASKED = []  # with `--from`, until the answer is out: the harness's module, the event and its payload as the harness sent it
+BRIEF = []  # the brief of a chat whose harness tells of a resume or a compaction only now: it goes ahead of what this event brings
+
+
+def _say(out):
+    """Print the one answer to an event, in the shape of the harness that asked."""
+    if ASKED:
+        module, event, raw = ASKED
+        ASKED.clear()
+        out = module.answer(event, out, raw)
+    print(json.dumps(out), flush=True)
     return 0
+
+
+def _emit(event, context="", deny="", message=""):
+    context, deny = _defuse("\n\n".join(filter(None, [*BRIEF, context]))), _defuse(deny)
+    BRIEF.clear()
+    if deny:
+        return _say({"hookSpecificOutput": {
+            "hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": deny}})
+    return _say({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context},
+                 **({"systemMessage": _defuse(message)} if message else {})}) if context else 0
 
 
 def _newer_plugin_note(plugin: str) -> str:
@@ -96,11 +110,17 @@ def _upgrade_note(session_id, me) -> str:
 
 
 def session_start(payload, plugin=""):
+    context, newer = _brief(payload, plugin)
+    return _emit("SessionStart", context=context, message=newer)
+
+
+def _brief(payload, plugin="") -> tuple:
+    """(what a chat is told at its start, the part of it that the person is shown)."""
     from synthesis import autopilot, board, paths, project
 
     session_id = paths.session_id(payload)
     if not session_id:
-        return 0
+        return "", ""
     known = board.load(session_id)
     session = board.touched(session_id, harness=paths.harness(payload), cwd=payload.get("cwd") or None,
                             briefed=known.project if known else "")
@@ -163,7 +183,8 @@ def session_start(payload, plugin=""):
     if session.harness == "claude-code":
         from synthesis import sandbox
         notes += [n for n in [sandbox.leaving_note()] if n]
-    if session.harness != "muse":  # a DeepSeek chat, bound or not, is told to ask with the guard's hold alone (C9)
+    from synthesis import approvals
+    if not approvals.shut(payload):  # a DeepSeek chat, bound or not, is told to ask with the guard's hold alone (C9)
         from synthesis import decisions
         notes.append(decisions.DSH_GUIDE if session.harness == "dsh" else decisions.GUIDE)
     newer = _newer_plugin_note(plugin)
@@ -172,7 +193,7 @@ def session_start(payload, plugin=""):
         update.look()
     except Exception:
         pass  # a check must never cost a session its start
-    return _emit("SessionStart", context="\n\n".join(notes + ([newer] if newer else [])), message=newer)
+    return "\n\n".join(notes + ([newer] if newer else [])), newer
 
 
 HARNESSES = {"codex hook trust": "Codex", "muse hook approval": "Muse"}
@@ -307,9 +328,9 @@ def _elsewhere_note(session_id: str, codes) -> str:
 def _sits_here(harness: str, record: str, turn: str) -> bool:
     """Whether a person is at the chat a prompt came to, to be offered an update (A88): Codex names what began the turn, and
     starts most threads for itself; Claude Code says how it was started, and `claude -p` and the SDKs have nobody to ask. A
-    DeepSeek chat is left out: its sandbox refuses an install's writes."""
+    DeepSeek chat and an Antigravity one are left out: their sandboxes refuse an install's writes."""
     from synthesis import approvals
-    return harness == "muse" or (harness == "codex" and approvals.began(record, turn) in approvals.TYPED_TURNS) or (
+    return harness in ("muse", "opencode") or (harness == "codex" and approvals.began(record, turn) in approvals.TYPED_TURNS) or (
         harness == "claude-code" and not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"))
 
 
@@ -327,7 +348,7 @@ def user_prompt_submit(payload):
         prompt, shut = dsh.typed_text(payload.get("messages")), dsh.uncounted(payload)
     approvals.remember(paths.session_id(payload), str(payload.get("transcript_path") or ""))  # where the CLI finds it later
     waiting, harness, record = set(approvals.pending()), paths.harness(payload), approvals.transcript(payload)
-    shut = MUSE if approvals._muse(payload) else shut  # where a typed code grants nothing, and why
+    shut = approvals.shut(payload) or shut  # where a typed code grants nothing, and why
     told = approvals.keep_tellings(waiting)  # when each chat told the principal of its ask, kept with it before any answer counts
     codex = harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
     explanations = []
@@ -380,9 +401,9 @@ def user_prompt_submit(payload):
         wakes = prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
         idle = WOKEN if woke else finish.idle(prompt) if wakes else ""  # its mail was read after it was queued (A91), or its run waits for him
         if idle and not unread and not notes:
-            print(json.dumps({"decision": "block", "reason": idle, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                              "additionalContext": idle + " Answer this prompt in one short line and run nothing."}}))
-            return 0
+            told = "\n\n".join([*BRIEF, idle + " Answer this prompt in one short line and run nothing."])
+            BRIEF.clear()
+            return _say({"decision": "block", "reason": idle, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": told}})
         if me:
             with contextlib.suppress(OSError):  # a board that takes no write costs a prompt nothing; a session's start names it
                 board.touch(session_id, prompted=time.time())  # a turn begins: a wake queued from now on waits behind it
@@ -497,7 +518,7 @@ def pre_tool_use(payload, began=None):
             else:  # a file tool is judged without the config it cannot read: the folders and settings it guards need none (22.20),
                 # the other Claude folders those the last config read in full named, and each ~/.claude* (`paths.homes_unread`)
                 try:
-                    reason = guards.check(tool, tool_input, config, cwd=str(payload.get("cwd") or "") or None, session=payload)
+                    reason = _noted(payload, "held") or guards.check(tool, tool_input, config, cwd=str(payload.get("cwd") or "") or None, session=payload)
                     if not reason and (tool.startswith(guards.BROWSER) or
                                        tool == "Bash" and "synthesis tabs" in str(tool_input.get("command", ""))):
                         try:
@@ -510,17 +531,14 @@ def pre_tool_use(payload, began=None):
                     reason = f"synthesis guard failed ({type(exc).__name__}: {exc}); blocked rather than allowed"
                 if reason and guards.ASKS_CODE.search(reason):
                     harness, turn = paths.harness(payload), str(payload.get("turn_id") or "")
-                    if approvals._muse(payload):
-                        reason += f"\n\nThis is a Muse session: {MUSE}"
-                    else:
-                        reminder = (" Ask once with both typed choices, approve and reject followed by the same code. "
-                                    "Explain both consequences and recommend a choice with a reason. No buttons."
-                                    + DSH_HOLD * (harness == "dsh"))
-                        before_time, split, deadline = reason.rpartition(" Reply by ")
-                        if not reason.startswith("Preview only."):
-                            reason = before_time + reminder + split + deadline if split else reason + reminder
-                        if (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
-                            reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
+                    reminder = (" Ask once with both typed choices, approve and reject followed by the same code. "
+                                "Explain both consequences and recommend a choice with a reason. No buttons."
+                                + DSH_HOLD * (harness == "dsh"))
+                    before_time, split, deadline = reason.rpartition(" Reply by ")
+                    if not reason.startswith("Preview only."):
+                        reason = before_time + reminder + split + deadline if split else reason + reminder
+                    if (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
+                        reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
         except _Late:
             reason = late
         finally:
@@ -540,6 +558,12 @@ def pre_tool_use(payload, began=None):
     except Exception as exc:  # a record that cannot be written holds the call, and the answer still goes out
         reason = reason or f"synthesis guard could not record this call ({type(exc).__name__}: {exc}); blocked rather than allowed"
     return _emit("PreToolUse", deny=reason or "", context=tab_note) if reason or tab_note else 0
+
+
+def _noted(payload, what: str) -> str:
+    """What the harness's own module says beside the event: why it is `held` whatever the guard would say, or why the `brief` is due."""
+    from synthesis import paths
+    return str(next((payload[h][what] for h in paths.TRANSLATED if isinstance(payload.get(h), dict) and payload[h].get(what)), ""))
 
 
 def _astray(payload) -> str:
@@ -633,7 +657,7 @@ def stop(payload):
     if visible:
         result["systemMessage"] = _defuse(visible)
     if result:
-        print(json.dumps(result), flush=True)
+        _say(result)
     if blockers and not reason:
         try:
             assignments.reported(paths.session_id(payload), blockers)
@@ -642,9 +666,6 @@ def stop(payload):
     return 0
 
 
-MUSE = ("Muse sessions get no approval until Muse's sandbox is shown to keep its shells out of the sealed approvals folder "
-        "(the principal's ruling of 2026-11-15), so a code typed here grants nothing. Make this call in a Claude Code or "
-        "Codex session instead, where the principal can approve it.")
 DSH_HOLD = (" In this DeepSeek chat, make this hold your reply now, as it stands: the exact command or message it holds, the "
             "code, both typed choices and the deadline. Run no command before it, `synthesis approvals prepare` included: "
             "DeepSeek's sandbox refuses the write it makes, and this hold is already the ask.")
@@ -728,6 +749,19 @@ def idle(payload) -> int:
         return 0
 
 
+def _translated(argv, payload):
+    """(the arguments without `--from <harness>`, the event as Claude Code would send it, or None where it asks nothing)."""
+    at = argv.index("--from")
+    name, rest = argv[at + 1], argv[:at] + argv[at + 2:]
+    from synthesis import paths
+    if name not in paths.TRANSLATED:
+        raise SystemExit(f"synthesis has no adapter for {name}")
+    import importlib
+    module = importlib.import_module(f"synthesis.{name}")
+    ASKED[:] = [module, rest[1], payload]
+    return rest, module.payload(rest[1], payload)
+
+
 def main(argv):
     event = argv[1] if len(argv) > 1 else ""
     if os.environ.get("SYNTHESIS_JUDGE_RUN") and event in ("session-start", "user-prompt-submit", "stop", "idle"):
@@ -736,6 +770,10 @@ def main(argv):
         payload = json.loads(sys.stdin.read() or "{}")
     except json.JSONDecodeError:
         payload = {}
+    if "--from" in argv:
+        argv, payload = _translated(argv, payload)
+        if payload is None:
+            return _say({})
     if event == "idle":
         return idle(payload)
     if event == "session-start":
@@ -765,7 +803,14 @@ def main(argv):
                "pre-tool-use": pre_tool_use, "stop": stop}.get(event)
     if not handler:
         return 0
-    code = handler(payload, argv[2] if len(argv) > 2 else "") if event == "session-start" else handler(payload)
+    due = _noted(payload, "brief")
+    if due:
+        BRIEF.append(_brief({**payload, "source": due})[0])
+    code = handler(payload, argv[2] if len(argv) > 2 else "") if event == "session-start" else handler(payload) if not due or "prompt" in payload else 0
+    if BRIEF:
+        _emit("UserPromptSubmit")
+    if ASKED:  # nothing to say, which some harnesses take only as an answer of their own
+        _say({})
     sys.stdout.flush()  # the answer is out before anything else is looked at: a harness may stop a hook that runs late
     _ran(payload, event.replace("-", "_"))  # once it has answered: a handler that fails has not shown that it runs
     _asked_wakes()

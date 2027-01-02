@@ -2,8 +2,7 @@
 
 Open-source requirements for `synthesis-project-resume` and its
 companion surface in synthesis-console. The problem: one principal,
-several computers, several agentic harnesses per computer (Claude
-Code, Codex, Muse, and more coming). Any project must start or resume
+several computers, several agentic harnesses per computer (Claude Code, Codex, Muse, DeepSeek Harness, OpenCode, Google Antigravity). Any project must start or resume
 in any harness on any machine with full context, safely. v5 delivers
 R1 to R8 and R10 through `synthesis resume` and the procedure in
 SKILL.md; R9 retired with format versions.

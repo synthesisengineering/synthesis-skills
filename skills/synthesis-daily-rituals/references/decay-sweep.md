@@ -231,7 +231,7 @@ Fixtures cover an old tag due today, an unresolved tag older than fourteen days,
 future tags, invalid dates, unrelated files and quoted examples. Additional
 tests cover carry-forward deduplication, reasoned re-dating, later resolution,
 distinct obligations with matching titles, missing/unreadable sources, symlink
-boundaries and invalid timestamps. The same helper and tests serve both clients.
+boundaries and invalid timestamps. The same helper and tests serve every harness.
 `tests/test_critical_deadlines.py` covers the critical view, the alerts and the ritual record,
 and replays the window of 2026-11-06 day by day. `tests/test_seat_tasks.py` covers the four reads above and the
 commitment check.

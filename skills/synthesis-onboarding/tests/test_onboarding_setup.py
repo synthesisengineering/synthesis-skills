@@ -812,7 +812,7 @@ def test_with_no_harness_setup_stops_before_changing_anything(monkeypatch, capsy
     before = home_tree()
     assert setup.main(["all", "--no-input"]) == 1
     out = capsys.readouterr().out
-    assert out.startswith("stopped: no Claude Code, Codex or Muse on this Mac") and "claude.com/download" in out
+    assert out.startswith("stopped: no Claude Code, Codex, Muse, OpenCode or Antigravity on this Mac") and "claude.com/download" in out
     assert setup.RESTART not in out
     assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 1
     assert capsys.readouterr().out.startswith("stopped: no Codex on this Mac")

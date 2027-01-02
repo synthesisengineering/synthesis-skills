@@ -2,7 +2,7 @@
 and optionally a workspace's repositories or an organization's configuration.
 
     python3 setup.py                     # interactive: everything, asking what it cannot detect
-    python3 setup.py plugin [--clients claude,codex,muse] [--ref stable|main|vX.Y.Z]
+    python3 setup.py plugin [--clients claude,codex,muse,opencode,antigravity] [--ref stable|main|vX.Y.Z]
     python3 setup.py plugin --collections writing[,engineering]   # those collections, the core and its guard; again adds
     python3 setup.py workspace [--kb URL|PATH] [--workspace NAME]   # new Mac: clone repos.yaml
     python3 setup.py org --org-repo URL [--personal-source PATH]
@@ -53,8 +53,10 @@ HOOKS_BEGIN, HOOKS_END = "# synthesis-setup:begin hooks-feature", "# synthesis-s
 BOARD_BEGIN, BOARD_END = "# synthesis-setup:begin board-writable", "# synthesis-setup:end board-writable"
 PROFILE = "synthesis"  # the Codex permissions profile setup writes: the one in use, plus the board and the outbox
 OWNED_BUNDLE_ROOTS = (Path.home() / ".cache" / "synthesis" / "muse-bundle",)
-RESTART = ("Now quit and reopen Claude Code, Codex and Muse (you can resume your conversation): "
-           "a restart is what loads new skills and hooks.")
+NAMES = {"claude": "Claude Code", "codex": "Codex", "muse": "Muse", "opencode": "OpenCode", "antigravity": "Antigravity"}
+FOLDERS = ("opencode", "antigravity")  # they load the plugin from a folder their settings name (folders.py), with no command of theirs
+RESTART = ("Now quit and reopen each of these apps that you use, Claude Code, Codex, Muse, OpenCode and Antigravity (you can "
+           "resume your conversation): a restart is what loads new skills and hooks.")
 SEEN = {}  # {harness: {plugin: entry}} of the collections the last listing of the whole set there showed beside it (C8)
 STARTER = "synthesis-skills-starter"  # the plugin directory's starter edition (C11), as its list's manifest names it
 DIRECTORY_LIST = "skills/synthesis-skills-manager/assets/directory-package.json"
@@ -154,6 +156,9 @@ def plugin_entry(client: str, binary: str):
     listings show of the collections is kept in SEEN, for the guard runs once in a harness (C8)."""
     if client == "muse":
         return muse_record(binary)
+    if client in FOLDERS:
+        import folders
+        return folders.MODULES[client].installed()
     # Codex is asked for the plugin's own marketplace first: its whole listing fetches the remote catalog again when
     # its copy is old (52 s on 2026-11-13), and an update, which is every release, need not wait on that. What the
     # marketplace does not show, and a build that does not know the option, are asked of the whole listing, with
@@ -215,11 +220,15 @@ def check_codex_pin(ref: str, collections: bool) -> None:
                              "Review the preview, then remove --dry-run to apply it.")
 
 
-def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO, dry_run: bool = False) -> str:
+def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO, dry_run: bool = False, at: str = "HEAD", chosen=None) -> str:
     """Install or update the plugin. Without an explicit ref an existing marketplace keeps its
-    ref, so an update never downgrades an install that follows a newer channel."""
+    ref, so an update never downgrades an install that follows a newer channel. Muse and the apps in FOLDERS take their
+    copy from `source` as it stands `at` a commit, and the latter with the `chosen` collections alone, where any are."""
     if client == "muse":
-        return install_muse(binary, source, dry_run=dry_run)
+        return install_muse(binary, source, at, dry_run)
+    if client in FOLDERS:
+        import folders
+        return folders.put(client, binary, source, at, dry_run, chosen)
     SEEN.pop(client, None)  # what this listing shows, never an earlier one's
     entry, current = plugin_entry(client, binary), configured_ref(client)
     target = ref or (current if entry else "stable")
@@ -279,13 +288,13 @@ def no_second_guard(client: str) -> None:
                          f"`setup.py plugin --collections {','.join(held) or 'core'}`, or remove them first")
 
 
-def held_skills(collections) -> set:
+def held_skills(collections, source: Path = REPO) -> set:
     """The skills an install from this source holds: every one for the whole set (None), or the core's and those of
     the collections named."""
     build = collections_builder()
-    spec, names = build.read_spec(REPO), set()
+    spec, names = build.read_spec(source), set()
     waiting, keep = spec.get("awaiting_room") or {}, None if collections is None else {spec["core"], *collections}
-    for page in (REPO / "skills").glob("*/SKILL.md"):
+    for page in (source / "skills").glob("*/SKILL.md"):
         name = page.parent.name
         homes = build.category(page.read_text("utf-8", "replace")) + ([waiting[name]] if name in waiting else [])
         if keep is None or keep & set(homes):
@@ -592,7 +601,7 @@ def _restore(path: Path, copy) -> None:
         target.unlink(missing_ok=True)
 
 
-def _write_all(writes: list, then=None) -> None:
+def _write_all(writes: list, then=None, what: str = "codex hooks") -> None:
     """Make each (path, text or None, backup name, text read before) in order, then call `then`. When any of it fails,
     every file written is put back and SetupError raised, so no stop midway leaves the files half changed (review round
     1 of 5.21.0)."""
@@ -605,7 +614,7 @@ def _write_all(writes: list, then=None) -> None:
     except (OSError, SetupError) as exc:
         for path, copy in reversed(done):
             _restore(path, copy)
-        raise SetupError(f"codex hooks: {exc}; each file setup had written was put back") from None
+        raise SetupError(f"{what}: {exc}; each file setup had written was put back") from None
 
 
 def _toml_problem(text: str) -> str:
@@ -1653,7 +1662,7 @@ def workspace_archive(paths: list) -> Path:
 
 def no_harness(clients: list) -> str:
     """Said before anything changes: a runtime that no harness uses helps no one (2026-10-30)."""
-    names = [{"claude": "Claude Code", "codex": "Codex", "muse": "Muse"}[c] for c in clients]
+    names = [NAMES[c] for c in clients]
     listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
     return (f"no {listed} on this Mac, so there is nothing to install into yet. Install one (the Claude desktop app, "
             "https://claude.com/download, includes Claude Code), then run this command again.")
@@ -1694,9 +1703,10 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, collections=None) -> t
             lines.append(f"{client}: not found on this Mac; skipped")
             continue
         if not dry_run:  # the harness's own commands fetch the plugin: up to a minute with nothing printed
-            print(f"{client}: installing {'the synthesis collections' if collections else PLUGIN} with {binary} ...", flush=True)
-        installed = _step(lines, (lambda: install_collections(client, binary, spec, chosen, built[2], dry_run)) if collections
-                          else (lambda: [install_plugin(client, binary, ref, dry_run=dry_run)]))
+            print(f"{client}: installing {'the synthesis collections' if collections else PLUGIN}"
+                  f"{'' if client in FOLDERS else f' with {binary}'} ...", flush=True)
+        installed = _step(lines, (lambda: install_collections(client, binary, spec, chosen, built[2], dry_run)) if collections and client not in FOLDERS
+                          else (lambda: [install_plugin(client, binary, ref, dry_run=dry_run, chosen=chosen if collections else None)]))
         declared = not (installed and client == "codex") or _step(lines, lambda: _installed_codex_hooks(binary, ref, dry_run, bool(collections)))
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])
@@ -2020,7 +2030,7 @@ def client_selection(value: str) -> list:
     if any(name not in doctor.HARNESSES for name in clients):
         hint = " For DeepSeek, use setup.py dsh or the release option --dsh." if any(
             name in ("dsh", "deepseek") for name in clients) else ""
-        raise argparse.ArgumentTypeError("choose claude, codex or muse, separated by commas." + hint)
+        raise argparse.ArgumentTypeError(f"choose from {', '.join(doctor.HARNESSES)}, separated by commas." + hint)
     return list(dict.fromkeys(clients))
 
 
@@ -2029,7 +2039,7 @@ def main(argv=None) -> int:
     parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh",
                                                                     "codex-hooks", "sandbox-pilot", "macs"))
     parser.add_argument("--start", action="store_true", help="sandbox-pilot: check this terminal and start Claude Code here")
-    parser.add_argument("--clients", type=client_selection, help="default claude,codex,muse (or what the organization asks for)")
+    parser.add_argument("--clients", type=client_selection, help=f"default {','.join(doctor.HARNESSES)} (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
     parser.add_argument("--git-hooks", action="store_true", help="run the commit check for every repository")
     parser.add_argument("--kb", default="", help="knowledge repository URL or path (new Mac)")
@@ -2117,7 +2127,7 @@ def main(argv=None) -> int:
             say((unregister_macs(args.dry_run) or ["macs: this Mac carries nothing, so nothing to remove"]) if args.remove else register_macs(
                 args.name, args.through, not args.no_launchctl, args.dry_run))
         if args.command == "sandbox":
-            say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run, seal=True)
+            say(stage_sandbox([c for c in clients if c in sandbox.LABELS and doctor.find_client(c)], args.dry_run, seal=True)
                 or ["sandbox: no Claude Code or Codex on this Mac, so nothing to stage"])
         if args.command in ("all", "plugin"):
             if not any(doctor.find_client(client) for client in clients):
@@ -2144,7 +2154,7 @@ def main(argv=None) -> int:
                     raise
             plugin_lines, failed = setup_plugins(clients, args.ref, args.dry_run, collections)
             say(plugin_lines)
-            say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run))
+            say(stage_sandbox([c for c in clients if c in sandbox.LABELS and doctor.find_client(c)], args.dry_run))
             if args.dry_run:
                 say([f"runtime: would install it from {REPO} into {install._home()}" + (", with the commit check in every "
                      "repository" if args.git_hooks else "") + (f"; would link day-end ({args.day_end})" if args.day_end else "")
@@ -2215,9 +2225,13 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
         print(f"{exc}\nstopped: nothing was removed, and the runtime stays")
         return 1
     lines = []
-    guarded = []  # harnesses that may still hold a guard, whose hooks run the runtime: it stays (review round 1 of C8, N6)
-    for client in clients:
+    guarded = [c for c in FOLDERS if c not in clients and plugin_entry(c, "")]  # harnesses that may still hold a guard, whose
+    for client in clients:                                     # hooks run the runtime: it stays (review round 1 of C8, N6)
         binary = doctor.find_client(client)
+        if client in FOLDERS:
+            import folders
+            guarded += [] if _step(lines, lambda: folders.take(client, binary, dry_run)) else [client]
+            continue
         try:
             entry = plugin_entry(client, binary) if binary else None
         except SetupError as exc:  # a list that cannot be read may hold the whole set or the core
@@ -2243,7 +2257,7 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
             guarded.append(client)
     if guarded:
         print("\n".join(lines + [f"stopped: the runtime stays, since what {', '.join(guarded)} {'holds' if len(guarded) == 1 else 'hold'} "
-                                 "could not all be read or taken out, and a guard left there runs it: without it, every call "
+                                 "was not all read and taken out, and a guard left there runs it: without it, every call "
                                  "there would be held; mend that, then run uninstall again"]))
         return 1
     try:  # clients have finished with the shared files; read the current declarations before removing setup's own

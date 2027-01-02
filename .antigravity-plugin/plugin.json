@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "synthesis-skills",
+  "displayName": "Synthesis Skills",
+  "version": "5.87.0",
+  "description": "Synthesis Engineering workflows for durable human-agent work in Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity.",
+  "author": {
+    "name": "Synthesis Engineering",
+    "url": "https://synthesiswork.org/engineering/"
+  },
+  "homepage": "https://synthesiswork.org/engineering/",
+  "repository": "https://github.com/synthesisengineering/synthesis-skills",
+  "license": "Apache-2.0 AND CC0-1.0",
+  "keywords": [
+    "agent-skills",
+    "project-management",
+    "software-engineering",
+    "writing",
+    "cross-agent"
+  ],
+  "suggestedPrompts": [
+    "Resume a synthesis project from its durable context.",
+    "Audit this work with synthesis implementation integrity.",
+    "Check that synthesis works in each harness on this Mac."
+  ],
+  "logo": "assets/synthesis-skills.svg"
+}

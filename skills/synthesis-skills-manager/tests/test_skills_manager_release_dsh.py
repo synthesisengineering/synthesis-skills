@@ -113,7 +113,7 @@ def test_explicit_client_selection_stops_before_release_preflight(selection, act
 
 
 @pytest.mark.parametrize("selection,expected", [
-    ([], ["claude", "codex", "muse"]),
+    ([], ["claude", "codex", "muse", "opencode", "antigravity"]),
     (["--clients", ""], []),
     (["--clients", "muse, codex,muse"], ["muse", "codex"]),
     (["--clients", "claude"], ["claude"]),

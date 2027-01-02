@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.4"
+  version: "2.0.5"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -50,7 +50,7 @@ workspace <name>.
 
 Harnesses that load synthesis skills invoke it by name (Codex:
 `$synthesis-project-resume`). Otherwise locate `synthesis-project-resume/SKILL.md`
-in the Claude, Codex and Muse plugin caches, then `~/.claude/skills` and
+in the Claude, Codex and Muse plugin caches or `~/.synthesis/v5/install/harness-plugins/synthesis-skills/skills`, then `~/.claude/skills` and
 `~/.agents/skills`, read it and follow it; if no copy exists, say to install
 synthesis-skills. The workspace's knowledge repo is `ai-knowledge-{workspace}`
 (exact match first), else the one `ai-knowledge-{workspace}-*` folder under

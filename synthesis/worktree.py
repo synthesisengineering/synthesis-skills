@@ -284,7 +284,7 @@ def create(repo: str, path: str, branch: str, ref: str | None = None, *, session
     before = board.load(session_id)
     already_held = before is not None and claim in before.claims
     try:
-        board.claim(session_id, [claim], take_stale=take, harness=paths.harness(), root=paths.codex_root(session_id))
+        board.claim(session_id, [claim], take_stale=take, harness=paths.harness(), root=paths.root_session(session_id))
     except board.ClaimConflict as exc:
         raise Refused(f"{exc}; no worktree was created") from None
     add = [target, branch] if exists else ["-b", branch, target, start]
@@ -351,7 +351,7 @@ def retire(path: str, *, session_id: str = "", delete_remote: bool = False) -> s
         cwd = ""
     if cwd and paths.inside(cwd, target):
         raise Refused(f"the current directory {cwd} is inside {target}; leave it first")
-    holders = board.holders(target + "/**", exclude=session_id, root=paths.codex_root(session_id))
+    holders = board.holders(target + "/**", exclude=session_id, root=paths.root_session(session_id))
     if holders:
         h = holders[0]
         raise Refused(f"{target} is inside a claim held by {h.session} ({h.project or '-'}: {h.goal or 'no goal'})")

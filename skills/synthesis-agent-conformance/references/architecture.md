@@ -17,7 +17,7 @@ its v5 form.
 
 | Behavior | Canonical owner | Deployment examples |
 |----------|-----------------|---------------------|
-| Public methodology and scripts | public skill repository | Claude/Codex plugin caches |
+| Public methodology and scripts | public skill repository | each harness's installed copy of the plugin |
 | Personal behavior and machine policy | private skill/config repository | user instructions, hooks, private skill directories |
 | Project status and history | appropriate AI-knowledge repository | local clone on each machine |
 | Repo operating instructions | tracked `AGENTS.md` | Claude import adapter and Codex native discovery |
@@ -26,7 +26,7 @@ its v5 form.
 Generated or installed files must name their source. Do not edit them directly.
 
 Muse is the third harness: it installs the same plugin from a local bundle and reads the
-same skills; its hooks run through `.muse-plugin/hooks/`.
+same skills; its hooks run through `.muse-plugin/hooks/`. DeepSeek Harness, OpenCode and Google Antigravity carry the same skills in files that setup writes. Their hooks run through `.dsh-plugin/`, through `synthesis/adapters/opencode/guard/`, and through one entry in Antigravity's own `hooks.json`.
 
 ## 2. Instruction discovery
 

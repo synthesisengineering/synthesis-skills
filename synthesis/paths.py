@@ -47,6 +47,12 @@ def install_dir() -> Path:
     return home() / "install"
 
 
+def plugin_copy() -> Path:
+    """The release's files for the harnesses that load a plugin from a folder and have no command that updates one: OpenCode
+    and Antigravity. Setup writes it, in the sealed folder, since what is in it runs in them as the person."""
+    return install_dir() / "harness-plugins" / "synthesis-skills"
+
+
 def requests() -> Path:
     """Requests a shell files: a request grants nothing until the principal types its code, so a shell may write it."""
     return state() / "requests"
@@ -481,20 +487,23 @@ def session_id(payload: dict | None = None) -> str:
     """The harness's own session id: from a hook payload, else the environment."""
     if payload and payload.get("session_id"):
         return str(payload["session_id"])
-    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
+    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID", "OPENCODE_SESSION_ID",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID", "ANTIGRAVITY_CONVERSATION_ID"):
         if os.environ.get(key):
             return os.environ[key]
     return ""
 
 
-def codex_root(thread: str) -> str:
-    """The Codex session a thread an agent spawned works in (R5, R11): its rollout's first line names it (`session_id`,
+def root_session(thread: str) -> str:
+    """The session a thread an agent spawned works in (R5, R11): a Codex rollout's first line names it (`session_id`,
     the id of the thread that began the session, beside the thread's own `id`). "" for a thread that is its own session,
     for one whose rollout is in neither of Codex's folders here, and for anything that is no thread's id. Codex hands
     its hooks the session's id and a thread's shell the thread's own (CODEX_THREAD_ID), so a seat records this to own
-    its claims with its session's."""
+    its claims with its session's. OpenCode does the same (OPENCODE_SESSION_ID); its hook keeps the pair (synthesis/opencode.py)."""
     import glob
     import re
+    if re.fullmatch(r"ses_\w{8,64}", thread or ""):
+        return str(read_json(opencode_threads() / f"{thread}.json").get("root") or "")
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", thread or ""):
         return ""
     for folder in (codex_home() / "sessions" / "*" / "*" / "*", codex_home() / "archived_sessions"):
@@ -515,12 +524,31 @@ PROGRAM_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 PROGRAM_PLACES = {"codex": tuple(f"/Applications/{app}.app/Contents/Resources/{p}" for p in ("codex-cli/bin/codex", "codex")
                                  for app in ("ChatGPT", "Codex")),
                   "claude": ("~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",),
-                  "dsh": ("/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",)}  # the desktop app's own CLI
+                  "dsh": ("/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",),  # the desktop app's own CLI
+                  "opencode": ("~/.opencode/bin/opencode", "/Applications/OpenCode.app/Contents/Resources/opencode-cli"),
+                  "agy": ("/Applications/Antigravity.app/Contents/Resources/bin/language_server",)}  # the app alone: it brings no command
 
 
 def codex_home() -> Path:
     """Codex's own folder: `CODEX_HOME` where it is set, else ~/.codex."""
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
+def opencode_dir(kind: str) -> Path:
+    """OpenCode's own folder of one kind: its settings ("config"), its chats ("data") or its server's state ("state")."""
+    variable, below = {"config": ("XDG_CONFIG_HOME", ".config"), "data": ("XDG_DATA_HOME", ".local/share"), "state": ("XDG_STATE_HOME", ".local/state")}[kind]
+    own = os.environ.get("OPENCODE_CONFIG_DIR") if kind == "config" else ""
+    return Path(own) if own else Path(os.environ.get(variable) or Path.home() / below) / "opencode"
+
+
+def opencode_threads() -> Path:
+    """Whose sub-agent each OpenCode session is, a file each, which its hook writes."""
+    return state() / "opencode-threads"
+
+
+def antigravity_config() -> Path:
+    """The folder Google's Antigravity reads its hooks, plugins and MCP servers from, in the app and the command alike."""
+    return Path.home() / ".gemini" / "config"
 
 
 def codex_hooks_record() -> Path:
@@ -531,7 +559,8 @@ def codex_hooks_record() -> Path:
 
 # Each harness's own install locations: where the doctor finds its command line, and the only programs, beside its name
 # on PATH, the judge runs for it (review round 1 of 21.3: a setting never chooses what the Stop hook runs).
-INSTALLS = {h: tuple(f"{d}/{h}" for d in PROGRAM_DIRS) + PROGRAM_PLACES.get(h, ()) for h in ("claude", "codex", "muse", "dsh")}
+PROGRAMS = {**{h: h for h in ("claude", "codex", "muse", "dsh", "opencode")}, "antigravity": "agy"}  # each harness's own command
+INSTALLS = {h: tuple(f"{d}/{p}" for d in PROGRAM_DIRS) + PROGRAM_PLACES.get(p, ()) for h, p in PROGRAMS.items()}
 
 
 def expand_install(candidate: str) -> list:
@@ -554,6 +583,8 @@ def transcript_roots() -> dict:
             "muse": Path(env.get("XDG_DATA_HOME") or user / ".local" / "share") / "muse" / "sessions",
             "dsh": Path(env.get("DSH_HOME") or user / ".dsh") / "sessions"}  # each session's log (synthesis/dsh.py)
 
+
+TRANSLATED = ("opencode", "antigravity")  # each has a module here that puts its events in Claude Code's shape, and back
 
 HOMES_KEPT = "claude-homes.json"  # in approvals(): the other Claude folders the last config the hook read in full named
 
@@ -655,11 +686,15 @@ def harness_settings(claude: tuple = ()) -> list:
     env, user = os.environ, Path.home()
     claude, muse = [Path(c) for c in claude] or [Path(env.get("CLAUDE_CONFIG_DIR") or user / ".claude")], Path(env.get("XDG_CONFIG_HOME") or user / ".config") / "muse"
     dsh = Path(env.get("DSH_HOME") or user / ".dsh")  # its patches, its profiles with the adapter in them, its model keys
+    opencode = opencode_dir("config")  # its settings, its plugins, and the environment and the password its server starts with
     named = env.get("CLAUDE_CONFIG_DIR")
     return [p for c in claude for p in (c / "settings.json", c / "settings.local.json", user / ".claude.json" if c == user / ".claude" and not (
         named and Path(named) == c) else c / ".claude.json")] + [
         codex_home() / "config.toml", codex_home() / "hooks.json", muse, user / "Library" / "LaunchAgents",
-        dsh / "cordis.patch.yml", dsh / "profiles", dsh / ".credentials.yaml"]
+        dsh / "cordis.patch.yml", dsh / "profiles", dsh / ".credentials.yaml",
+        *(opencode / name for name in ("opencode.json", "opencode.jsonc", "plugins", "plugin", "service.json")), opencode_dir("state") / "service.json",
+        *(antigravity_config() / name for name in ("hooks.json", "plugins.json", "plugins", "config.json", "mcp_config.json")),
+        user / ".gemini" / "antigravity-cli" / "settings.json"]
 
 
 def desktop_dir() -> Path:
@@ -694,8 +729,12 @@ def desktop_agent_roots(unread: list | None = None) -> list:
 
 
 def harness(payload: dict | None = None, *, use_environment: bool = True) -> str:
-    """The harness running this process: where its transcript lives, else its environment. Codex sets
-    CODEX_THREAD_ID in its shell but not in hook processes, so a hook knows Codex by its rollout file."""
+    """The harness running this process: the one its own module names in the payload (hook.main), where its transcript
+    lives, else its environment. Codex sets CODEX_THREAD_ID in its shell but not in hook processes, so a hook knows
+    Codex by its rollout file."""
+    named = next((name for name in TRANSLATED if isinstance((payload or {}).get(name), dict)), "")
+    if named:
+        return named
     where = str((payload or {}).get("transcript_path") or "")
     for name, root in transcript_roots().items():
         if where and (inside(where, str(root)) or (name == "codex" and os.path.basename(where).startswith("rollout-"))):
@@ -710,4 +749,8 @@ def harness(payload: dict | None = None, *, use_environment: bool = True) -> str
         return "muse"
     if os.environ.get("DSH_SESSION_ID") or os.environ.get("DSH_SHELL"):  # the adapter's hook, and dsh's shells
         return "dsh"
+    if os.environ.get("OPENCODE_SESSION_ID"):
+        return "opencode"
+    if os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
+        return "antigravity"
     return "unknown"

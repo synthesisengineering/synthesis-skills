@@ -8,7 +8,7 @@ Contents:
 - The core: one filed file
 - The chat contract: three lines
 - Codes expire
-- Adapters by harness: Claude Code, Codex, Muse and others
+- Adapters by harness: Claude Code, and the local file for every other
 - The optional private host: Cloudflare Pages behind Access
 
 ## The core: one filed file

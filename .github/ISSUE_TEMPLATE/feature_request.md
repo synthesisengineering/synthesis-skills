@@ -16,7 +16,7 @@ vendor, or another audience:
 
 ## Runtime impact
 
-Describe the expected effect on Claude Code, Codex, and any other runtime.
+Describe the expected effect on Claude Code, Codex, Muse, DeepSeek Harness, OpenCode, Google Antigravity and any other runtime.
 
 ## Evidence
 

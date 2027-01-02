@@ -3156,7 +3156,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Then each 32 more, for R5 and R11 (2026-11-25 and 29: a thread a Codex agent spawned claimed its file under its own
 # id, CODEX_THREAD_ID, while Codex hands hooks the session's, the id of the thread that began it, so the write check
 # and the commit check refused the thread's own claimed paths): a session's seats own their claims as one.
-# synthesis/paths.py 22: codex_root 20 (its line, docstring 5, its two imports 2, no thread's id 2, the two folders 1,
+# synthesis/paths.py 22: root_session 20 (its line, docstring 5, its two imports 2, no thread's id 2, the two folders 1,
 # each rollout of the thread 1, its first line read in a try 5, the session it names 2, none found 1) with its 2 blank
 # lines. synthesis/board.py 8: Session.root 1; mine 5 (its line, docstring 3, the answer 1) with its 2 blank lines;
 # holders's and _claim's checks ask it, in their lines. synthesis/cli.py 1: who names a seat's session; the claim
@@ -5755,6 +5755,19 @@ PLUGIN_BUDGET += 31 + 5
 # worktree.py, 2: the time a copy of every file gets, there and for a new worktree (COPY_SECONDS and a blank line).
 CORE_BUDGET += 47 + 2
 PLUGIN_BUDGET += 47 + 2
+
+# 5.87.0 OpenCode and Google Antigravity get what the other four harnesses get (2027-01-01, the principal's request). CORE, 1,184 more.
+# antigravity.py, 613: each of its four events in Claude Code's shape and the answer back (45, a docstring of 42 that says what each tool
+# is to the guard, and 49 of names and words), a call by the names the guard reads (101), a step in a browser or in another app (130), its
+# undocumented transcript read for a prompt, a compaction, a reply and what a command was typed (138), its folders (12), and its settings
+# files and versions (96). opencode.py, 211, the same for OpenCode, whose events come whole. jsonc.py, 132: one entry put into and taken out
+# of a person's settings file, with every other byte as it was. guards.py, 78: each command's subcommands and what they change (53), its
+# settings' places and sessions (19), what a browser's page is there (2), typed input (2), and no code shown where none counts (2).
+# hook.py, 45: the harness's module on both sides of an event, and a brief that comes with a prompt. doctor.py, 44: each one's version,
+# plugin and hooks. paths.py, 43: their folders, programs and session ids. approvals.py, 15: the harnesses where no code counts, each with
+# its reason. install.py, 2, and wait.py, 1. PLUGIN, 153 more: folders.py, which installs into both (136), setup.py (14) and release.py (3).
+CORE_BUDGET += 613 + 211 + 132 + 78 + 45 + 44 + 43 + 15 + 2 + 1
+PLUGIN_BUDGET += 1184 + 136 + 14 + 3
 
 
 def test_core_stays_within_its_budget():

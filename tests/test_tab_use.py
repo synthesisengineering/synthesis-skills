@@ -264,7 +264,7 @@ def test_hand_to_person_survives_last_reader_and_interrupted_chat(call):
 
 
 def test_helper_holds_are_answerable_by_its_native_parent(call, monkeypatch):
-    monkeypatch.setattr(paths, "codex_root", lambda thread: "actual-parent")
+    monkeypatch.setattr(paths, "root_session", lambda thread: "actual-parent")
     call("CODEX_THREAD_ID", "opened", task="helper-task")
     with tab_use.ledger() as db:
         assert tab_use.owned(db, "actual-parent")[0]["task"] == "helper-task"

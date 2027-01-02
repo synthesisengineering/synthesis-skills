@@ -554,14 +554,15 @@ def test_the_release_launchers_line_leaves_the_sandbox_with_no_code(chat, tmp_pa
 def test_a_muse_session_gets_no_approval_and_is_told_where_to_run_the_call(principal, monkeypatch, tmp_path, capsys):
     code = approvals.request("send", {"to": "a"}, "a send")
     principal(f"code {code}")
+    other = approvals.request("send", {"to": "b"}, "another send")
     monkeypatch.setenv("MUSE_SESSION_ID", "S-principal")
     assert approvals.consume("send", {"to": "a"}, SESSION) is False and not approvals.granted("send", {"to": "a"}, SESSION)
-    other = approvals.request("send", {"to": "b"}, "another send")
     hook.user_prompt_submit({"session_id": "S-principal", "prompt": f"approve {other}"})
     said = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "Muse" in said and not approvals.grant("send", {"to": "b"}) and other in approvals.pending()
     hook.pre_tool_use({"session_id": "S-principal", "tool_name": "Bash", "cwd": str(tmp_path),
                        "tool_input": {"command": "ls", "sandbox_permissions": "require_escalated"}})
     held = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecisionReason"]
-    assert "Muse" in held and "Claude Code or Codex" in held
+    assert "Muse" in held and "Claude Code, Codex or DeepSeek Harness" in held and "followed by the code" not in held
+    assert approvals.pending() == [other]  # an ask nobody could answer is not filed
     assert hook.apply_effects({"session_id": "S-principal"}) == []

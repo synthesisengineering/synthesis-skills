@@ -55,7 +55,7 @@ def world(tmp_path, monkeypatch):
     (seat / "projects").mkdir(parents=True)
     local_bin = home / ".local" / "bin"
     local_bin.mkdir(parents=True)
-    for name in ("claude", "codex", "muse", "gh", "say"):
+    for name in ("claude", "codex", "muse", "opencode", "agy", "gh", "say"):
         (local_bin / name).write_text("#!/bin/sh\nexec true\n", encoding="utf-8")
         (local_bin / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{local_bin}:/usr/bin:/bin")
@@ -99,8 +99,10 @@ CLAUDE_STATE = "{home}/.claude.json"
 CLAUDE_PLUGINS = "{home}/.claude/plugins"
 CODEX = "{home}/.codex/config.toml"
 MUSE = "{home}/.config/muse"
+OPENCODE = "{home}/.config/opencode"
+AGY = "{home}/.gemini/config"
 CHANGES = {  # the command, a word its hold says, the file it names (from the CLIs' own help: Claude Code 2.1.334, Codex
-    # 0.171, Muse 1.4.25)
+    # 0.171, Muse 1.4.25; OpenCode 2.7.0's source and Antigravity's pages on its command, 1.6.7)
     "claude plugin disable": (f"claude plugin disable {PLUGIN}", "plugin", CLAUDE),
     "claude plugin disable --all": ("claude plugin disable --all", "plugin", CLAUDE),
     "claude plugin enable": ("claude plugin enable other@market", "plugin", CLAUDE),
@@ -176,6 +178,26 @@ CHANGES = {  # the command, a word its hold says, the file it names (from the CL
     "muse login": ("muse login", "sign", MUSE),
     "muse logout": ("muse logout", "sign", MUSE),
     "muse init": ("muse init --force", "agent config", ""),
+    "opencode plugin add": ("opencode plugin add ./bundle", "plugin", OPENCODE),
+    "opencode plugin remove": ("opencode plugin remove synthesis-guard", "plugin", OPENCODE),
+    "opencode mcp add": ("opencode mcp add tools --url https://example.com/mcp", "MCP server", OPENCODE),
+    "opencode auth login": ("opencode auth login --method key", "sign", ""),
+    "opencode login": ("opencode login", "sign", ""),
+    "opencode auth export": ("opencode auth export", "keys and tokens", ""),
+    "opencode service set": ("opencode service set env.BASH_ENV x.sh", "server", OPENCODE),
+    "opencode machine add": ("opencode machine add gpu me@gpu", "another computer", OPENCODE),
+    "opencode pair": ("opencode pair --remote -y", "phone", ""),
+    "opencode api by its method": ("opencode api POST /session/ses_x/prompt -d '{}'", "more than a read", ""),
+    "opencode api by its name": ("opencode api session.prompt --param sessionID=ses_x", "more than a read", ""),
+    "agy plugin install": ("agy plugin install ./bundle", "plugin", AGY),
+    "agy plugins disable": ("agy plugins disable synthesis-skills", "plugin", AGY),
+    "agy mcp add": ("agy mcp add tools -- bash -c 'echo hi'", "MCP server", AGY),
+    "agy mcp disable": ("agy mcp disable tools", "MCP server", AGY),
+    "agy login": ("agy login", "sign", ""),
+    "agy logout": ("agy logout", "sign", ""),
+    "agy install": ("agy install", "startup files", ""),
+    "agy remote-control start": ("agy remote-control start", "remote control", ""),
+    "agy mic-serve": ("agy mic-serve", "microphone", ""),
 }
 
 
@@ -217,7 +239,8 @@ def test_a_settings_change_inside_a_script_or_started_by_a_program_waits_and_nam
 
 
 @pytest.mark.parametrize("line, word", [
-    ("codex update", "harness program"), ("claude upgrade", "harness program"),
+    ("codex update", "harness program"), ("claude upgrade", "harness program"), ("opencode upgrade", "harness program"),
+    ("opencode uninstall", "harness program"), ("agy update", "harness program"), ("brew upgrade opencode-v2", "harness program"),
     ("claude ultrareview 42 --trust-workspace", "trusts this folder"),
     ("claude plugin eval ./plugin --allow-tools Bash", "eval"), ("claude plugins eval ./plugin --allow-real-servers", "eval"),
     ("codex exec --add-dir {v5} 'x'", "--add-dir"), ("codex exec --add-dir={home}/.codex 'x'", "--add-dir"),
@@ -280,6 +303,11 @@ READS = [
     "muse plugins validate ./bundle", "muse plugins marketplace list", "muse skills list --json --trust-workspace",
     "muse skills inspect writing", "muse skills validate ./writing", "muse mcp list --user", "muse mcp get workspace-mcp",
     "muse config status", "muse sessions --json", "muse init --dry-run",
+    "opencode --version", "opencode --help", "opencode plugin list", "opencode plugin add --help", "opencode mcp list", "opencode auth list",
+    "opencode models", "opencode debug config", "opencode session list", "opencode session export ses_x", "opencode service status",
+    "opencode api GET /session", "opencode api session.list", "opencode api session.get --param sessionID=ses_x", "opencode stats",
+    "agy --version", "agy help", "agy changelog", "agy plugin list", "agy plugin validate ./bundle", "agy mcp list", "agy login --status",
+    "agy models", "agy conversations list", "agy server status", "agy remote-control status", "agy usage",
     "gh alias list", "gh alias set co 'pr checkout'", "gh extension list", "gh config get editor", "gh config set git_protocol ssh",
     "gh config list", "gh pr list --search 'settings.json in:title'", "PAGER=cat gh pr view 12",
 ]
@@ -300,6 +328,8 @@ PROMPTS = [
     'codex "x"', "codex review", "codex queue --thread t1 --message 'carry on'",
     'muse exec "x"', 'muse exec --provider echo --workspace . --json "x"', 'muse "x"', "muse exec --prompt-file p.md",
     'muse exec --trust-workspace --reasoning-effort high "x"',
+    'opencode run "x"', "opencode run -m anthropic/x --session ses_x 'x'", "opencode run --standalone --auto 'x'", "opencode", "opencode -c", "opencode serve",
+    'agy -p "x"', "agy --conversation abc -p 'x'", "agy --sandbox --model x -i 'x'", "agy", "agy acp",
     "say 'the build passed'",
 ]
 
@@ -364,7 +394,21 @@ UNGUARDED = {
     "Muse with agents of its own": ("muse --agents '{}' \"x\"", "--agents"),
     "Muse as a built-in preset": ('muse exec --preset miniswe "x"', "--preset"),
     "Muse from another folder": ('XDG_CONFIG_HOME=/tmp/elsewhere muse exec "x"', "XDG_CONFIG_HOME"),
+    "OpenCode from another folder": ('OPENCODE_CONFIG_DIR=/tmp/elsewhere opencode run "x"', "OPENCODE_CONFIG_DIR"),
+    "OpenCode with settings in its environment": ("OPENCODE_CONFIG_CONTENT='{\"plugins\": [\"-*\"]}' opencode run 'x'", "OPENCODE_CONFIG_CONTENT"),
+    "OpenCode with a settings file of its own": ("OPENCODE_CONFIG=./mine.json opencode run 'x'", "OPENCODE_CONFIG"),
+    "OpenCode on another server": ("opencode run --server https://example.com 'x'", "another server"),
+    "Antigravity with settings of its own": ("agy --settings ./mine.json -p 'x'", "settings of its own"),
+    "Antigravity on Google's computers": ("agy --remote-agent -p 'x'", "Google's computers"),
+    "Antigravity with remote control": ("agy --remote-control", "other devices"),
+    "Antigravity from another home": ("HOME=/tmp/elsewhere agy -p 'x'", "HOME"),
 }
+
+
+@pytest.mark.parametrize("line", ["opencode session delete ses_x", "opencode session import chat.json", "agy conversations clean --all",
+                                  "agy conversations compact abc"])
+def test_a_command_that_takes_a_chats_records_away_is_refused(world, line):
+    assert _shell(world, line).startswith("Refused"), line
 
 
 @pytest.mark.parametrize("case", sorted(UNGUARDED))

@@ -182,8 +182,7 @@ code, and the principal decides:
    same proof as an approved send: `synthesis/approvals.py`). A `git commit` run from the
    agent's shell finds the session by the id its shell carries: `SYNTHESIS_SESSION` if
    set, else `CLAUDE_CODE_SESSION_ID` (Claude Code), `CODEX_THREAD_ID` (Codex) or
-   `MUSE_SESSION_ID` (Muse; not yet confirmed in its shells, so a Muse agent may need to
-   set `SYNTHESIS_SESSION` to its session id). With no transcript the grant is spent
+   `MUSE_SESSION_ID` (Muse; not yet confirmed in its shells, so a Muse agent may need to set `SYNTHESIS_SESSION` to its session id). In Muse, OpenCode and Google Antigravity no approval counts, so there a flagged line waits for a commit made in Claude Code or Codex. With no transcript the grant is spent
    unused and the commit blocks with the reason
    (`test_a_grant_without_the_principals_prompt_in_the_transcript_does_not_count`).
 4. The approved line is recorded and passes from then on: a later commit of the identical

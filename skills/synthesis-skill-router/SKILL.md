@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.0"
+  version: "2.1.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -42,7 +42,7 @@ Pick the synthesis skill that owns a request and load it. Most synthesis skills 
 - Refresh state during a long session: `../synthesis-checkpoint/SKILL.md`
 - Execute explicit end-to-end delegation: `../synthesis-autopilot/SKILL.md`. Engage for a whole task or explicit invocation, not a single-step approval, an autonomy keyword or a discussion about the skill. Retain normal supervised work when delegation is ambiguous.
 - Install or upgrade the ecosystem: `../synthesis-onboarding/SKILL.md`, `../synthesis-skills-manager/SKILL.md`
-- Audit Claude, Codex, hooks, plugins, catalogs, or capability parity: `../synthesis-agent-conformance/SKILL.md`
+- Audit harnesses, hooks, plugins, catalogs, or capability parity: `../synthesis-agent-conformance/SKILL.md`
 - Configure an LLM workspace or agent: `../synthesis-llm-setup/SKILL.md`, `../synthesis-technical-advisor/SKILL.md`
 - Sync machines or protect repository state: `../synthesis-mac-sync/SKILL.md`, `../synthesis-repo-guard/SKILL.md`
 - Select model roles: `../synthesis-model-tiers/SKILL.md`

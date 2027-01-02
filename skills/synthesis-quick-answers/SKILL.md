@@ -11,7 +11,7 @@ depends_on:
   - synthesis-onboarding
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.1"
+  version: "2.0.2"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"

@@ -2725,10 +2725,10 @@ PLACE = _Pattern(r"\$(?:(OLD)?PWD\b|\{(OLD)?PWD\})")  # the folder a command is 
 DEEP = "/**"  # after a folder a command runs in: that folder or any under it (`find -execdir` runs in the folder of what it found)
 OPAQUE = frozenset({"php", "lua", "luajit", "Rscript", "julia", "swift", "tclsh", "groovy", "scala", "elixir", "pwsh", "jshell"})
 MESSAGE = _Pattern(r"--?(?:m|msg|message|body|title|subtitle|subject|description|notes?|comment|text|caption|summary|prompt)")  # its value is words for a reader
-PROMPTED = frozenset({"codex", "claude", "muse", "gh", "say"})  # their words are prompts and messages; what changes a harness: _harness_change (H14)
+PROMPTED = frozenset({"codex", "claude", "muse", "opencode", "agy", "gh", "say"})  # their words are prompts and messages; what changes a harness: _harness_change (H14)
 STARTERS = frozenset({"echo", "printf", "cat", "cd", "pushd", "find", "sed", "perl", "tee", "touch", "truncate", "mkdir", "rmdir", "rm",
                       "unlink", "shred", "chmod", "chown", "chgrp", "dd", "cp", "mv", "ln", "install", "rsync", "ditto", "gzip", "gunzip",
-                      "claude", "codex", "muse"})
+                      "claude", "codex", "muse", "opencode", "agy"})
 
 # A program under the name of a command the guard judges by name is read as what it is (22.32). The review of
 # 2026-11-15 (C9) named a script of its own `bash`, `python3`, `ls` or `git` and ran it by its path, or found first on
@@ -5075,6 +5075,7 @@ def _protected_roots(config: dict | None) -> list[str]:
                                             *(os.path.join(h, "projects") for h in _homes()),  # every Claude home's records (C2)
                                             paths.codex_home() / "archived_sessions",  # Codex's archived rollouts, where a note may point (5.24.1)
                                             paths.desktop_dir() / "local-agent-mode-sessions",  # the desktop app's agent-mode transcripts, one path
+                                            *(paths.opencode_dir("data") / f"opencode.db{end}" for end in ("", "-wal", "-shm")),  # OpenCode's chats and keys
                                             BY_INODE, *([store] if store else [])]] + (_settings() if mode else [])
     return list(ROOTS_MEMO[key])
 
@@ -5128,7 +5129,7 @@ SETTINGS_SAID = {  # what each kind is, what it holds or does, and what a change
                 "starts with full access", "changes what every approval means"),
 }
 STARTUP_FILES = (".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bash_profile", ".bash_login", ".profile", ".bashrc")
-HARNESS = ("claude", "codex", "muse", "gh", "dsh")
+HARNESS = ("claude", "codex", "muse", "gh", "dsh", "opencode", "agy")
 KEPT = _Pattern(r"^.*?/(?:(?:Cellar|Caskroom)/[^/]+|node_modules/(?:@[^/]+/)?[^/]+)(?=/|$)")  # the folder its installer keeps a file in
 ZDOTDIR_SET = _Pattern(r"(?m)^[ \t]*(?:export[ \t]+)?ZDOTDIR=([\"']?)([^\"'\s;#]+)\1")
 SETTINGS_MAPS: dict = {}  # the environment it is read from: each path the settings hold covers, with its kind
@@ -5150,7 +5151,7 @@ def _env_key() -> tuple:
         OWN_MEMO.clear()
     return tuple(os.environ.get(k, "") for k in ("HOME", "PATH", "ZDOTDIR", "BASH_ENV", "ENV", "SYNTHESIS_HOME", "CLAUDE_CONFIG_DIR",
                                                  "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "SYNTHESIS_CLAUDE_DESKTOP_DIR",
-                                                 "DSH_HOME")) + _homes() + tuple(sorted(_trusted_files().items()))
+                                                 "DSH_HOME", "OPENCODE_CONFIG_DIR", "XDG_STATE_HOME")) + _homes() + tuple(sorted(_trusted_files().items()))
 
 
 def _homes() -> tuple:
@@ -5263,7 +5264,10 @@ def _runs_at_start(name: str, where: str) -> bool:
 
 
 PACKAGES = {"gh": "gh", "codex": "codex", "claude-code": "claude", "claude": "claude", "@anthropic-ai/claude-code": "claude", "@openai/codex": "codex",
-            "@deepseek-ai/dsh": "dsh"}
+            "@deepseek-ai/dsh": "dsh", "opencode-v2": "opencode", "opencode": "opencode", "opencode-desktop": "opencode", "@opencode/cli": "opencode",
+            "antigravity": "agy", "antigravity-cli": "agy"}
+SELF_CHANGES = {"claude": ("update", "install", "migrate-installer", "upgrade"), "codex": ("update",), "opencode": ("upgrade", "update", "uninstall"),
+                "agy": ("update",)}  # the subcommands by which each replaces or removes its own program
 CHANGES = {"brew": frozenset("install reinstall upgrade uninstall remove rm link ln unlink switch".split()),
            "node": frozenset("install i add update up upgrade uninstall un remove rm r link ln".split())}
 
@@ -5271,15 +5275,14 @@ CHANGES = {"brew": frozenset("install reinstall upgrade uninstall remove rm link
 def _installs(words: list) -> str:
     """The harness program an installer command changes where its installer keeps it, else '' (22.26): Homebrew or a
     Node package manager told to install, upgrade, remove or link it, or to upgrade everything while it is installed that
-    way, Claude Code's own `claude update`, `claude install` and `claude migrate-installer`, and Codex's `codex update`
-    (H14). Asked for its help, none changes anything."""
+    way, and each harness's own way to replace itself (SELF_CHANGES: H14). Asked for its help, none changes anything."""
     head = os.path.basename(words[0])
     rest = [w for w in words[1:] if not w.startswith("-")]
     rest = rest[1:] if head == "yarn" and rest[:1] == ["global"] else rest
     if {"-h", "--help"} & set(words[1:]):
         return ""
-    if head in ("claude", "codex"):
-        return head if words[1:2] in (["update"], ["install"], ["migrate-installer"], ["upgrade"]) and (head == "claude" or words[1:2] == ["update"]) else ""
+    if head in SELF_CHANGES:
+        return head if words[1:2] and words[1] in SELF_CHANGES[head] else ""
     node = head in ("npm", "pnpm", "yarn", "bun") and (any(w in ("-g", "--global", "--location=global") for w in words) or "global" in words[1:2])
     if not rest or not ((head == "brew" and rest[0] in CHANGES["brew"]) or (node and rest[0] in CHANGES["node"])):
         return ""
@@ -7130,7 +7133,8 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_wake cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check look main offer told"),  # the daily release check's cache (A88)
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
-    ("hook", "_asked_wakes _astray _batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects idle main pre_tool_use session_start stop "
+    ("antigravity", "_keep _news payload"), ("opencode", "_belongs payload"),  # which conversation is whose, and what its chat was told
+    ("hook", "_asked_wakes _astray _batch _brief _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects idle main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "_folder _into append keep_homes keep_trusted note_wait remove remove_tree touch within write_bytes write_json"),
@@ -7590,7 +7594,7 @@ def _module_path_is_synthesis(line: str, where: str, code: str, written: set | f
 RELEASE_REPOSITORY = "synthesisengineering/synthesis-skills"
 RELEASE_KIT = ("skills/synthesis-skills-manager/scripts/", "skills/synthesis-onboarding/scripts/")  # its imports with it
 GITHUB_REMOTE = _Pattern(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
-RELEASE_OPTIONS = {"--repo-root": r"/.+", "--tag": r"v\d+\.\d+\.\d+", "--clients": r"(?:claude|codex|muse)(?:,(?:claude|codex|muse))*",
+RELEASE_OPTIONS = {"--repo-root": r"/.+", "--tag": r"v\d+\.\d+\.\d+", "--clients": r"(?:claude|codex|muse|opencode|antigravity)(?:,(?:claude|codex|muse|opencode|antigravity))*",
                    "--approved-tree": r"[0-9a-f]{40}", "--start-by": r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",
                    "--dsh": None,  # setup's dsh install from the release's clone, which waits for the principal's own code (C9)
                    "--session": r"[\w.:-]{1,128}", "--install-only": None, "--dry-run": None}
@@ -14303,7 +14307,8 @@ def _driven_steps(kind: str, tool: str, tool_input: dict, session: dict | None) 
     """The steps a browser tool performs, as a browser batch reads them, after a navigate step to the page they act on."""
     server, name = tool.rpartition("__")[0], tool.rpartition("__")[2]
     events = _driver_events(_record(session), server)
-    page = _driver_page(events) or UNKNOWN_PAGE
+    seen = (session or {}).get("opencode")  # OpenCode keeps no record a hook reads: its plugin says which page the tab shows
+    page = _driver_page(events) or str(seen.get("page") or "" if isinstance(seen, dict) else "") or UNKNOWN_PAGE
     urls = [v for v in tool_input.values() if isinstance(v, str) and _web_app(v)] if kind == "unknown" else []
     page = urls[0] if urls else page
     target = str(tool_input.get("target") or tool_input.get("ref") or tool_input.get("startTarget") or "")
@@ -14616,6 +14621,15 @@ HARNESS_TREES = {  # each CLI's subcommands: a group maps its own, a leaf is Non
              "mcp": dict.fromkeys("add add-json remove login logout list get".split()), "auth": {"set": None}, "mxp": {"serve": None},
              "config": dict.fromkeys(("validate", "status")), "session-message": dict.fromkeys(("list", "send")), "sandbox": {"windows": dict.fromkeys(("check", "setup"))},
              **dict.fromkeys("resume exec export trace model-profile voice schema serve attach acp sessions login logout usage init".split())},
+    "opencode": {"auth": dict.fromkeys("list login logout export import switch".split()), "mcp": dict.fromkeys("list add auth logout".split()),
+                 "plugin": dict.fromkeys("list add check update remove".split()), "debug": dict.fromkeys("agents config heap-dump paths".split()),
+                 "session": dict.fromkeys("list delete export import".split()), "machine": dict.fromkeys("add list remove update".split()),
+                 "service": dict.fromkeys("start restart status stop get set unset".split()),
+                 **dict.fromkeys("acp api login mini models pair reload run serve stats uninstall update upgrade".split())},
+    "agy": {**dict.fromkeys(("plugin", "plugins"), dict.fromkeys("install uninstall list enable disable validate import".split())),
+            "mcp": dict.fromkeys("add remove list enable disable".split()), "server": dict.fromkeys("start status stop restart run".split()),
+            "remote-control": dict.fromkeys("start status stop".split()), "conversations": dict.fromkeys("list clean compact".split()),
+            **dict.fromkeys("acp agent agents agentview changelog help install login logout mic-serve models update usage".split())},
     "gh": {"alias": dict.fromkeys("set import list delete".split()), **dict.fromkeys(("extension", "ext"), dict.fromkeys(
         "install upgrade list remove exec create browse search".split())), "config": dict.fromkeys("set get list clear-cache".split())},
 }
@@ -14636,10 +14650,15 @@ HARNESS_VALUED = {  # the options that take the next word as their value (an opt
                       "--max-model-steps --max-tool-output-bytes --output-schema --context-compaction-strategy --context-compaction-soft-threshold "
                       "--context-compaction-hard-threshold --contributor-mode --scope --source --name --fixture --url --bearer-token-env-var -H -e --env-var "
                       "--from --out --session --target --in-reply-to --display-context --oauth-client-id --callback-port --plane --file".split()),
+    "opencode": frozenset("--server --agent --answer --cors --data -d --days --file -f --format --header -H --hostname --limit --max-count -n --method "
+                          "--model -m --port --project --prompt -p --replay-limit --session -s --title --to --url --param --env --year --directory".split()),
+    "agy": frozenset("--mode --model --effort --agent --add-dir --conversation -i --prompt-interactive -p --print --prompt --output-format --input-format "
+                     "--json-schema --print-timeout --settings --hub-port --project --log-file --env -e --header -H --scope -s --transport -t".split()),
     "gh": frozenset("-h --host -R --repo --hostname --pin".split()),
 }
 RUNS, SIGNS, TRUSTS = ("a change there changes what runs in that harness, synthesis's guard among it", "a change there changes whom that harness "
                        "acts as", "a change there changes who may run that harness's sessions")
+SHOWS = "whoever reads it can act as the principal"
 UNGUARDED, UNCONFINED = "a session started so runs tools no guard reads", "a session started so runs commands no sandbox confines"
 HARNESS_CHANGES = {  # (harness, subcommand): what it does, where (`_harness_places`), what a change there does; None: refused, as a write of its records
     **{("claude", f"plugin {verb}"): said for verbs, said in (  # `plugins` is read as `plugin`
@@ -14703,14 +14722,43 @@ HARNESS_CHANGES = {  # (harness, subcommand): what it does, where (`_harness_pla
     ("muse", "init"): ("writes Muse's agent config into this workspace, which its sessions there load", "workspace", RUNS),
     ("muse", "mxp serve"): ("serves a Muse executor that runs what a client sends, where no guard reads it", "", UNGUARDED),
     ("muse", "sandbox windows setup"): ("sets up Muse's sandbox on Windows", "", RUNS),
+    **{("opencode", verbs): (said, place, does) for verbs, said, place, does in (
+        ("plugin add", "adds an OpenCode plugin", "config", RUNS), ("plugin update", "replaces an OpenCode plugin's code with its newest", "config", RUNS),
+        ("plugin remove", "removes an OpenCode plugin", "config", RUNS), ("mcp add", "adds an MCP server, which OpenCode starts", "config", RUNS),
+        ("mcp auth", "signs OpenCode in to an MCP server", "auth", SIGNS), ("mcp logout", "signs OpenCode out of an MCP server", "auth", SIGNS),
+        ("auth login", "signs OpenCode in to a provider", "auth", SIGNS), ("login", "signs OpenCode in to a provider", "auth", SIGNS),
+        ("auth logout", "signs OpenCode out of a provider", "auth", SIGNS), ("auth import", "gives OpenCode sign-ins from a file", "auth", SIGNS),
+        ("auth switch", "changes which account OpenCode uses with a provider", "auth", SIGNS),
+        ("auth export", "prints the keys and tokens OpenCode signs in with", "auth", SHOWS),
+        ("service set", "changes the settings or the environment OpenCode's server starts with", "service", RUNS),
+        ("service unset", "changes the settings or the environment OpenCode's server starts with", "service", RUNS),
+        ("machine add", "adds another computer, whose files and shells OpenCode then uses where this guard does not run", "config", UNGUARDED),
+        ("machine update", "changes another computer OpenCode uses, where this guard does not run", "config", UNGUARDED),
+        ("pair", "makes links that let another browser or phone use OpenCode as the principal", "", TRUSTS))},
+    ("opencode", "session delete"): None, ("opencode", "session import"): None,
+    **{("agy", verbs): (said, place, does) for verbs, said, place, does in (
+        ("plugin install", "installs an Antigravity plugin", "plugins", RUNS), ("plugin uninstall", "removes an Antigravity plugin", "plugins", RUNS),
+        ("plugin enable", "turns on an Antigravity plugin", "plugins", RUNS), ("plugin disable", "turns off an Antigravity plugin", "plugins", RUNS),
+        ("plugin import", "imports another agent's plugins into Antigravity", "plugins", RUNS),
+        ("mcp add", "adds an MCP server, which Antigravity starts outside its sandbox", "mcp", RUNS), ("mcp remove", "removes an MCP server", "mcp", RUNS),
+        ("mcp enable", "turns on an MCP server, which Antigravity starts outside its sandbox", "mcp", RUNS),
+        ("mcp disable", "turns off an MCP server", "mcp", RUNS), ("install", "changes the shells' startup files for Antigravity", "", RUNS),
+        ("login", "signs Antigravity in", "", SIGNS), ("logout", "signs Antigravity out", "", SIGNS),
+        ("remote-control start", "turns on remote control of Antigravity on this computer", "", TRUSTS),
+        ("mic-serve", "sends what this computer's microphone hears to another one", "", "what is said near it leaves this computer"))},
+    ("agy", "conversations clean"): None, ("agy", "conversations compact"): None,
 }
+HARNESS_READS = {("agy", "login"): ("--status",)}  # only asks, given this option
 HARNESS_AS_IS = {("claude", "plugin configure"): "--values-stdin", ("codex", "migrate-rollouts"): "--apply"}  # each changes something only so
 HARNESS_SESSIONS = {"claude": ("agents",), "codex": ("exec", "e", "review", "resume", "fork", "app-server", "remote-control", "cloud"),
-                    "muse": ("exec", "resume", "serve", "acp", "attach")}  # what starts a session, beside a prompt run
+                    "muse": ("exec", "resume", "serve", "acp", "attach"), "opencode": ("run", "mini", "serve", "acp"),
+                    "agy": ("acp", "agentview", "server")}  # what starts a session, beside a prompt run
 HARNESS_QUIET = frozenset(f"codex {v}" for v in ("app-server generate-ts", "app-server generate-json-schema", "app-server proxy",
-                                                 "app-server daemon stop", "app-server daemon version", "remote-control stop"))  # but these
+                                                 "app-server daemon stop", "app-server daemon version", "remote-control stop")) | {
+    "agy server status", "agy server stop"}  # but these
 HARNESS_HOMES = {"claude": (("CLAUDE_CONFIG_DIR", "", ".claude"),), "codex": (("CODEX_HOME", "", ".codex"),),  # (variable, below it, below HOME)
-                 "muse": (("XDG_CONFIG_HOME", "muse", ".config/muse"), ("XDG_DATA_HOME", "muse", ".local/share/muse"))}  # settings, plugin records
+                 "muse": (("XDG_CONFIG_HOME", "muse", ".config/muse"), ("XDG_DATA_HOME", "muse", ".local/share/muse")),  # settings, plugin records
+                 "opencode": (("XDG_CONFIG_HOME", "opencode", ".config/opencode"),), "agy": (("", "", ".gemini"),)}  # its home folder alone moves agy's
 CODEX_INERT = frozenset("model model_reasoning_effort model_reasoning_summary model_verbosity model_context_window tools.web_search web_search "
                         "hide_agent_reasoning show_raw_agent_reasoning approval_policy".split())  # a `-c` that runs nothing and turns nothing off
 MUSE_INERT = frozenset(("model", "reasoning_effort", "provider"))
@@ -14728,7 +14776,7 @@ CLAUDE_VARIABLES = {  # Claude Code 2.1.334's own variables that do what a held 
     "CLAUDE_CODE_MANAGED_SETTINGS_PATH": ("set", "which reads its managed settings, the sandbox's seal among them, from that folder", False),
 }
 GH_PROGRAMS = ("GH_BROWSER", "BROWSER", "GH_PAGER", "PAGER", "GH_EDITOR", "VISUAL", "EDITOR")  # what gh starts, by its environment
-HARNESS_NAMED = _Pattern(r"(?:[\"'/]|(?:&&|\|\||[;|])\s*)(?:claude|codex|muse|gh)(?=[\"'\s])")  # a Python file that starts one as a word
+HARNESS_NAMED = _Pattern(r"(?:[\"'/]|(?:&&|\|\||[;|])\s*)(?:claude|codex|muse|opencode|agy|gh)(?=[\"'\s])")  # a Python file that starts one as a word
 # of a string, an argv or a shell line has the commands it starts read (F2): a name in its prose or comments is no command
 CALL_WORD = _Pattern(r"\$(?:[@*1-9]|\{[@*1-9]\})")  # a function's own words, which each call of it hands it (H14 R2-1)
 HOME_SET = _Pattern(r"(?:^|[;&|(\n])\s*(?:(?:export|readonly|declare|typeset|local)(?:\s+-\w+)*\s+)?(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*)\s+)*"
@@ -14738,14 +14786,15 @@ PLAIN_PROGRAMS = frozenset(("", "cat", "less", "more", "most", "head", "true", "
 
 
 def _harness(words: list, where: str) -> tuple:
-    """(claude, codex, muse, gh or say, and the words after its program) for a command that runs one: by its name or its
+    """(claude, codex, muse, opencode, agy, gh or say, and the words after its program) for a command that runs one: by its name or its
     npm package's (npx and its like are taken off before), behind `pnpm dlx`, `npm exec` or `yarn dlx`, Muse's binary
     beside its launcher, `$(which <it>)`, or a path that leads to a harness program; ("", []) for any other (a word a
     substitution builds is no harness, however its value reads: `$(echo $E)` held a path with `claude` in it)."""
     head = re.sub(r"(?<=.)@[^/]*$", "", os.path.basename(words[0]))
     if head in ("pnpm", "npm", "yarn", "bun") and words[1:2] in (["dlx"], ["exec"], ["x"]) and words[2:]:
         return _harness([w for w in words[2:] if w != "--"], where)
-    name = {"claude-code": "claude"}.get(head, head if head in ("claude", "codex", "muse", "gh", "say") else "muse" if head.startswith("muse-bin") else "")
+    name = {"claude-code": "claude", "opencode-cli": "opencode"}.get(head, head if head in PROMPTED else "muse" if head.startswith("muse-bin") else
+                                                                     "opencode" if words[0].startswith("@opencode/cli") else "")
     asked = re.fullmatch(r"\$\(\s*(?:which|command\s+-v)\s+(\S+?)\s*\)|`\s*(?:which|command\s+-v)\s+(\S+?)\s*`", words[0]) if not name else None
     if asked:  # `$(which claude)`: the one program word this guard cannot read that names a harness
         return _harness([asked[1] or asked[2]] + list(words[1:]), where)
@@ -14837,6 +14886,12 @@ def _harness_places(name: str, scope: str, where: str) -> dict:
                 "skills": f"its skills folder, {own}/skills"}
     if name == "codex":
         return {"config": f"its config, {paths.codex_home() / 'config.toml'}", "auth": f"its credentials, {paths.codex_home() / 'auth.json'}"}
+    if name == "opencode":
+        config = paths.opencode_dir("config")
+        return {"config": f"its settings, {config}/opencode.json", "service": f"its server's settings, {config}/service.json",
+                "auth": f"its sign-ins, {paths.opencode_dir('data')}/opencode.db"}
+    if name == "agy":
+        return {"plugins": f"its plugins, {paths.antigravity_config()}/plugins", "mcp": f"its MCP servers, {paths.antigravity_config()}/mcp_config.json"}
     config, data = (os.path.join(env.get(k) or os.path.join(user, d), "muse") for k, d in (("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share")))
     return {"settings": f"its settings, {config}/settings.json", "plugins": f"its plugin records, {data}/plugins, and its settings, {config}/settings.json",
             "auth": f"its credentials, {config}/auth.json", "workspace": f"this workspace, {where}"}
@@ -14961,14 +15016,14 @@ def _reads_only(texts: list, root: str) -> bool:
 
 def _starts_harness(texts: list) -> bool:
     """Whether a Python program's own text starts a harness by its name, so that the commands it starts are read (H14 F2): a
-    list, a tuple or a call whose first item is `claude`, `codex`, `muse` or `gh`, a string that starts with one and a space
+    list, a tuple or a call whose first item is a harness's command or `gh`, a string that starts with one and a space
     (but a keyword's value or a docstring), or a name given one. A parameter's default is not (R2-2: the eval tool's
     `claude="claude"`, whose command is built where the reader cannot spell it); a text that is not Python is read."""
     import ast
 
     def judged() -> bool:
         for text in (t for t in texts if t and HARNESS_NAMED.search(t)):
-            if re.search(r"[\[(]\s*[\"'](?:claude|codex|muse|gh)[\"'\s]", text):  # a list, a tuple or a call that starts with one: read at once
+            if re.search(r"[\[(]\s*[\"'](?:claude|codex|muse|opencode|agy|gh)[\"'\s]", text):  # a list, a tuple or a call that starts with one: read at once
                 return True
             try:
                 tree = ast.parse(text)
@@ -14978,8 +15033,8 @@ def _starts_harness(texts: list) -> bool:
             for n in ast.walk(tree):
                 first = n.elts[:1] if isinstance(n, (ast.List, ast.Tuple)) else n.args[:1] if isinstance(n, ast.Call) else [n.value] if isinstance(
                     n, (ast.Assign, ast.AnnAssign)) else []
-                if any(isinstance(f, ast.Constant) and isinstance(f.value, str) and re.fullmatch(r"(?:claude|codex|muse|gh)(?:\s[\s\S]*)?", f.value)
-                       for f in first) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(r"(?:claude|codex|muse|gh)\s", n.value)
+                if any(isinstance(f, ast.Constant) and isinstance(f.value, str) and re.fullmatch(r"(?:claude|codex|muse|opencode|agy|gh)(?:\s[\s\S]*)?", f.value)
+                       for f in first) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(r"(?:claude|codex|muse|opencode|agy|gh)\s", n.value)
                                            and not isinstance(up.get(id(n)), (ast.keyword, ast.Expr))):
                     return True
         return False
@@ -15006,16 +15061,19 @@ def _settings_given(value: str, where: str, written: set):
 def _harness_session(name: str, rest: list, words, where: str, line: str, written: set) -> list:
     """(what it does, what that does, whether it matters only while the session has a tool to act with) for each way a session
     a harness command starts runs without the guard or with code no guard reads (H14)."""
-    found, label = [], {"claude": "Claude Code", "codex": "Codex", "muse": "Muse"}[name]
+    found, label = [], {"claude": "a Claude Code", "codex": "a Codex", "muse": "a Muse", "opencode": "an OpenCode", "agy": "an Antigravity"}[name]
     moves = [(moved, folder, home) for home in HARNESS_HOMES[name] for moved, folder in [_moved_home(home, words, where, line)]]
     moved = next((m for m, folder, home in moves if m and (folder is None or paths.spelled(_real(folder)) not in _real_homes(home))), "")
     if moved:
-        found.append((f"starts a {label} session that takes its settings from elsewhere (`{moved}`), where synthesis's guard is not set up", UNGUARDED, True))
+        found.append((f"starts {label} session that takes its settings from elsewhere (`{moved}`), where synthesis's guard is not set up", UNGUARDED, True))
     tools, strict, read_only, own_config = None, False, False, True
 
     def held(what, does=UNGUARDED, idle=False):
-        found.append((f"starts a {label} session {what}", does, idle))
-    own, others, _, _ = _harness_env(words, line) if name == "claude" else ({}, {}, False, set())
+        found.append((f"starts {label} session {what}", does, idle))
+    own, others, _, _ = _harness_env(words, line) if name in ("claude", "opencode") else ({}, {}, False, set())
+    for variable in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT") if name == "opencode" else ():
+        if own.get(variable, others.get(variable)):
+            held(f"with {variable}={own.get(variable, others.get(variable))[:80]}, settings that may turn synthesis's plugins off or run programs of their own")
     for variable, (when, what, idle) in CLAUDE_VARIABLES.items():  # Claude Code's own, read as the flags they stand for (H14 F1)
         value = own.get(variable, others.get(variable))
         lowered = (value or "").strip().lower()
@@ -15074,6 +15132,16 @@ def _harness_session(name: str, rest: list, words, where: str, line: str, writte
             elif option == "--add-dir" and value and any(paths.inside(at, _real(os.path.join(where, os.path.expanduser(value)))) or paths.inside(
                     _real(os.path.join(where, os.path.expanduser(value))), at) for at in map(_real, _protected_roots(None) + _settings())):
                 held(f"that its sandbox lets write {value} (`--add-dir`), where the guard's records or settings lie", UNCONFINED)
+        elif name == "opencode":
+            if option == "--server":
+                held(f"on another server (`{shown}`), where this computer's guard may not run")
+        elif name == "agy":
+            if option == "--settings":
+                held(f"with settings of its own (`{shown[:120]}`), which may turn its hooks or its sandbox off")
+            elif option == "--remote-agent":
+                held(f"on Google's computers (`{option}`), where this guard does not run")
+            elif option == "--remote-control":
+                held(f"that other devices can steer (`{option}`)", TRUSTS)
         elif option in ("--yolo", "--disable-sandbox", "--permission-profile"):
             held(f"with its sandbox off or its permission profile changed (`{shown}`)", UNCONFINED)
         elif option == "--preset":  # a built-in agent of Muse's own, not yet shown to run under the plugin's hooks
@@ -15108,7 +15176,7 @@ def _gh_change(rest: list, words, line: str) -> str:
 
 
 def _harness_change(words: list, where: str, line: str, written: set) -> tuple:
-    """(what a command that runs claude, codex, muse or gh changes of a harness's settings, or of how a session it starts is
+    """(what a command that runs a harness or gh changes of a harness's settings, or of how a session it starts is
     guarded, in words for the principal; what a change there does; whether it is refused, as a write of a harness's
     session records is), or ("", "", False) for help, a version, a read or a prompt run that keeps the guard (H14)."""
     name, rest = _harness(words, where) if words else ("", [])
@@ -15124,12 +15192,15 @@ def _harness_change(words: list, where: str, line: str, written: set) -> tuple:
     if {"-h", "--help", "-V", "--version"} & set(asks) or (name == "claude" and "-v" in asks):
         return "", "", False
     verbs = _harness_verbs(name, rest)[0]
-    verbs = ["plugin"] + verbs[1:] if (name, verbs[:1]) == ("claude", ["plugins"]) else verbs
+    verbs = ["plugin"] + verbs[1:] if name in ("claude", "agy") and verbs[:1] == ["plugins"] else verbs
     key, shown = (name, " ".join(verbs)), shlex.join([os.path.basename(words[0])] + list(words[1:]))[:160]  # its target kept in view
+    if set(HARNESS_READS.get(key, ())) & set(asks):
+        return "", "", False
     if key in HARNESS_CHANGES and not (key in HARNESS_AS_IS and HARNESS_AS_IS[key] not in rest) and "--dry-run" not in asks:
         change = HARNESS_CHANGES[key]
         if change is None:
-            return f"deletes or rewrites {name}'s session records (`{shown}`), which every approval there is checked against", "", True
+            return (f"deletes or rewrites {name}'s session records (`{shown}`)" + ", which every approval there is checked against" * (
+                name in ("claude", "codex")), "", True)
         scope = next((v for o, v in _harness_options(rest, HARNESS_VALUED[name]) if o in ("-s", "--scope")), "") if name == "claude" else ""
         mine = "workspace" if scope in ("project", "local") and not (scope == "local" and change[1] == "state") else change[1]
         if _settings_elsewhere(name, mine, words, where, line):
@@ -15142,6 +15213,10 @@ def _harness_change(words: list, where: str, line: str, written: set) -> tuple:
     if (name, verbs[:1]) == ("claude", ["ultrareview"]) and "--trust-workspace" in asks:
         return (f"trusts this folder for a review's run (`{shown}`), where its git configuration and Claude Code project settings run "
                 "programs no guard reads", TRUSTS, False)
+    if (name, verbs[:1]) == ("opencode", ["api"]):  # its server's own API: an operation by name, or a method and a path
+        asked = next((w for w in rest[rest.index("api") + 1:] if w[:1] != "-"), "")
+        return ("", "", False) if asked.upper() in ("GET", "HEAD") or re.search(r"(?i)\.(?:list|get|status|messages|context)$", asked) else (
+            f"asks OpenCode's server for more than a read (`{shown}`)", "it can start a prompt or a command that no guard reads", False)
     if (verbs[:1] and verbs[0] not in HARNESS_SESSIONS[name]) or f"{name} {' '.join(verbs)}" in HARNESS_QUIET:
         return "", "", False
     found = _harness_session(name, rest, words, where, line, written)
@@ -15341,12 +15416,13 @@ def _only_reads(text: str, cwd: str) -> bool:
 
 def check_typed(tool_input: dict, config: dict, cwd: str, session: dict | None) -> str | None:
     """What Codex's write_stdin types, judged as the session it goes to runs it (see STDIN_TOOLS). A poll and keys that
-    start nothing new pass; a line is the unsubmitted text before it on the record, then its own characters."""
+    start nothing new pass; a line is the unsubmitted text before it on the record, then its own characters. Antigravity's
+    module reads its own record, and says what it found beside the call (synthesis/antigravity.py)."""
     chars = str(tool_input.get("chars") or "")
     if STDIN_QUIET.fullmatch(chars):
         return None
     sid = "" if tool_input.get("session_id") is None else str(tool_input.get("session_id"))
-    start, before = _typed_session(str((session or {}).get("transcript_path") or ""), sid)
+    start, before = ((session or {}).get("antigravity") or {}).get("typed") or _typed_session(str((session or {}).get("transcript_path") or ""), sid)
     before = [t for t in before if t != chars]  # the record may hold this very call already, as a try that was held
     text, cmd = re.split(r"[\r\n]", "".join(before))[-1] + chars, str((start or {}).get("cmd") or "")
     began = os.path.normpath(os.path.join(cwd, os.path.expanduser(str(start.get("workdir") or "")))) if start else cwd
@@ -15368,7 +15444,7 @@ def check_typed(tool_input: dict, config: dict, cwd: str, session: dict | None) 
     if approvals.consume("typed-input", subject, session):
         return None
     code = approvals.request("typed-input", subject, f"typed into session {sid}: {text[:120]!r}")
-    return (f"Codex's write_stdin {why}. Show the principal the exact text and the session it goes to and ask them to type "
+    return (f"This call {why}. Show the principal the exact text and the session it goes to and ask them to type "
             f"{approvals.how(code)}; then make the identical call again. A line that only reads (ls, cat, git status), a "
             "poll and Ctrl-C need no code.")
 
@@ -17657,6 +17733,8 @@ def check(tool: str, tool_input: dict, config: dict, cwd: str | None = None, ses
             if issue:
                 return issue
         reason = _check(tool, tool_input, config, cwd, session)
+        if ASKS_CODE.search(reason or ""):
+            reason = approvals.unasked(reason, session)
         code = ASKS_CODE.search(reason or "")
         since = approvals.since_then(code[0][-6:]) if code else ""
         if not since or since in reason:

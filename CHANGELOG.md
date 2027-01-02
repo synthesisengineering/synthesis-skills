@@ -4,6 +4,22 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.87.0] - 2027-01-02
+
+Synthesis now works in six agentic AI harnesses. OpenCode and Google Antigravity join Claude Code, Codex, Muse and DeepSeek Harness, with the same skills, the same project brief when a chat starts, and the same guard on what an agent sends, deploys or deletes.
+
+### Added
+
+- **OpenCode**, 2.7.0 or newer, in its app and in its command. It gets two plugins, one with the skills and one with the guard, so a skill that OpenCode can't read never switches the guard off. A repository whose settings turn plugins off doesn't turn off these two.
+- **Google Antigravity**: its app from 2.41.1 and its command `agy` from 1.6.1. The skills come as a plugin, and the guard is one entry in Antigravity's own hooks file, so it also holds for the workers of a `/swarm`.
+- Setup finds both and installs into them. If you update from an earlier release, run this line once after the update, because the tool that brings you here doesn't know the two yet: `~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.87.0 --clients opencode,antigravity`. Your own settings in their files stay as you wrote them, comments included, and uninstalling takes out only what setup added.
+- [Supported harnesses](README.md#supported-harnesses), a table of what synthesis does in each of the six and what it can't do there.
+- `synthesis doctor` says whether each of the two is new enough and holds what setup put there. While OpenCode runs, it also says whether both plugins are at work in the folder you are in.
+
+### Changed
+
+- No approval code counts in OpenCode or Antigravity, as in Muse, because synthesis can't be sure there that it was you who typed it. In these three, a held call now says so plainly and shows no code. Do the step yourself, or have a chat in Claude Code, Codex or DeepSeek Harness do it, where you can approve it. Muse used to show a code that could do nothing.
+
 ## [5.86.1] - 2027-01-01
 
 What you save reaches GitHub on the first try. A picture, a checksum or a built file no longer stops a commit as if it held a key, and a large repository publishes in seconds.

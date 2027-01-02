@@ -28,7 +28,7 @@
       "shortDescription": "Project work",
       "category": "productivity",
       "keywords": ["agent-skills", "project-management", "knowledge-base", "cross-agent"],
-      "description": "Project work that outlasts a session: resuming a project in any harness, waiting on a bounded event, running a delegated task to the end, adversarial review rounds, keeping Claude Code, Codex and Muse in step, and capturing what a session learned into a knowledge base and publishing that knowledge base."
+      "description": "Project work that outlasts a session: resuming a project in any harness, waiting on a bounded event, running a delegated task to the end, adversarial review rounds, keeping your agent harnesses in step, and capturing what a session learned into a knowledge base and publishing that knowledge base."
     },
     "engineering": {
       "name": "synthesis-skills-engineering",

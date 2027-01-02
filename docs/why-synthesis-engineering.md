@@ -3,8 +3,7 @@
 AI coding products keep getting better. That makes Synthesis Engineering more
 useful, not less.
 
-Claude Code, Codex, Muse and other agent harnesses are powerful working
-environments. Each has its own tools, security model, plugins, session lifecycle,
+Claude Code, Codex, Muse, DeepSeek Harness, OpenCode, Google Antigravity and other agent harnesses are powerful working environments. Each has its own tools, security model, plugins, session lifecycle,
 and strengths. None should be reduced to a replaceable model endpoint. At the
 same time, a user's projects, methods, knowledge, decisions, and safety rules
 should not be trapped inside one client or one chat.
@@ -45,8 +44,7 @@ Synthesis Engineering combines six public capabilities:
    visible, and the optional commit check refuses a commit inside another live
    session's claim, so overlapping writes are not left to social convention.
 4. **Safety controls.** Hooks hold sends and deploys for the person's approval of
-   the exact call and refuse destructive commands, the same way in every
-   harness; the commit check adds credential and disclosure scanning.
+   the exact call and refuse destructive commands in every supported harness. An approval counts in Claude Code, Codex and DeepSeek Harness; in Muse, OpenCode and Antigravity the action stays held. The commit check adds credential and disclosure scanning.
 5. **Verification.** One test command covers the core and every skill, and
    `synthesis doctor` checks what is actually installed in each harness, whether
    its hooks are wired, and whether the person has trusted them.

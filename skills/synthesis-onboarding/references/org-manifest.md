@@ -105,7 +105,7 @@ public engine performs every step.
 | `org.name` | Optional display name used only in local welcome text. |
 | `org.workspace` | Required safe directory identifier. |
 | `ecosystem.plugin` | Optional Boolean; defaults to true. |
-| `ecosystem.clients` | Optional subset of `claude`, `codex` and `muse`; defaults to `claude` and `codex`. |
+| `ecosystem.clients` | Optional subset of `claude`, `codex`, `muse`, `opencode` and `antigravity`; defaults to `claude` and `codex`. |
 | `ecosystem.channel` | `stable` by default or explicit `edge`. |
 | `ecosystem.version_pin` | Optional exact `X.Y.Z`; overrides the channel. |
 | `skills_repos[]` | `name`, safe `repository`, and fixed `capability: skills-install`. Setup performs the copy. |
@@ -187,7 +187,7 @@ diverged commits is skipped and named.
 
 Shared skills repositories are data sources, not execution authorities. Setup
 copies `skills/<name>/` (or top-level `<name>/`, never both layouts at once) once, into
-`~/.agents/skills/<name>`, which Codex and Muse read, and makes Claude Code's entry,
+`~/.agents/skills/<name>`, which Codex, Muse, DeepSeek Harness (by default), OpenCode and Google Antigravity read, and makes Claude Code's entry,
 `~/.claude/skills/<name>`, a relative link to it (`../../.agents/skills/<name>` where
 both folders are where they are named), worked out from where each folder really is and
 checked after it is made; never `~/.codex/skills/`. Where the two entries are one folder

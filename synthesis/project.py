@@ -665,7 +665,7 @@ def record_claim_problem(repo: Path, records, session_id: str) -> str:
             if path.resolve() != path or directory not in path.parents:
                 return "Cannot verify claims outside the current project."
             selected[name] = str(path.relative_to(directory))
-        real, root = paths.real(repo), paths.codex_root(session_id)
+        real, root = paths.real(repo), paths.root_session(session_id)
         own = set(board.covered([board.split_claim(c) for c in current.claims], real, records))
         held = set()
         for seat in seats:
