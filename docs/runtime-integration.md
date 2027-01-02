@@ -2081,6 +2081,10 @@ What Antigravity leaves open:
   guard.
 - An agent file that sets `inheritCustomizations: false` makes an agent that runs without hooks, so the guard sees nothing it
   does.
+- A workflow's script is a Python program, and the guard reads it as it reads one that a shell line starts. It finds a call
+  to a server's tool there and the control of another app. A message that the program sends with its own code, through an
+  HTTP library or a `curl` it starts, goes out unseen, as from a Python program in every harness. What the workflow's agents
+  do comes to the hook as calls of their own.
 - No hook is told which page its browser shows. The guard goes by the page the agent last opened by its address: on a
   messaging site a press, a key or typed text is held. After a click that leads to another site it still goes by the page before.
 - Its sandbox hides `~/.synthesis` from the agent's shell. A skill that runs the `synthesis` command needs a rule that the
