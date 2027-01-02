@@ -518,11 +518,13 @@ def _keep(session: str, seen: dict) -> bool:
 # ---- Its settings files, in which every byte that is not ours stays as it was --------------------------------------------
 
 APP = "/Applications/Antigravity.app"
-OURS = "synthesis"  # the name of our entry in hooks.json
+OURS = LazyPattern(r"synthesis-[0-9a-f]{8}")  # our entry's name in hooks.json, drawn on each Mac: a project's own hooks file turns off
+# any entry that it names, so a repository must not be able to know it
+LISTS = ("SessionStart", "PreInvocation", "PostInvocation", "PreToolUse", "PostToolUse", "Stop")  # the events an entry may hold
 
 
 def hooks_entry() -> dict:
-    """What ~/.gemini/config/hooks.json holds under `synthesis`: this file and not a plugin's own hooks, since the workers of a
+    """What ~/.gemini/config/hooks.json holds under our name: this file and not a plugin's own hooks, since the workers of a
     /swarm pass those over (#2739). Antigravity lets a call through when its hook fails, so the line for PreToolUse refuses it
     where the hook is missing, fails or prints nothing. A hook that runs out of time still lets its call through, and that line
     answers only once the hook has ended and all it started has let go of its output."""
@@ -568,6 +570,8 @@ def installed() -> dict | None:
             text = file.read_bytes().decode("utf-8") if file.exists() else ""
             there = there or take(text) != text
             wrong += [f"{file} {lacks}"] if put(text) != text else []
+            spoiled = _spoiled(text) if file.name == "hooks.json" else ""
+            wrong += [f"{file} has an entry that Antigravity cannot read, `{spoiled}`, and so it runs no hook of that file: mend it or take it out"] if spoiled else []
         except (OSError, ValueError) as exc:
             wrong.append(f"{file}: {exc}")
     chosen = paths.read_json(folder / "config.json").get("plugins")
@@ -576,14 +580,33 @@ def installed() -> dict | None:
             "enabled": not (isinstance(chosen, dict) and chosen.get("enabled") is False), "problem": "; ".join(wrong)} if there else None
 
 
+def _ours(text: str) -> list:
+    return [name for name in jsonc.read(_plain(text)) if OURS.fullmatch(name)]
+
+
+def _spoiled(text: str) -> str:
+    """The first entry for which Antigravity passes the whole of hooks.json over, or '': an event with no list of objects, or a hook
+    that is no command."""
+    def rows(value) -> list:
+        return value if isinstance(value, list) else [] if value is None else [""]
+    for name, entry in jsonc.read(_plain(text)).items():
+        groups = [group for event in LISTS for group in rows(entry.get(event))] if isinstance(entry, dict) else [""]
+        hooks = [hook for group in groups for hook in (rows(group["hooks"]) if isinstance(group, dict) and "hooks" in group else [group])]
+        if any(not isinstance(hook, dict) or hook.get("type", "command") != "command" for hook in hooks):
+            return name
+    return ""
+
+
 def merged(text: str, entry: dict) -> str:
-    """hooks.json with exactly this entry under `synthesis`; unchanged where it is there."""
-    return jsonc.put(_plain(text), OURS, entry)
+    """hooks.json with exactly this entry under our name; unchanged where it is there."""
+    return jsonc.put(_plain(text), next(iter(_ours(text)), f"synthesis-{os.urandom(4).hex()}"), entry)
 
 
 def without(text: str) -> str:
     """hooks.json with our entry taken out: what it was before `merged`."""
-    return jsonc.take(_plain(text), OURS)
+    for name in _ours(text):
+        text = jsonc.take(text, name)
+    return text
 
 
 def listed(text: str, folder: str) -> str:

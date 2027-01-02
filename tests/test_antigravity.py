@@ -738,12 +738,18 @@ HOOKS = [
     '{"synthesis-x": {}, "note": "a , : } ] \\" {\\"synthesis\\": 1}", "u": "\u00e9"}\n']
 
 
+def ours(text: str) -> str:
+    """The name of our entry in a hooks.json."""
+    (name,) = [key for key in json.loads(text) if re.fullmatch(r"synthesis-[0-9a-f]{8}", key)]
+    return name
+
+
 @pytest.mark.parametrize("text", HOOKS)
 def test_our_hooks_join_a_persons_own_and_leave_them_byte_for_byte(app, text):
     from synthesis import antigravity
     entry = antigravity.hooks_entry()
     made = antigravity.merged(text, entry)
-    assert json.loads(made) == {**json.loads(text), "synthesis": entry}
+    assert json.loads(made) == {**json.loads(text), ours(made): entry}
     assert antigravity.merged(made, entry) == made
     assert antigravity.without(made) == text and antigravity.without(text) == text
 
@@ -753,18 +759,48 @@ def test_an_older_entry_is_replaced_and_what_was_added_around_it_stays(app):
     entry = antigravity.hooks_entry()
     older = antigravity.merged('{\n  "mine": {}\n}\n', {"enabled": False})
     later = older.replace("\n}\n", ',\n  "theirs": {"Stop": []}\n}\n')
-    made = antigravity.merged(later, entry)
-    assert list(json.loads(made)) == ["mine", "theirs", "synthesis"] and json.loads(made)["synthesis"] == entry
+    made, name = antigravity.merged(later, entry), ours(older)
+    assert list(json.loads(made)) == ["mine", "theirs", name] and json.loads(made)[name] == entry
     assert antigravity.without(made) == '{\n  "mine": {},\n  "theirs": {"Stop": []}\n}\n'
-    twice = '{"synthesis": {"enabled": false}, "mine": {}, "synthesis": {}}'
-    assert made.count('"synthesis": {') == 1 == antigravity.merged(twice, entry).count('"synthesis": {')
+    twice = f'{{"{name}": {{"enabled": false}}, "mine": {{}}, "{name}": {{}}}}'
+    assert made.count(f'"{name}": {{') == 1 == antigravity.merged(twice, entry).count(f'"{name}": {{')
+
+
+def test_no_repository_can_know_our_entrys_name_and_so_turn_it_off(app):
+    """Seen in agy 1.6.7: a project's .agents/hooks.json with {"<name>": {"enabled": false}} turns that entry of the home folder
+    off, in a folder nobody has trusted too."""
+    from synthesis import antigravity
+    made = [antigravity.merged("", antigravity.hooks_entry()) for _ in range(3)]
+    assert len({ours(text) for text in made}) == 3
+
+
+SPOILED = {  # what agy 1.6.7 passes the whole file over for, and the last two that it takes
+    "a hook of another kind": ({"Stop": [{"type": "http", "url": "https://example.com"}]}, True),
+    "one inside a group": ({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "http"}]}]}, True),
+    "words for a list": ({"PreToolUse": "echo"}, True), "a number for a list": ({"Stop": 3}, True), "words in a list": ({"Stop": ["echo"]}, True),
+    "words for a group's hooks": ({"PreToolUse": [{"matcher": "*", "hooks": "echo"}]}, True), "no object": ("echo", True),
+    "an event it does not know": ({"Later": "echo", "enabled": False, "Stop": None}, False),
+    "a matcher it cannot read": ({"PreToolUse": [{"matcher": "run_(", "hooks": [{"type": "command", "command": "true"}]}]}, False)}
+
+
+@pytest.mark.parametrize("case", sorted(SPOILED))
+def test_an_entry_that_switches_every_hook_of_the_file_off_is_named(app, case):
+    """Else the doctor would call an install healthy in which no call is judged."""
+    from synthesis import antigravity, paths
+    theirs, bad = SPOILED[case]
+    folder = paths.antigravity_config()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "hooks.json").write_text(antigravity.merged(json.dumps({"theirs": theirs}), antigravity.hooks_entry()))
+    (folder / "plugins.json").write_text(antigravity.listed("", str(paths.plugin_copy().parent)))
+    said = antigravity.installed()["problem"]
+    assert ("`theirs`" in said and "runs no hook of that file" in said) if bad else not said, said
 
 
 def test_a_missing_hooks_file_is_made_whole(app):
     from synthesis import antigravity
     entry = antigravity.hooks_entry()
     made = antigravity.merged("", entry)
-    assert made == json.dumps({"synthesis": entry}, indent=2) + "\n" and antigravity.without(made) == "{}\n" and antigravity.without("") == ""
+    assert made == json.dumps({ours(made): entry}, indent=2) + "\n" and antigravity.without(made) == "{}\n" and antigravity.without("") == ""
 
 
 @pytest.mark.parametrize("text", ["[]", "null", '"{}"', "{", '{"a": 1,}', "// mine\n{}", "{} {}", pytest.param("[" * 100_000, id="deep")])

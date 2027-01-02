@@ -2053,8 +2053,10 @@ What OpenCode leaves open:
 ## Google Antigravity
 
 Antigravity's desktop app (2.41.1 or newer) and its `agy` command (1.6.1 or newer) read one settings folder,
-`~/.gemini/config`. Setup adds an entry named `synthesis` to its `hooks.json`, and lists the folder that holds the copy of the
-release in its `plugins.json`. The hooks are not in the plugin, because the workers of a `/swarm` skip a plugin's own hooks (2739).
+`~/.gemini/config`. Setup adds an entry to its `hooks.json`, and lists the folder that holds the copy of the release in its
+`plugins.json`. The hooks are not in the plugin, because the workers of a `/swarm` skip a plugin's own hooks (2739). The
+entry's name is `synthesis-` and eight characters drawn on that Mac: a hooks file in a project turns off any entry that it
+names, so no repository may know ours.
 
 The entry hands four events to the stable hook with `--from antigravity`, and `synthesis/antigravity.py` puts each in Claude
 Code's shape:

@@ -160,7 +160,9 @@ def test_antigravity_gets_the_skills_and_the_hooks_and_a_persons_own_stay_byte_f
     for name, text in own.items():
         (config / name).write_text(text)
     assert setup.install_plugin("antigravity", agy, source=source) == "antigravity: installed synthesis-skills 5.87.0"
-    assert json.loads((config / "hooks.json").read_text()) == {**json.loads(own["hooks.json"]), "synthesis": antigravity.hooks_entry()}
+    hooks = json.loads((config / "hooks.json").read_text())
+    (name,) = set(hooks) - set(json.loads(own["hooks.json"]))
+    assert name.startswith("synthesis-") and hooks == {**json.loads(own["hooks.json"]), name: antigravity.hooks_entry()}
     assert json.loads((config / "plugins.json").read_text())["entries"] == [{"path": "~/mine"}, {"path": str(copy.parent)}]
     assert setup.plugin_entry("antigravity", agy) == {"version": "5.87.0", "path": copy, "enabled": True, "problem": ""} and (copy / CORE).is_file()
     assert setup.install_plugin("antigravity", agy, source=source) == "antigravity: updated synthesis-skills 5.87.0"

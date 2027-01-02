@@ -5756,18 +5756,18 @@ PLUGIN_BUDGET += 31 + 5
 CORE_BUDGET += 47 + 2
 PLUGIN_BUDGET += 47 + 2
 
-# 5.87.0 OpenCode and Google Antigravity get what the other four harnesses get (2027-01-01, the principal's request). CORE, 1,184 more.
-# antigravity.py, 613: each of its four events in Claude Code's shape and the answer back (45, a docstring of 42 that says what each tool
+# 5.87.0 OpenCode and Google Antigravity get what the other four harnesses get (2027-01-01, the principal's request). CORE, 1,207 more.
+# antigravity.py, 636: each of its four events in Claude Code's shape and the answer back (45, a docstring of 42 that says what each tool
 # is to the guard, and 49 of names and words), a call by the names the guard reads (101), a step in a browser or in another app (130), its
 # undocumented transcript read for a prompt, a compaction, a reply and what a command was typed (138), its folders (12), and its settings
-# files and versions (96). opencode.py, 211, the same for OpenCode, whose events come whole. jsonc.py, 132: one entry put into and taken out
+# files and versions (119, with a name for our entry that no repository can know, and the entry that stops every hook). opencode.py, 211, the same for OpenCode, whose events come whole. jsonc.py, 132: one entry put into and taken out
 # of a person's settings file, with every other byte as it was. guards.py, 78: each command's subcommands and what they change (53), its
 # settings' places and sessions (19), what a browser's page is there (2), typed input (2), and no code shown where none counts (2).
 # hook.py, 45: the harness's module on both sides of an event, and a brief that comes with a prompt. doctor.py, 44: each one's version,
 # plugin and hooks. paths.py, 43: their folders, programs and session ids. approvals.py, 15: the harnesses where no code counts, each with
 # its reason. install.py, 2, and wait.py, 1. PLUGIN, 153 more: folders.py, which installs into both (136), setup.py (14) and release.py (3).
-CORE_BUDGET += 613 + 211 + 132 + 78 + 45 + 44 + 43 + 15 + 2 + 1
-PLUGIN_BUDGET += 1184 + 136 + 14 + 3
+CORE_BUDGET += 636 + 211 + 132 + 78 + 45 + 44 + 43 + 15 + 2 + 1
+PLUGIN_BUDGET += 1207 + 136 + 14 + 3
 
 
 def test_core_stays_within_its_budget():
