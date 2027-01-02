@@ -6,9 +6,7 @@ one.
 
 ## Before you report a problem
 
-Run `synthesis doctor`. It checks the runtime, each harness's installed plugin,
-hook wiring and trust, and Codex's settings, and it names hooks still waiting
-for your approval in Codex's `/hooks` or in `muse plugins approve`. Many
+Run `synthesis doctor`. It checks the runtime, Codex's settings, and the installed plugin and hooks in each harness on the Mac: Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity. It names hooks still waiting for your approval in Codex's `/hooks` or in `muse plugins approve`; the other four ask for none. Many
 install problems end there. If yours does not, include its output in the bug
 report along with the harness, its version and `synthesis version`.
 

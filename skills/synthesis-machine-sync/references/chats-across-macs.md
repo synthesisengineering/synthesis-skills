@@ -45,7 +45,7 @@ the other Mac has it on its board, however long that takes. It is delivered once
 
 ## What wakes a chat there
 
-The command of its own app wakes a Codex or Muse chat. A Claude Code chat wakes by itself: where this is turned on, a
+The command of its own app wakes a Codex or Muse chat. Nothing wakes a DeepSeek, OpenCode or Google Antigravity chat: it shows the message at its next prompt. A Claude Code chat wakes by itself: where this is turned on, a
 small watcher stands beside it once its app has opened it, and again when each of its turns ends. A message that finds the
 app closed waits, and wakes the chat when the app opens it again. Without a watcher the message is shown at the chat's
 next prompt. A Claude Code chat has none in three cases:

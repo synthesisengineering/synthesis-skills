@@ -1,14 +1,13 @@
 # Runtime contract
 
 What a harness adapter must provide for the synthesis runtime to work in it.
-Claude Code and Codex meet this contract, and Muse meets it with the gaps stated
-under [Muse](#muse); an adapter for another harness meets the same one. DeepSeek
+Claude Code and Codex meet this contract. Muse, OpenCode and Google Antigravity meet it with the gaps stated under [Muse](#muse), [OpenCode](#opencode) and [Google Antigravity](#google-antigravity); an adapter for another harness meets the same one. DeepSeek
 Harness has an adapter whose live run passed on one dsh release, and synthesis
 claims there only what that run covered ([What synthesis claims in DeepSeek
 Harness](#what-synthesis-claims-in-deepseek-harness-and-what-it-does-not)). The M5
 sandbox run of 2026-10-05 (Claude Code 2.1.288, Codex 0.160.0, Muse 1.4.3) is the
 evidence for what this page says about each harness. The code it describes is `hooks/hooks.json`,
-`.muse-plugin/`, `.dsh-plugin/`, `synthesis/hook.py`, `synthesis/codex.py`, `synthesis/install.py` and `synthesis/dsh.py`.
+`.muse-plugin/`, `.dsh-plugin/`, `synthesis/hook.py`, `synthesis/codex.py`, `synthesis/install.py`, `synthesis/dsh.py`, `synthesis/opencode.py`, `synthesis/antigravity.py` and `synthesis/adapters/`.
 
 ## Skills
 
@@ -37,7 +36,7 @@ plugin, so every release left the plugin's copies waiting and Codex ran none of
 synthesis's hooks until the person approved them again (found 2026-11-05 on Codex
 0.166 by running a real turn). So the plugin ships no hook to Codex, and Codex runs
 the four that setup declares in its own `hooks.json`, trusted by their declaration
-alone, approved once in its Settings > Hooks ([Hook trust](#hook-trust), A47). The script runs
+alone, approved once in its Settings > Hooks ([Hook trust](#hook-trust), A47). DeepSeek Harness, OpenCode and Antigravity ask for no approval of the hooks. The script runs
 `~/.synthesis/v5/current/synthesis/hook.py <event>` with the interpreter pinned
 at install, by its real path, owned by root with every folder above it and
 writable by neither this user nor its groups, with `-I -S` under `env -i` and
@@ -54,7 +53,7 @@ never neither.
 The SessionStart registration in `hooks/hooks.json` also passes the plugin folder the
 harness loaded (Claude Code's `${CLAUDE_PLUGIN_ROOT}`), and Muse's session start passes
 `MUSE_PLUGIN_ROOT` or the script's own location; the other events pass their event alone,
-as each hook declared in Codex's own `hooks.json` does. That folder is the harness's own plugin cache, which the
+as each hook declared in Codex's own `hooks.json` does. OpenCode's plugin and Antigravity's entry add `--from opencode` or `--from antigravity` to each event, and that harness's module translates the payload and the answer. That folder is the harness's own plugin cache, which the
 guard does not protect, so since 5.24.0 a session start installs from it only into
 a synthesis home that no runtime has been in: the first install. The bootstrap that
 runs while the stable hook is missing (`install.py`, which passes `synthesis install
@@ -84,8 +83,7 @@ the session start says so once, naming both versions and the launcher's line, an
 
 The PreToolUse matcher is the regular expression in `hooks/hooks.json`;
 `tests/test_hooks_registration.py` checks that every guarded tool reaches it and
-that the built-in reads never start it. A harness without matchers (Muse) runs the
-hook for every tool, and the hook returns at once for tools it does not guard.
+that the built-in reads never start it. A harness without matchers (Muse, OpenCode) runs the hook for every tool, and so does Antigravity's entry, whose matcher is `*`; the hook returns at once for tools it does not guard.
 Register no other events: `tests/test_hooks_registration.py` fails if more than
 these four appear.
 
@@ -104,7 +102,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 
 | Field | Events | Used for |
 |---|---|---|
-| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or `DSH_SESSION_ID` from the environment. Without `transcript_path`, the approval check finds the transcript the prompt hook recorded for that id, or DeepSeek Harness's log by the id (see [Approvals](#approvals)). Muse names none (`transcript_path` is null), so the approval check finds no Muse record; only the calendar rule finds a Muse session's record, by its id (see [Muse](#muse)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
+| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID`, `DSH_SESSION_ID`, `OPENCODE_SESSION_ID`, `ANTIGRAVITY_ROOT_CONVERSATION_ID` or `ANTIGRAVITY_CONVERSATION_ID` from the environment. Without `transcript_path`, the approval check finds the transcript the prompt hook recorded for that id, or DeepSeek Harness's log by the id (see [Approvals](#approvals)). Muse names none (`transcript_path` is null), so the approval check finds no Muse record; only the calendar rule finds a Muse session's record, by its id (see [Muse](#muse)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
 | `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
@@ -115,15 +113,14 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 | `stop_hook_active` | Stop | Whether this turn end follows a hook's earlier request to continue. |
 | `background_tasks`, `session_crons` | Stop | Whether something already scheduled will wake an autopilot session. |
 
-The harness is identified first from where its transcript lives: under
+A payload sent with `--from` names its harness. Any other is identified first from where its transcript lives: under
 `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) it is Claude Code, under
 `$CODEX_HOME/sessions` or in a file named `rollout-*` it is Codex, under
 `$XDG_DATA_HOME/muse/sessions` (default `~/.local/share`) it is Muse, under
 `$DSH_HOME/sessions` (default `~/.dsh`) it is DeepSeek Harness. Without a
 transcript path it comes from the environment (`CLAUDECODE` or
 `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or
-`MUSE_PLUGIN_ROOT`, then `DSH_SESSION_ID`, which dsh's adapter sets for its hook, or
-`DSH_SHELL`, which dsh sets in its shells). Codex sets `CODEX_THREAD_ID` in its shell tool but not in hook
+`MUSE_PLUGIN_ROOT`, then `DSH_SESSION_ID`, which dsh's adapter sets for its hook, or `DSH_SHELL`, which dsh sets in its shells, then `OPENCODE_SESSION_ID`, `ANTIGRAVITY_ROOT_CONVERSATION_ID` or `ANTIGRAVITY_CONVERSATION_ID`). Codex sets `CODEX_THREAD_ID` in its shell tool but not in hook
 processes, which is why every Codex session once showed as `unknown` (M5 defect 2).
 A session's recorded harness is never overwritten with `unknown`. An adapter for a
 new harness adds its transcript folder and variables to `synthesis/paths.py`.
@@ -306,8 +303,7 @@ places a session keeps its own records in (`paths.WRITABLE`).
   known shell named bare nor one no user can write is judged as what runs, `<program> -c '<line>'`.
 - **A harness's own settings** change only on the principal's code (H14), by a file tool, a
   shell or the harness's own command: the file that holds Claude Code's MCP servers
-  (`~/.claude.json`) is among them, and a `claude`, `codex` or `muse` command that changes a
-  harness's settings or starts a session without the guard waits (Approvals, item 5).
+  (`~/.claude.json`) is among them, and a `claude`, `codex`, `muse`, `opencode` or `agy` command that changes a harness's settings or starts a session without the guard waits (Approvals, item 5).
 - **The guard's own settings** change through `synthesis config apply <file>`, run outside the
   sandbox: it shows the change key by key and waits for the principal's code of exactly that
   file's content, and the runtime's own launcher running that line outside the sandbox needs
@@ -351,9 +347,7 @@ places a session keeps its own records in (`paths.WRITABLE`).
   declaration, byte-order mark and newline conventions. If it cannot establish the interpreter's
   reading, it requests approval bound to the source bytes. The doctor uses the same reader for
   Python programs used by hooks and connectors.
-- **A Muse session gets no approval** until Muse's sandbox is shown to seal the folders:
-  its prompt hook grants nothing, a grant made elsewhere lets nothing through there, and a
-  held call says to make it in a Claude Code or Codex session.
+- **A Muse, OpenCode or Antigravity session gets no approval** until its shells are shown to be kept out of the sealed folders: its prompt hook grants nothing, a grant made elsewhere lets nothing through there, and a held call says to make it in Claude Code, Codex or DeepSeek Harness. Muse's sandbox is not shown to seal them, OpenCode has none, and Antigravity's record does not tell a typed prompt from one that a program sent.
 - **The move.** The first install or hook that finds `approvals/` not there moves the old
   records out of `state/` (and merges a line store the config once placed elsewhere),
   once; after that a file in an old place is a shell's and stays where it is, and the
@@ -384,7 +378,7 @@ the shell carries: `CLAUDE_CODE_SESSION_ID` (seen in a live Claude Code shell),
 `CODEX_THREAD_ID` (Codex sets it in its shell tool) or `MUSE_SESSION_ID`. Muse 1.4.3's
 binary names `MUSE_SESSION_ID`, but the M5 run could not show that its shell tool sets
 it (the offline provider calls no tools); until a live Muse session shows it, a Muse
-agent sets `SYNTHESIS_SESSION` to its session id for the commit. Credentials are never
+agent sets `SYNTHESIS_SESSION` to its session id for the commit. OpenCode's shells carry `OPENCODE_SESSION_ID` and Antigravity's `ANTIGRAVITY_ROOT_CONVERSATION_ID`, by which the check knows the session's claims; no approval counts there. Credentials are never
 approvable; vendors' published example keys pass by exact value.
 
 The person's prompt is the only source of an approval (R3.0). The agent runs as the
@@ -402,6 +396,8 @@ spent.
 | Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items in a turn the person began, whose start (`task_started`) names `composer` (the Codex app), `remote_ios` (its iPhone app) or `send_user_message_async_question` (a card's answer) and neither a parent turn nor an agent (A39); a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs); a message in a turn anything else began (`queue`, which `codex queue` from a shell makes too, `exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, Codex's reviewer, another agent), or whose start names no trigger or is not in the record, the `user_message` events of older rollouts among them |
 | Muse | `transcript_path`, which Muse's hooks get as null, so the approval check finds no record and nothing counts (a Muse session grants nothing until Muse's sandbox is shown to keep its shells out of the sealed folders); only the calendar rule finds the session's log, by its id (see [Muse](#muse)) | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 | DeepSeek Harness | the session's log, found by its id under the sessions root setup recorded, read with `compression.zstd`; protection is claimed only as far as the adapter's live run passed ([What synthesis claims](#what-synthesis-claims-in-deepseek-harness-and-what-it-does-not)) | `user/message` with source `user`, an `rpcId` and no `principal`, after a fork's seed marker, in the desktop and web profiles, in a session no writable folder or full access unseals ([DeepSeek Harness](#deepseek-harness)) | injected context of every kind (instructions, runtime context, the skill catalog, hooks, synthesis's own); schedules, goals, team and agent messages, tools, retries; a `user` prompt with no `rpcId` (an SDK's, a headless task's) or with a `principal` (a LiveShare viewer); history inherited before the seed marker |
+| OpenCode | none that a hook can read | nothing | everything |
+| Google Antigravity | the conversation's transcript, which shows a prompt that a program sent as it shows one that a person typed | nothing | everything |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
 `<task-notification>`, `<bash-stdout>`, pasted content) does not count. Nor does a code the
@@ -524,8 +520,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      starts; it is not held for a path it is merely handed. A shell's own words and words a
      sentence starts with (`select`, `for`, `case`, `read`, `which`) start no command there. Words for a
      reader are left alone: the value of a message option (`--body`, `-m`, `--title`,
-     `--prompt` and their like), given apart or attached as `--body=…`, the words given to `codex`, `claude`, `muse` and `gh`,
-     which run under their own guards, and a sentence that mentions a folder or shows a
+     `--prompt` and their like), given apart or attached as `--body=…`, the words given to `claude`, `codex`, `muse`, `opencode`, `agy` and `gh`, which run under their own guards, and a sentence that mentions a folder or shows a
      query (`select … where n > 5`).
    - **How it reads a Python program.** A program given to Python inline (`-c`, in each form
      Python takes it: `-Bc PROGRAM`, `-cPROGRAM`) or on its stdin is read by its syntax, and
@@ -754,8 +749,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      handed as a word; by standing in the state folder, its board or the session archive (in a
      transcript folder, by the bare name of a file that is there); and by the files `xargs`
      hands a program on a line that names one. A project's memory notes, a session's saved
-     workflow scripts and saved tool results name no folder. Values of message options and the
-     words given to `codex`, `claude`, `muse` and `gh` are left alone. An archive tool that
+     workflow scripts and saved tool results name no folder. Values of message options and the words given to `claude`, `codex`, `muse`, `opencode`, `agy` and `gh` are left alone. An archive tool that
      unpacks where it stands in a folder that holds or lies in a protected one, or where its
      members say (`-P`, `--absolute-names`, `--insecure`, `pax -r`), waits too; a copy into
      such a folder stays refused. A script file outside the runtime release that names one of
@@ -909,7 +903,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    only its installer writes, so a write there is refused outright. The person changes the
    settings, so a write to them is not refused: it waits for their code for exactly that
    call. A file tool (Write, Edit, MultiEdit, NotebookEdit,
-   Codex's `apply_patch`, Muse's `write_file` and `edit_file`) is bound to the tool, the
+   Codex's `apply_patch`, Muse's `write_file` and `edit_file`; OpenCode's and Antigravity's file tools are read under these names) is bound to the tool, the
    file and everything it writes; a shell command to the command, the folder it runs in,
    each script it runs and each file it names, as each stands then, so a file changed after
    the approval makes it a new command. A shell command is read as for the protected
@@ -964,7 +958,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    Code's configuration folder; Codex runs `bash -lc`, which reads `~/.bash_profile`,
    `~/.bash_login` or `~/.profile`; bash reads the file `BASH_ENV` names. Code there runs
    before every command, where no guard sees it. The harnesses, `synthesis doctor` and the
-   release tool run `claude`, `codex`, `muse` and `gh` wherever each resolves. So a write
+   release tool run `claude`, `codex`, `muse`, `dsh`, `opencode`, `agy` and `gh` wherever each resolves. So a write
    to any of these waits for the person's code, bound and read as for the settings above:
    `~/.zshenv`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin` and `~/.zlogout`, and the same names
    in `ZDOTDIR` (from the environment, or where `~/.zshenv` sets it); `~/.bash_profile`,
@@ -1009,10 +1003,9 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    `remote-control pair` and `exec-server`; Muse's `plugins` changes (approve, reject,
    enable, disable, install, update, remove, hook test, marketplace add, update and
    remove), `skills` changes, `mcp` changes, `auth set`, `login`, `logout`, `init` and `mxp
-   serve`. The hold names what the command changes and the file that holds it (Claude Code's
+   serve`. OpenCode's `plugin` changes (add, update, remove), `mcp` changes (add, auth, logout), `auth` changes, `service set` and `unset`, `machine add` and `update`, `pair`, and a write through `api`; Antigravity's `plugin` changes (install, uninstall, enable, disable, import), `mcp` changes, `install`, `login`, `logout`, `remote-control start` and `mic-serve`. The hold names what the command changes and the file that holds it (Claude Code's
    settings, its plugin or skills folder, or `~/.claude.json`, which holds its MCP servers;
-   Codex's `config.toml` or `auth.json`; Muse's `settings.json`, plugin records or
-   `auth.json`), bound as for the settings above. A change in folders no session of the
+   Codex's `config.toml` or `auth.json`; Muse's `settings.json`, plugin records or `auth.json`; OpenCode's `opencode.json`, `service.json` or the sign-ins in its `opencode.db`; Antigravity's `plugins` folder or `mcp_config.json`), bound as for the settings above. A change in folders no session of the
    person's uses, as a test home is (the folder given in full, as `$PWD` or a fresh
    `mktemp -d`; for Muse its settings folder, and its data folder too for a plugin, which
    keeps its records there), needs none; so does one a helper function runs with each call's
@@ -1072,7 +1065,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    `set_session_fast_mode`, `set_session_output_style`, `set_remote_control`,
    `set_session_connector_enabled`) wait for the code of that call, what the app fills in
    left out. Help, a version, a read, a dry run and a prompt run that keeps the guard
-   (`claude -p`, `codex exec`, `muse exec`, `--settings` that only turns the sandbox on, as
+   (`claude -p`, `codex exec`, `muse exec`, `opencode run`, `agy -p`, `--settings` that only turns the sandbox on, as
    the sandbox pilot does) need no code. A subcommand a later version adds is read as a
    prompt until it is named in the guard.
 6. **No hook text holds the phrase** (see What the hook returns).
@@ -1083,7 +1076,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
 
 - **What H14 leaves open** (H14 and its two reviews). A subcommand a later release adds reads as a prompt until it is
   named in the guard. A server whose client chooses each session's settings (`codex app-server`, `codex --remote`,
-  `muse serve --per-session`) and Claude Code's `remote-control` pass, as do `claude plugin eval --scaffold` and
+  `muse serve --per-session`, `opencode serve`, `agy server start`) and Claude Code's `remote-control` pass, as do `claude plugin eval --scaffold` and
   `--mocks off`. gh run with its config folder moved (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`) runs that folder's aliases and
   pager unread. Spellings past those read are not followed: `$(type -p claude)`, `npm exec --package=...`, a script that
   runs its arguments after `shift`, other languages' process calls. A Python program's command is judged only where its
@@ -1483,7 +1476,7 @@ in `synthesis/update.py`:
   temporary folder starts no check. `"update_check": false` in the config turns the check and the line off; so does a
   config that cannot be read.
 - **The line.** While `latest` is newer than the running runtime, SessionStart adds one line to `additionalContext`,
-  the same in Claude Code, Codex and Muse, and never as a `systemMessage`. Once a day, the first session to start gets
+  the same in every supported harness, and never as a `systemMessage`. Once a day, the first session to start gets
   the line that tells the agent to offer the update:
 
   > synthesis 5.66.0 is released, and this Mac runs 5.65.0. Offer the person the update once. On their yes, run this
@@ -1569,7 +1562,7 @@ ritual line, the unread-message count and, while GitHub has a release newer than
 the runtime, one line about it ([a newer release](#a-newer-release)). Re-injecting it after compaction is
 what lets a long session keep its directive. Claude Code and Codex rerun
 SessionStart after compacting (M5: Claude Code's `/compact`, Codex's automatic
-compaction). An adapter for a harness that does not must say so; a session there
+compaction). DeepSeek Harness's adapter, OpenCode's plugin and Antigravity's module ask for the brief again at the first model request after one. An adapter for a harness that does not must say so; a session there
 recovers with `synthesis brief`.
 
 A session that chooses its project after it started (`synthesis use`) gets the brief
@@ -1692,7 +1685,7 @@ as one; Codex's records show hooks refusing such nested calls inside the scripts
   that began it), hands its hooks the session's id, and gives the thread's shell its own (`CODEX_THREAD_ID`). So a
   child's `synthesis claim` was filed under its thread's id, and the write check and the commit hook took its own
   claimed file for a peer's. A thread's seat now records its session (`root`), read from its rollout by
-  `paths.codex_root`, and every check of who owns a path (`board.holders`: the write guard, the commit check, claims,
+  `paths.root_session`, and every check of who owns a path (`board.holders`: the write guard, the commit check, claims,
   worktrees and the project index) counts a session's seats as one owner. The hook trusts only the session id Codex
   names: a seat's record can let its session into the seat's own claims, never itself into another's.
 - **The doctor proves that Codex still runs hooks on nested calls.** Its `codex nested hooks`
@@ -2025,6 +2018,86 @@ only with `--dsh`, from its own clone, through the same path and the same code.
 | G13 | Every dsh release is a prerelease, and breaking changes are announced. | `engines.dsh` pins the line; setup refuses and the doctor warns outside it. |
 | G14 | From 0.3.0 a call can run on another execution host, a session's folder can move, and the catalog grew tools that run a program or drive the desktop. | The adapter holds a call on another host; a log that shows a move over a sealed folder grants nothing; a tool outside the catalog the guard knows waits for the code. |
 
+## OpenCode
+
+OpenCode (2.7.0 or newer) gets two of synthesis's plugins, both linked from `~/.config/opencode/plugins`. `synthesis-guard`
+is part of the runtime (`synthesis/adapters/opencode/guard/`). `synthesis-skills` comes from the copy of the release that setup
+writes (`~/.synthesis/v5/install/harness-plugins/synthesis-skills`), which Antigravity uses too. They are two so that a skill OpenCode cannot read never switches the guard off. OpenCode's server runs both in the person's own
+account, for the terminal app, the desktop app and `opencode run`. Two lines that setup
+adds to `~/.config/opencode/opencode.json`, and a setting its background service starts with, keep them on where a
+repository's settings would turn them off.
+
+The guard plugin hands four events to the stable hook with `--from opencode`, and `synthesis/opencode.py` puts each in
+Claude Code's shape:
+
+- **SessionStart** runs at a chat's first model request after OpenCode starts, and at the first one after a compaction. A
+  sub-agent gets no brief.
+- **UserPromptSubmit** runs for each prompt. What it adds reaches the model at that prompt's next request.
+- **PreToolUse** runs for every tool, in a sub-agent too, and for a script's own web requests other than a read. A tool the
+  module does not know is judged as one that may act.
+- **Stop** runs when a chat goes idle. A reply is sent back at most once in a row.
+
+**No approval counts in OpenCode** ([Approvals](#approvals)): it has no sandbox, so an agent's command could write one.
+
+What OpenCode leaves open:
+
+- It runs an agent's commands with the person's full access.
+- What the person types after `!` or in a terminal passes no guard, and neither does a shell block in a command template.
+- A server that someone starts with `opencode serve` or `--standalone` does not get the setting of the background service,
+  so there a repository's settings can turn both plugins off.
+- A repository can bring a plugin. OpenCode loads it without asking, with the person's rights, and one that loads after
+  synthesis's can change a call that was already judged.
+- Nothing wakes an idle chat from outside it: a message is shown at its next prompt.
+- synthesis does not copy its conversations to other Macs.
+
+## Google Antigravity
+
+Antigravity's desktop app (2.41.1 or newer) and its `agy` command (1.6.1 or newer) read one settings folder,
+`~/.gemini/config`. Setup adds an entry to its `hooks.json`, and lists the folder that holds the copy of the release in its
+`plugins.json`. The hooks are not in the plugin, because the workers of a `/swarm` skip a plugin's own hooks (2739). The
+entry's name is `synthesis-` and eight characters drawn on that Mac: a hooks file in a project turns off any entry that it
+names, so no repository may know ours.
+
+The entry hands four events to the stable hook with `--from antigravity`, and `synthesis/antigravity.py` puts each in Claude
+Code's shape:
+
+- **SessionStart** runs once, for a new conversation.
+- **PreInvocation** runs before every call of the model. It stands in for UserPromptSubmit where a new prompt came. It also
+  brings the brief again after a compaction, and in a conversation that no SessionStart began. Antigravity marks none of
+  these, so the module finds them in the conversation's transcript.
+- **PreToolUse** runs for every tool, in a sub-agent too. A tool that only reads is not judged, and one the module does not
+  know is judged as one that may act.
+- **Stop** runs where the model ended its own turn.
+
+**No approval counts in Antigravity** ([Approvals](#approvals)): its transcript shows a prompt that a program sent as it
+shows one that a person typed. So on the person's screen, where the guard cannot read what a press does in a messaging app, a
+browser or a terminal, such a press is held there and is the person's to make.
+
+What Antigravity leaves open:
+
+- **A hook that runs out of Antigravity's own limit lets the call through.** One that is missing, fails or prints nothing
+  does not: the command in `hooks.json` then answers with a deny.
+- A first message sent right after Antigravity starts can run before the hooks load (2860). That turn has no brief and no
+  guard.
+- An agent file that sets `inheritCustomizations: false` makes an agent that runs without hooks, so the guard sees nothing it
+  does. A call, a workflow or an `agy --agent` that starts one is held, by the name in the file, wherever Antigravity finds
+  such files (`antigravity.alone`). An agent of this kind that the person starts runs unguarded, and so does one whose name a
+  workflow puts together while it runs.
+- A workflow's script is a Python program, and the guard reads it as it reads one that a shell line starts. It finds a call
+  to a server's tool there and the control of another app. A message that the program sends with its own code, through an
+  HTTP library or a `curl` it starts, goes out unseen, as from a Python program in every harness. What the workflow's agents
+  do comes to the hook as calls of their own.
+- No hook is told which page its browser shows. The guard goes by the page the agent last opened by its address: on a
+  messaging site a press, a key or typed text is held. After a click that leads to another site it still goes by the page before.
+- Its sandbox hides `~/.synthesis` from the agent's shell. A skill that runs the `synthesis` command needs a rule that the
+  person adds, such as `command(synthesis)`.
+- After a compaction in the middle of a turn, the model makes one call before the brief is back: no event comes between the two.
+- The transcript's format is not documented. Where a record does not read as expected, a compaction is not seen and the
+  turn-end check has no reply to read.
+- The workers of a `/swarm` get none of the skills.
+- Nothing wakes an idle conversation from outside it: a message is shown at its next prompt.
+- synthesis does not copy its conversations to other Macs.
+
 ## The git the hook runs
 
 While it judges a call, the guard asks git: the top of a checkout, what a push would move and which version tags a
@@ -2119,6 +2192,12 @@ them starts while the guard judges:
 - **In DeepSeek Harness** the adapter, not the harness, runs the hook, and it holds a
   call whose hook cannot start, crashes, prints what is no JSON object or answers past
   5 seconds; its guard holds a call it did not judge ([DeepSeek Harness](#deepseek-harness)).
+- **In OpenCode** the guard plugin runs the hook, and it holds a call whose hook cannot start, fails, prints what is no
+  JSON object or answers past 5 seconds ([OpenCode](#opencode)).
+- **In Antigravity** a hook that fails or runs out of time lets the call through. So the command in its `hooks.json` answers
+  with a deny when the stable hook cannot start, fails or prints nothing, and the guard answers by its own 4-second
+  deadline. A hook that uses up the 10 seconds Antigravity gives it still lets the call through
+  ([Google Antigravity](#google-antigravity)).
 - **Stop fails open**, because a turn-end check that fails closed loops
   forever. The reply check sends a reply back at most once in a row, and an
   autopilot run is asked to continue at most `autopilot.max_continuations`
@@ -2184,8 +2263,7 @@ fails the line, which is unknown only where the two disagree.
 
 An adapter for another harness provides:
 
-1. a native plugin install through the harness's own commands, added to the
-   onboarding [setup.py](../skills/synthesis-onboarding/scripts/setup.py),
+1. a native plugin install through the harness's own commands or the settings files it documents, added to the onboarding [setup.py](../skills/synthesis-onboarding/scripts/setup.py),
    with an uninstall path;
 2. hook registration that calls the stable hook path for all four events, in
    the harness's own format;
@@ -2194,8 +2272,7 @@ An adapter for another harness provides:
    hook text and other sessions' messages, read in `synthesis/approvals.py`; without
    it the harness cannot carry approved sends or deploys;
 4. its transcript folder and a session-id and harness variable in `synthesis/paths.py`;
-5. a `synthesis doctor` check that reads the harness's installed plugin through
-   its own read-only listing command and confirms the hooks are wired;
+5. a `synthesis doctor` check that reads the harness's installed plugin through its own read-only listing command, or the files the harness loads it from, and confirms the hooks are wired;
 6. tests for each of these, and a stated list of what the harness cannot do.
 
 A harness is supported once these are merged and a fresh session in it shows

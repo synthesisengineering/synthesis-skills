@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import glob
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -37,7 +38,7 @@ from synthesis.codex import (BEFORE_ON_FAILURE, EVENTS, ON_FAILURE_FROM, STABLE_
 
 PLUGIN = "synthesis-skills"
 CORE, COLLECTIONS = "synthesis-skills-core", "synthesis-collections"  # a collections install's guard rides in its core (C8)
-HARNESSES = ("claude", "codex", "muse")
+HARNESSES = ("claude", "codex", "muse", "opencode", "antigravity")
 MARKETPLACE = "synthesis-engineering"  # the one marketplace the plugin ships from
 CODEX_WHOLE = ["plugin", "list", "--json"]
 LISTINGS = {  # each harness's own read-only listing command
@@ -1030,7 +1031,7 @@ def muse_hook_commands(inspect: dict) -> list:
 # authoritative: empty means absent, and one pointing nowhere is absent rather than falling
 # through to a different install.
 
-CLIENT_ENV = {"claude": "SYNTHESIS_CLAUDE_BIN", "codex": "SYNTHESIS_CODEX_BIN", "muse": "SYNTHESIS_MUSE_BIN", "dsh": "SYNTHESIS_DSH_BIN"}
+CLIENT_ENV = {harness: f"SYNTHESIS_{program.upper()}_BIN" for harness, program in paths.PROGRAMS.items()}
 KNOWN_LOCATIONS, _expand = paths.INSTALLS, paths.expand_install  # each harness's own install locations, shared with the judge
 
 
@@ -1117,8 +1118,8 @@ def find_client(name: str, which=shutil.which, locations=None) -> str | None:
         value = os.environ[CLIENT_ENV[name]]
         path = os.path.abspath(os.path.expanduser(value)) if value else ""
         return path if path and os.path.isfile(path) and os.access(path, os.X_OK) else None
-    candidates = [which(name)] + [p for c in (KNOWN_LOCATIONS[name] if locations is None else locations)
-                                  for p in _expand(c)]
+    candidates = [which(paths.PROGRAMS[name])] + [p for c in (KNOWN_LOCATIONS[name] if locations is None else locations)
+                                                  for p in _expand(c)]
     if name == "dsh":
         from synthesis import dsh
         if (dsh.home() / "profiles" / "desktop").is_dir():
@@ -1137,6 +1138,19 @@ def find_client(name: str, which=shutil.which, locations=None) -> str | None:
             return path
         slow = slow or (path if ok == "slow" else None)
     return slow  # no answer in time is not absence: where no other install answers, that command is the one
+
+
+def app_versions(name: str, binary: str) -> list:
+    """(what, the version it names or '', whether the guard works in it) for each part of OpenCode or Antigravity on this Mac:
+    OpenCode's command, or Antigravity's app and its command `agy`, which are updated apart."""
+    module = importlib.import_module(f"synthesis.{name}")
+    return [(what, version, install.version_tuple(version) >= install.version_tuple(module.OLDEST[what]))
+            for what, version in module.versions(binary).items()]
+
+
+def version_said(binary: str) -> str:
+    found = re.search(VERSION, _version_probe(binary, VERSION_TIMEOUT)[1])
+    return found.group(0) if found else ""
 
 
 def codex_version(binary: str) -> str:
@@ -2243,7 +2257,32 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
                        check_hooks_wired("muse", muse_hook_commands(inspect))]
         if runtime:
             checks.append(check_shell_name(home, "muse", "bash"))
+    for name in ("opencode", "antigravity"):
+        if name in found:
+            entry, lines = procs[name]
+            checks += [check_plugin(name, entry)] + ([check_package(name, entry["path"], runtime)] if entry else []) + lines()[0]
+            versions.update({name: entry["version"]} if entry else {})
     return checks, versions
+
+
+def app_checks(name: str, binary: str, cwd: Path) -> list:
+    """What only the app itself can say: whether it is new enough for the guard, and where OpenCode's background service runs,
+    whether both plugins are at work in this folder, which a repository's settings can change."""
+    checks = []
+    for what, version, enough in app_versions(name, binary):
+        least = importlib.import_module(f"synthesis.{name}").OLDEST[what]
+        checks.append(Check("ok", f"{name} version", f"{what} {version}, {least} or newer") if enough else Check(
+            "warn", f"{name} version", f"{what} {version or '(it names no version)'} is older than {least}, the first that the guard works "
+                                       "in, and may refuse every call or run without the guard: update it"))
+    if name == "opencode":
+        from synthesis import opencode
+        asleep = opencode.asleep(binary, str(cwd))
+        checks.append(Check("info", "opencode plugins", "OpenCode's background service is not running, or this shell cannot reach it, so "
+                            "what it has loaded was not asked") if asleep is None else
+                      Check("ok", "opencode plugins", f"the guard and the skills are at work in {_short(cwd)}") if not asleep else
+                      Check("fail", "opencode plugins", f"{asleep} is not at work in {_short(cwd)}, where OpenCode runs without it: a "
+                            "repository's settings turned it off, or it failed to load and OpenCode's log says why"))
+    return checks
 
 
 def claude_home_checks(homes: list, procs: dict, home: Path, runtime: str) -> list:
@@ -2348,8 +2387,13 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
         started[str(folder)] = _start([clis["claude"]] + LISTINGS["claude"], _seat_env(folder))
     catalog = _background(app_server_query, clis["codex"], "skills/list",
                           {"cwds": [str(cwd)], "forceReload": False}) if "codex" in clis else None
+    for h in ("opencode", "antigravity"):  # no command of theirs lists what they load on every Mac: the files say it, then the app
+        path = find(h)
+        if path:
+            clis[h] = path
+            started[h] = importlib.import_module(f"synthesis.{h}").installed(), _background(app_checks, h, path, cwd)
     if not clis:
-        checks.append(Check("warn", "harnesses", "no claude, codex or muse found on PATH or in their install folders"))
+        checks.append(Check("warn", "harnesses", f"none of {', '.join(paths.PROGRAMS[h] for h in HARNESSES)} found on PATH or in its install folders"))
     found, versions = harness_checks(list(clis), started, home, runtime, catalog, cwd)
     checks += found + claude_home_checks(homes, started, home, runtime) + [check_sandbox(list(clis))] + dsh_checks(home)
     planned = _background(lambda: check_plan_judge(config)) if config.get("judge") not in (None, False) else None  # beside the rest

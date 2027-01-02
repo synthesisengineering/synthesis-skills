@@ -13,7 +13,7 @@ The fix is not "be disciplined about not asking." The questions are legitimate a
 
 ## Relationship to Other Skills
 
-- **`synthesis-project-management`** supplies the project itself (index entry, tiered `CONTEXT.md`/`REFERENCE.md`, cross-agent handoff so the same project works from Claude Code and Codex identically).
+- **`synthesis-project-management`** supplies the project itself (index entry, tiered `CONTEXT.md`/`REFERENCE.md`, cross-agent handoff so the same project works from any supported harness).
 - **`synthesis-context-lifecycle`** governs the tiered-memory mechanics once the project exists.
 - **`synthesis-grounding-discipline`** is why step 2 of the protocol is not skippable, and its cache-vs-truth vocabulary (verified vs. cached, name the layer) is exactly what step 3's confidence trailer reuses rather than inventing a parallel scheme.
 - **`synthesis-concise-messaging`** shapes the answer format.

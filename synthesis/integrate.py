@@ -486,7 +486,7 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
         if path:
             return False, (f"Not landed: {name} changes {path!r}, which a guard reads where it stands, so {where} moves on the "
                            f"principal's code alone. Left it at {head[:12]}. Prepare `git -C {repo} merge --ff-only {name}` and ask once.")
-        real, root, files = paths.real(repo), paths.codex_root(session), sorted(changed)
+        real, root, files = paths.real(repo), paths.root_session(session), sorted(changed)
         try:
             for seat in board.sessions(strict=True):
                 if seat.claims and not seat.stale and not board.mine(seat, session, root):

@@ -61,7 +61,7 @@ carry guidance.
 | `Backstop:` | Scheduler job and `stop: <how to stop it>`, or `none (<why>)` for short horizons | Required for `overnight`/`days`; must read `deleted <time>` before close |
 | `Waiting on:` | The external event and when it is due | Required while `Status: waiting` |
 | `Silent after:` | Minutes (default 480, the board's eight-hour stale rule) | How long the plan may sit unchanged before another session may take it over |
-| `Harness:` | `claude-code`, `codex` or `muse` | Information for whoever resumes the run |
+| `Harness:` | `claude-code`, `codex`, `muse`, `dsh`, `opencode` or `antigravity` | Information for whoever resumes the run |
 | `Due:` | The date the list is to be done, `YYYY-MM-DD` | What a run in a standing project is held to; a project with an end has the date in its finish line (see [The list is closed](#the-list-is-closed)) |
 
 ## Status values
@@ -305,7 +305,7 @@ approval in the session (R3.2).
 
 Status: running
 Owner session: <filled by engage>
-Harness: <claude-code, codex or muse>
+Harness: <claude-code, codex, muse, dsh, opencode or antigravity>
 Engaged: <filled by engage>
 Horizon: sitting <!-- turn, sitting, overnight or days, then "until <when>" -->
 Continuation: none: this sitting only <!-- the mechanism and job id; references/continuation.md -->

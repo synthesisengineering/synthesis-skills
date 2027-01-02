@@ -207,7 +207,8 @@ def wake(target, sender: str = "", run=subprocess.run, outside: bool = False) ->
                   "muse": (["session-message", "send", "--target", target.session], board.NUDGE)}.get(target.harness, (None, None))
     watched = target.harness == "claude-code" and _idle(target.session).exists()
     if not (words or watched) or target.session.startswith("-"):  # an id the board holds is never read as an option
-        return f"no command wakes a {target.harness or 'session of an unknown harness'} session from outside it"
+        return (f"no command wakes a{'n' * (target.harness[:1] in ('a', 'o'))} {target.harness} session from outside it" if target.harness else
+                "no command wakes a session of an unknown harness from outside it")
     inside, left = not outside and sandbox.in_sandbox(), "a hook wakes it from outside this sandbox, at the latest when this turn ends"
     if inside:
         board.ask_wake(target.session, sender)

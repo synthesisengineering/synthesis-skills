@@ -54,7 +54,7 @@ def cmd_claim(args) -> int:
     sid = _session(args)
     try:
         session = board.claim(sid, args.paths, take_stale=args.take, project=args.project, goal=args.goal,
-                              harness=paths.harness(), root=paths.codex_root(sid))
+                              harness=paths.harness(), root=paths.root_session(sid))
     except board.ClaimConflict as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
@@ -743,7 +743,7 @@ def cmd_approvals(args) -> int:
         print("  ".join(part for part in (code, state, when, summary) if part))
     if rows:
         print("To decline before dispatch, type reject followed by the code in this chat. You can also type withdraw followed by the code. Use the provider receipt to confirm delivery.")
-        if paths.harness() not in ("dsh", "muse"):  # neither can preview an action, so neither withdraws one so
+        if paths.harness() != "dsh" and not approvals.shut(None):  # a chat that can preview no action withdraws none so
             print(f"An ask that no longer applies: run its review command with withdraw in place of review. For all of them: {paths.home() / 'bin/synthesis'} approvals withdraw --all")
     else:
         print("No outstanding approvals in this chat.")

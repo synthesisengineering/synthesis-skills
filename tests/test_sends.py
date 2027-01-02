@@ -45,6 +45,35 @@ def test_a_jira_comment_waits_for_a_code_and_work_in_an_own_repository_does_not(
     assert "approval" in guards.check("mcp__github__create_pull_request", {**pr, "owner": "team"}, CONFIG)
 
 
+@pytest.mark.parametrize("line,waits", [
+    ("gh pr comment 3 --body Done", None),  # the folder's own repository
+    ("gh pr comment https://github.com/team/app/pull/3 --body Done", True),
+    ("gh pr review --approve https://github.com/team/app/pull/3", True),
+    ("gh issue comment https://github.com/team/app/issues/3#issuecomment-1 --body Done", True),
+    ("gh issue edit 3 https://github.com/team/app/issues/4 --title Done", True),
+    ("gh pr comment https://git.example.com/me-owner/tools/pull/3 --body Done", True),  # another host's owner of that name
+    ("gh issue comment team/app#3 --body Done", True),
+    ("gh pr comment 3 --repo=team/app --body Done", True),
+    ("gh pr comment 3 -Rteam/app --body Done", True),
+    ("GH_REPO=team/app gh pr comment 3 --body Done", True),
+    ("export GH_REPO=team/app; gh pr comment 3 --body Done", True),
+    ("gh pr edit https://github.com/me-owner/tools/pull/3 --body Done", False),
+    ("gh issue comment https://github.com/Me-Owner/tools/issues/3#issuecomment-1 --body Done", False),
+    ("gh pr comment 3 --repo=me-owner/tools --body Done", False),
+    ("gh pr comment 3 -R https://github.com/me-owner/tools --body Done", False),
+    ("gh pr comment 3 -R me-owner/tools --body https://github.com/team/app/pull/3", False),  # an address in its words is no target
+    ("gh pr comment 3 -R me-owner/tools --body 'https://github.com/team/app/pull/3 has the cause'", False),
+])
+def test_a_pull_requests_words_go_by_the_repository_the_line_names(tmp_path, line, waits):
+    """Until 2027-01-01 only `-R` and the folder said which repository: a comment on anybody's pull request, by its address and
+    from an own repository's folder, went out with no code, and one on an own pull request from elsewhere asked for one."""
+    subprocess.run(["git", "init", "-q", str(tmp_path / "own")], check=True)
+    subprocess.run(["git", "-C", str(tmp_path / "own"), "remote", "add", "origin", "https://github.com/me-owner/tools.git"], check=True)
+    for folder, here in (("own", bool(waits)), ("", waits is not False)):
+        said = guards.check("Bash", {"command": line}, CONFIG, cwd=str(tmp_path / folder))
+        assert ("approval" in (said or "")) is here, (folder, said)
+
+
 @pytest.mark.parametrize("names,waits", [
     ({"repository_full_name": "me-owner/tools"}, False),
     ({"repo_full_name": "Me-Owner/tools"}, False),

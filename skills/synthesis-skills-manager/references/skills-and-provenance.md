@@ -38,8 +38,7 @@ Three skill repositories, each with a different access level:
 
 **Deployment targets:**
 
-1. Public `synthesis-skills` plugin — install through both the Claude and Codex
-   marketplaces.
+1. Public `synthesis-skills` plugin — installed by the onboarding setup in each supported harness.
 2. `~/.claude/skills/` — private personal skills for Claude Code.
 3. `~/.agents/skills/` — private personal skills for Codex and the Agent Skills
    convention.
@@ -97,7 +96,7 @@ Update all skills from a source repo.
 
 Show the state of all installed skills.
 
-1. Inspect the enabled `synthesis-skills` plugin in Claude and Codex.
+1. Inspect the enabled `synthesis-skills` plugin in each supported harness.
 2. Scan private/shared target directories for skill directories.
 3. Group copied skills by `source_repo` from `.source.json`.
 4. For each copied skill:
@@ -193,8 +192,8 @@ When installing a skill that has a Configuration section:
 ```
 User: "Install all my synthesis skills"
 
-1. Add the public repository as a marketplace in Claude and Codex.
-2. Install and enable the `synthesis-skills` plugin in all three clients.
+1. Run the onboarding setup, which installs the `synthesis-skills` plugin in each supported harness on the Mac.
+2. Run its `dsh` step too if the person uses DeepSeek Harness.
 3. Install personal skills to `~/.claude/skills/` and `~/.agents/skills/`.
 4. Install shared project skills to `.claude/skills/` and `.agents/skills/`.
 5. Write `.source.json` for every copied private/shared skill.

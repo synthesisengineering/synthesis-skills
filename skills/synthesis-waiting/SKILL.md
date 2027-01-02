@@ -6,7 +6,7 @@ depends_on:
   - synthesis-project-management
 metadata:
   author: "Rajiv Pant"
-  version: "1.5.1"
+  version: "1.5.2"
   format: v5
   category: project-management
 ---

@@ -127,8 +127,7 @@ A contribution is ready when:
 - protection fails closed when its dependencies cannot run;
 - what the source does, what is installed, and what a live session showed are
   reported separately;
-- Claude Code, Codex and Muse behavior is preserved, or the harness-specific
-  difference is documented and tested;
+- behavior in Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity is preserved, or the harness-specific difference is documented and tested;
 - documentation matches the commands and current product surfaces;
 - no generated or installed cache was edited as the source of truth.
 

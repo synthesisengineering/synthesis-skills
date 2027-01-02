@@ -1,12 +1,12 @@
 ---
 name: synthesis-onboarding
-description: "Install, update or repair synthesis on a Mac for Claude Code, Codex and Muse, checked by synthesis doctor. Use to onboard a Mac."
+description: "Install, update or repair synthesis on a Mac for Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity, checked by synthesis doctor. Use to onboard a Mac."
 license: "CC0-1.0"
 depends_on:
   - synthesis-kb-edit
 metadata:
   author: "Rajiv Pant"
-  version: "3.16.0"
+  version: "3.17.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -15,14 +15,13 @@ metadata:
 
 # Synthesis Onboarding
 
-One script, `scripts/setup.py`, sets synthesis up on a Mac: the plugin in each harness
-with that harness's own commands, Codex's settings, the stable runtime, and optionally a
+One script, `scripts/setup.py`, sets synthesis up on a Mac: the plugin in each harness, Codex's settings, the stable runtime, and optionally a
 workspace's repositories or an organization's configuration. `synthesis doctor` then
 proves each part.
 
 ## Binding rules
 
-1. **The native plugin, installed with each harness's own commands, is the only install path.** Never copy skills into a harness cache; the private layer installs on top without editing public files.
+1. **The native plugin is the only install path.** Never copy skills into a harness cache; the private layer installs on top without editing public files.
 2. **Every step is safe to rerun.** Finished work is reported, not redone; an interrupted run resumes when run again.
 3. **Never overwrite what a person wrote.** A workspace `AGENTS.md`/`CLAUDE.md` setup did not create, an edited skill copy, a checkout with local work or another origin: keep it and name it. Replacing instructions needs `--adopt-workspace-instructions`, which archives first.
 4. **Touch only the config keys setup owns, after a backup.** An explicit Codex `hooks = false` stays, with a warning that no guard runs there.
@@ -35,7 +34,7 @@ proves each part.
 ## Contents
 
 - **Procedure** (below): new install, new Mac, organization member, update, uninstall.
-- [references/harness-install.md](references/harness-install.md): each harness's commands and edge cases, Codex settings, runtime, commit check, first config, hook trust, what the sandbox stops, finding and installing a newer release, uninstall, other Macs, picking collections (`--collections`), each with the core and its guard, in place of the whole set, and DeepSeek Harness's adapter, installed only on `setup.py dsh`. Read before installing or when a harness line fails.
+- [references/harness-install.md](references/harness-install.md): each harness's commands and edge cases, Codex settings, runtime, commit check, first config, hook trust, what the sandbox stops, finding and installing a newer release, uninstall, other Macs, picking collections (`--collections`), each with the core and its guard, in place of the whole set, and DeepSeek Harness (`setup.py dsh`), OpenCode and Antigravity. Read before installing or when a harness line fails.
 - [references/new-mac.md](references/new-mac.md): cloning a workspace from `repos.yaml`, what is skipped and why, workspace instructions, the 2026-09-20 lesson. Read when bringing a workspace onto a Mac.
 - [references/org-manifest.md](references/org-manifest.md): the schema-2 manifest, migration from schema 1, checking a manifest, enrollment, repository and instruction rules. Read for any organization.
 - [references/kernel.example.md](references/kernel.example.md): the public instruction baseline setup writes first into an organization workspace's `AGENTS.md`. Read when changing it.
@@ -55,7 +54,7 @@ S=~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py
 
 ### New install
 
-`python3 "$S"` installs the plugin in every harness found, sets Codex's keys, installs
+`python3 "$S"` installs the plugin in every harness found but DeepSeek Harness, sets Codex's keys, installs
 the runtime, asks about the commit check (`--git-hooks`) and a first config, and offers
 to bring a workspace. `--day-end [auto|codex|claude]` also links the day-end launcher and
 schedules the weekday nudge; `--sessions-export` schedules the hourly copy of session transcripts. `--collections writing` installs those collections (comma-separated), the core and its guard in place of the whole set, and a later name adds one ([harness-install.md](references/harness-install.md#pick-your-collections---collections)). Read each line: `<harness>: installed …`, `… not found; skipped`,

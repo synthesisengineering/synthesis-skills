@@ -83,15 +83,14 @@ that runs on hears it from the tool hook, which holds one call.
 
 ## Per-harness Stop facts
 
-- All three harnesses continue a turn when a Stop hook prints
+- Claude Code, Codex and Muse continue a turn when a Stop hook prints
   `{"decision": "block", "reason": ...}`; Codex turns the reason into a new user
-  prompt. All three send `stop_hook_active` and `last_assistant_message`.
+  prompt. They send `stop_hook_active` and `last_assistant_message`. In DeepSeek Harness, OpenCode and Google Antigravity, synthesis's adapter supplies both.
 - Claude Code also sends `background_tasks` and `session_crons`, and caps
   Stop-hook continuations at eight on its own (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`).
   Muse caps them at eight (`max_consecutive_stop_hook_continuations`). Codex
   states no cap. The check's limit of three sits under all of them.
-- `systemMessage` in a hook's JSON reaches the person, not the model, in all
-  three (Muse limits it to 1,000 characters): the place for the cap note.
+- `systemMessage` in a hook's JSON reaches the person, not the model, in those three (Muse limits it to 1,000 characters): the place for the cap note.
 - Muse may send `transcript_path` as null and runs hooks with no session id in
   the environment; the check uses the payload's `session_id`.
 

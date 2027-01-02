@@ -5,9 +5,7 @@ on the coordination board. Project records carry none.
 
 ## The plugin
 
-One semantic version covers the whole plugin. It appears in
-`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and
-`.muse-plugin/plugin.json`, which must agree, and the newest entry in
+One semantic version covers the whole plugin. It appears in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.muse-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `.dsh-plugin/package.json`, `.opencode-plugin/package.json` and `synthesis/adapters/opencode/guard/package.json`, which must agree, and the newest entry in
 [CHANGELOG.md](../../CHANGELOG.md) must be that version. The source lint in
 `tests/test_source_lint.py` fails otherwise.
 

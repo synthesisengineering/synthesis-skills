@@ -3,8 +3,7 @@
 ## Purpose
 
 This public repository is the canonical source for portable Synthesis
-Engineering skills. It is packaged as one native plugin for Claude Code, OpenAI
-Codex and Muse while remaining compatible with the Agent Skills standard.
+Engineering skills. It is packaged as one native plugin for Claude Code, OpenAI Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity while remaining compatible with the Agent Skills standard.
 
 ## Canonical Sources
 
@@ -12,15 +11,13 @@ Codex and Muse while remaining compatible with the Agent Skills standard.
   Codex interface.
 - `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json` and
   `.muse-plugin/plugin.json` own the three client manifests, and
-  `.dsh-plugin/package.json` the DeepSeek Harness adapter's (synthesis claims
-  protection in dsh only as far as its live run passed). Their versions must match.
+  `.dsh-plugin/package.json` the DeepSeek Harness adapter's (synthesis claims protection in dsh only as far as its live run passed). `.opencode-plugin/package.json` and `synthesis/adapters/opencode/guard/package.json` own the two OpenCode plugins', and `.antigravity-plugin/plugin.json` owns Antigravity's. Their versions must match.
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json` own marketplace discovery.
 - `hooks/hooks.json` owns lifecycle-hook registration: Claude Code reads it, and setup declares it in Codex's own
   `hooks.json`, the only copy Codex runs, since the Codex manifest says `"hooks": {}` (A47). Muse registers its own
-  in its manifest.
-- `skills/synthesis-onboarding/scripts/setup.py` installs the native plugin in
-  each harness; native plugins are the only installation path.
+  in its manifest. DeepSeek Harness's adapter, OpenCode's guard plugin and Antigravity's entry in `~/.gemini/config/hooks.json` call the same hook.
+- `skills/synthesis-onboarding/scripts/setup.py` installs the native plugin in each harness (DeepSeek Harness only on `setup.py dsh`); native plugins are the only installation path.
 - `skills/synthesis-skills-manager/assets/collections.json` lists the five
   collections, plugins that each release builds from `skills/` and publishes as the
   `collections` branch, and that setup's `--collections` installs; the core carries the
@@ -55,7 +52,7 @@ here, verify it, merge it to `main`, then update the installed plugins.
 - Every public skill requires `SKILL.md` with an SPDX license identifier in
   frontmatter and `agents/openai.yaml`. The repository-level
   `LICENSE-APACHE` and `LICENSE-CC0` files carry the corresponding terms.
-- Claude Code and Codex must load the same skill source and shared scripts.
+- Every supported harness must load the same skill source and shared scripts.
 - `AGENTS.md` is the tracked repository instruction source.
 - `CLAUDE.md` is only the Claude Code import adapter: `@AGENTS.md`.
 - Plugin-relative paths are required; absolute paths to a local checkout are
@@ -87,8 +84,7 @@ on GitHub's Mac when their group runs on a self-hosted one (below).
 That covers the v5 core (`synthesis/`), every skill's own tests wherever they live
 (beside its scripts, at its root or in `tests/`), the format check for
 v5 skills (`tests/test_skill_format.py`), the budgets and hook latency
-(`tests/test_budgets.py`), and the source lint (`tests/test_source_lint.py`): the three
-plugin manifests agree, the CHANGELOG's newest entry is that version, skill names are
+(`tests/test_budgets.py`), and the source lint (`tests/test_source_lint.py`): the plugin manifests agree, the CHANGELOG's newest entry is that version, skill names are
 unique, every `depends_on` resolves, every skill is in exactly one collection and depends
 only on its own or the core, every skill has an SPDX license and
 `agents/openai.yaml`, Muse's manifest lists every skill, Codex's skill catalog fits its
@@ -154,8 +150,7 @@ alone can do after the variable changes: run every job again.
 
 ## Releases
 
-- Use semantic versioning; bump all four manifests together and add the
-  CHANGELOG entry for that version in the same pull request.
+- Use semantic versioning; bump every manifest together and add the CHANGELOG entry for that version in the same pull request.
 - Use a feature branch and a pull request; merge only after CI passes. GitHub enforces it: `main` and `stable`
   require the `ci` check (branch protection, admins included), and with auto-merge allowed,
   `gh pr merge --auto --merge` merges a pull request when its checks pass.
@@ -189,8 +184,7 @@ alone can do after the variable changes: run every job again.
   `stable`, the tag and the collections, as the `collections` branch, atomically from the clone and reads them back
   with `git ls-remote`, creates the GitHub release for the tag (its CHANGELOG entry as the notes, read back as latest),
   opens the Homebrew tap's pull request that points the `synthesis` formula at the tag's archive (it merges itself
-  when the tap's install tests pass), installs into Claude Code, Codex and Muse with each harness's own commands (Muse
-  from the clone), and into each other Claude folder the doctor checks (each the config names in `claude_homes` or as a
+  when the tap's install tests pass), installs into Claude Code, Codex and Muse with each harness's own commands (Muse from the clone), into DeepSeek Harness only with `--dsh`, into OpenCode and Antigravity through setup, and into each other Claude folder the doctor checks (each the config names in `claude_homes` or as a
   workspace's `claude_home`, and `~/.claude` from another account's seat) with Claude Code's own commands run with
   `CLAUDE_CONFIG_DIR` naming it, verifies each harness's and each folder's installed files equal the clone's tag at the
   folder it reports loading (a folder not signed in is installed all the same, with a note; one that is not there or

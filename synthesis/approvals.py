@@ -163,12 +163,12 @@ _ISSUER = _thread._local()
 @contextlib.contextmanager
 def issuing(session):
     """A native hook carries its chat in the payload. A command normally gets it from its environment."""
-    previous = getattr(_ISSUER, "session", "")
-    _ISSUER.session = paths.session_id(session) or previous
+    previous, asking = getattr(_ISSUER, "session", ""), getattr(_ISSUER, "payload", None)
+    _ISSUER.session, _ISSUER.payload = paths.session_id(session) or previous, session or asking
     try:
         yield
     finally:
-        _ISSUER.session = previous
+        _ISSUER.session, _ISSUER.payload = previous, asking
 
 
 @contextlib.contextmanager
@@ -309,6 +309,8 @@ def _new_code() -> str:
 
 
 def _file(entries: list, code: str) -> str:
+    if shut(getattr(_ISSUER, "payload", None)):  # no code counts in this chat: an ask nobody could answer is not filed
+        return code
     # Shells use their own request folder. Only the hook can write the sealed lock.
     with alone() if IN_HOOK else contextlib.nullcontext():
         return _file_request(entries, code)
@@ -1272,17 +1274,30 @@ def grant(kind: str, subject, session: dict | None = None) -> dict:
     return data if _owned(data, me) else {}
 
 
-def _muse(session: dict | None) -> bool:
-    """A Muse session gets no approval until Muse's sandbox is shown to keep its shells out of the sealed folders (the
-    principal's ruling of 2026-11-15): a grant typed elsewhere, or there, lets nothing through in one."""
-    if paths.harness(session) == "muse":
-        return True
+NO_CODES = {  # a harness where no code counts: its name, and why
+    "muse": ("Muse", "its sandbox is not shown to keep its shells out of the sealed approvals folder (the principal's ruling of 2026-11-15)"),
+    "opencode": ("OpenCode", "it runs an agent's commands with the person's own full access and no sandbox, so one could write an approval itself"),
+    "antigravity": ("Antigravity", "it records a prompt that a program sends as it records one a person types")}
+
+
+def shut(session: dict | None) -> str:
+    """Why no code counts in this session's harness, as its chat is told, or '' where one does: a grant typed elsewhere, or
+    there, lets nothing through in one."""
+    name, muse, payload = paths.harness(session), os.environ.get("MUSE_SESSION_ID"), session or {}
     # A nested harness may inherit another's variables. A matching Muse session id is decisive;
     # the plugin marker with no record and no Muse id leaves the origin ambiguous.
-    muse, payload = os.environ.get("MUSE_SESSION_ID"), session or {}
-    if muse:
-        return paths.session_id(session) == muse or not (payload.get("session_id") or payload.get("transcript_path"))
-    return bool(os.environ.get("MUSE_PLUGIN_ROOT") and not payload.get("transcript_path"))
+    if name not in NO_CODES and (muse and (paths.session_id(session) == muse or not (payload.get("session_id") or payload.get("transcript_path")))
+                                 or not muse and os.environ.get("MUSE_PLUGIN_ROOT") and not payload.get("transcript_path")):
+        name = "muse"
+    label, why = NO_CODES.get(name, ("", ""))
+    return label and (f"No approval code counts in {label}: {why}. Tell the principal what is waiting: they can do it "
+                      "themselves, or approve it in a chat of Claude Code, Codex or DeepSeek Harness.")
+
+
+def unasked(reason: str, session: dict | None) -> str:
+    """A hold as its chat is told it: where no code counts, all it says before the sentence that asks for one, and why none does."""
+    closed, before = shut(session), re.match(r"(?s).*[.)](?=\s+[A-Z])", reason.partition("approve followed by the code ")[0])
+    return f"{before[0] if before else 'This call waits for the principal.'} {closed}" if closed else reason
 
 
 def granted(kind: str, subject, session: dict | None = None, why: list | None = None) -> bool:
@@ -1291,7 +1306,7 @@ def granted(kind: str, subject, session: dict | None = None, why: list | None = 
     whenever it is read, or that each call it lets through still waits on on its own. With `why`, a grant there that the
     record does not back adds the reason to it."""
     data = grant(kind, subject, session)
-    if data.get("kind") != kind or time.time() - float(data.get("at", 0)) > START_SECONDS or _muse(session):
+    if data.get("kind") != kind or time.time() - float(data.get("at", 0)) > START_SECONDS or shut(session):
         return False
     shown, _, problem = _backing(data, session)
     if why is not None and not shown:
@@ -1307,7 +1322,7 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
     request of its own says it was filed, so one planted under the code again after he typed it would count his prompt
     again (review round 1 of 5.25.0, its note on finding 2). The sealed folder keeps what is left."""
     key, record, me = digest(kind, subject), transcript(session), paths.session_id(session) or _issuer()
-    for code in pending() if record and not _muse(session) else []:
+    for code in pending() if record and not shut(session) else []:
         file, spent = _request_file(code), paths.read_json(_dir("answered") / f"{code}.json")
         data = paths.read_json(file)
         if not _owned(data, me) or key not in [e["digest"] for e in _entries(data)] or (
@@ -1464,7 +1479,7 @@ def consume(kind: str, subject, session: dict | None = None, *, moment: bool = F
         before = path.read_bytes()
     except FileNotFoundError:
         return False
-    if _muse(session):
+    if shut(session):
         return False
     try:
         data = json.loads(before)
@@ -1599,7 +1614,7 @@ def outstanding(session: dict) -> list:
             if folder == "effects" and data.get("kind") in SEALED_SENDS and data.get("shell") is not False:
                 rows.append((str(data.get("code", file.stem)), "Needs a fresh guard preview", None, ""))
                 continue
-            shown, _, reason = _backing(data, session) if not _muse(session) else (None, "", "")
+            shown, _, reason = _backing(data, session) if not shut(session) else (None, "", "")
             if shown:
                 state, deadline = "Approved · start by", shown[0] + START_SECONDS
             else:
@@ -1621,10 +1636,10 @@ def _ledger(data: dict, record: str, shown: tuple) -> None:
 
 def ready(session: dict | None) -> list:
     """(file, grant, (when, line)) for each grant waiting in effects/ that this session's own record shows the principal
-    typing, oldest first: the hook applies each (hook.apply_effects). Nothing in a Muse session."""
+    typing, oldest first: the hook applies each (hook.apply_effects). Nothing where no code counts."""
     found, me = [], paths.session_id(session)
     waiting = sorted(_dir("effects").glob("*.json"), key=lambda p: p.stat().st_mtime) if _dir("effects").is_dir() else []
-    record = transcript(session) if waiting and not _muse(session) else ""
+    record = transcript(session) if waiting and not shut(session) else ""
     for path in waiting if record else []:
         data = paths.read_json(path)
         if (data.get("session") != me or data.get("kind") not in EFFECTS or time.time() - float(data.get("at", 0)) > START_SECONDS

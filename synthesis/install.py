@@ -84,6 +84,8 @@ KEPT = ("HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", 
         "SYNTHESIS_JUDGE_RUN",  # the judge's marker (judge.MARKER): a turn hook inside the judge's own run judges nothing
         "SYNTHESIS_WORKSPACES", "WORKSPACE_MCP_PORT",  # the send routes' workspaces root and the local MCP server's port
         "DSH_HOME", "DSH_SESSION_ID", "DSH_SHELL", "DSH_PROFILE", "SYNTHESIS_DSH_BIN",  # DeepSeek Harness's, its adapter sets (C9)
+        "OPENCODE_SESSION_ID", "OPENCODE_CONFIG_DIR", "SYNTHESIS_OPENCODE_BIN", "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+        "ANTIGRAVITY_CONVERSATION_ID", "SYNTHESIS_AGY_BIN",
         "HOMEBREW_PREFIX", "HOMEBREW_CELLAR", "PYENV_ROOT", "RBENV_ROOT", "NODENV_ROOT", "ASDF_DATA_DIR", "JENV_ROOT", "PLENV_ROOT",
         "GOENV_ROOT")  # where the guard finds a command its installer keeps as a script (22.32: guards.BREWS and SHIM_ROOTS)
 GIT_KEPT = ("SYNTHESIS_GIT_HOOK", "GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",

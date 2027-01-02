@@ -113,6 +113,15 @@ def own_repo(repo: str, config: dict) -> bool:
     return bool(repo) and any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in listed(config, "own_repos"))
 
 
+def gh_repos(words: list, given=()) -> list:
+    """The repositories a `gh` command names: with `-R`, by the address of a pull request or an issue, as `owner/name#12`, or in
+    the line's `GH_REPO` (`given`). gh goes by these, and by the remote of the folder it runs in only where there is none."""
+    said = [b for a, b in zip(words, words[1:]) if a in ("-R", "--repo")] + [m[1] or m[2] for m in (re.fullmatch(
+        r"(?:--repo=|-R=?)(.+)|(https?://[^/\s]+/[\w.-]+/[\w.-]+/(?:pull|issues)/\d\S*|[\w.-]+/[\w.-]+#\d+)", b)
+        for a, b in zip(words, words[1:]) if a not in ("-b", "--body", "-t", "--title")) if m]
+    return [re.sub(r"(?i)^(?:https?://)?(?:www\.)?github\.com/|(?:/(?:pull|issues)/.*|#\d+|\.git/?)$", "", name) for name in [*said, *given]]
+
+
 def tool_repo(tool: str, tool_input: dict, config: dict) -> str:
     """The repository a call of a GitHub tool names, by `owner` and `repo` or whole, as Codex's GitHub app does (2026-12-24:
     33 codes in ten days went to pull requests in the principal's own); "" for two names that differ, for one that is no
@@ -347,7 +356,7 @@ def pipeline_run(words: list, cwd: str, written=frozenset()) -> dict | str | Non
     return {"repo": at[1].lower(), "name": str(name or branch or "its default pipeline"), "reaches": reaches, "request": rest}
 
 
-def command_send(words: list, cwd: str, config: dict) -> str | None:
+def command_send(words: list, cwd: str, config: dict, given=()) -> str | None:
     """The channel a shell command posts to, or None. Own repositories (`own_repos`) are not sends."""
     head = os.path.basename(words[0])
     line = " ".join([head] + words[1:])
@@ -369,8 +378,7 @@ def command_send(words: list, cwd: str, config: dict) -> str | None:
         return None if head == "gh" and own_repo(repo, config) else API[head]
     found = next((c for c, p in COMMANDS + [(c, p) for c, p in config.get("send_commands", [])] if re.match(p, line)), None)
     if found == "github":
-        flag = next((words[i + 1] for i, w in enumerate(words[:-1]) if w in ("-R", "--repo")), "")
-        if own_repo(flag or _origin(cwd), config):
+        if all(own_repo(repo, config) for repo in gh_repos(words, given) or [_origin(cwd)]):
             return None
     return found
 
@@ -598,7 +606,7 @@ def _send_context(session: dict | None) -> dict:
     if not isinstance(session, dict) or not (approvals.IN_HOOK or isinstance(session, _SenderContext)):
         return {}
     me = session.get("session_id")
-    if not isinstance(me, str) or not me or approvals._muse(session):
+    if not isinstance(me, str) or not me or approvals.shut(session):
         return {}
     if "dsh" in session or os.environ.get("DSH_SESSION_ID") == me:
         from synthesis import dsh

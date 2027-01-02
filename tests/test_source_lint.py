@@ -25,7 +25,8 @@ from synthesis import doctor, dsh
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = sorted(ROOT.glob("skills/*/SKILL.md"))
 LICENSES = {"Apache-2.0", "CC0-1.0"}  # the repository ships LICENSE-APACHE and LICENSE-CC0
-MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json", ".dsh-plugin/package.json")
+MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json", ".dsh-plugin/package.json",
+             ".antigravity-plugin/plugin.json", ".opencode-plugin/package.json", "synthesis/adapters/opencode/guard/package.json")
 
 
 def frontmatter(skill_md: Path) -> dict:
@@ -1484,7 +1485,7 @@ NOT_PYTHON = {
     "paths.append": ({"open": 2}, "a log or a lock of synthesis's own, opened to add to it"),
     "paths.remove_tree": ({"open": 1}, "a folder synthesis takes away, opened to empty it"),
     "paths._policy_ledger": ({"open": 1}, "the YAML commit policy, read for the configured ledger path"),
-    "paths.codex_root": ({"open": 1}, "a Codex rollout's first line"),
+    "paths.root_session": ({"open": 1}, "a Codex rollout's first line"),
     "paths.config": ({"read_text": 1}, "synthesis's config"),
     "paths.read_json": ({"read_text": 1}, "a JSON file"),
     "worktree._exclude_settings": ({"open": 1}, "Git's inherited sparse-checkout patterns, as bytes"),

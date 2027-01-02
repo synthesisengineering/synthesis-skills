@@ -78,6 +78,7 @@ for path in (PLUGIN, PLUGIN / "skills" / "synthesis-onboarding" / "scripts", Pat
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 import setup  # noqa: E402  (each harness's install commands)
+import folders  # noqa: E402  (OpenCode's and Antigravity's)
 try:
     from synthesis import board, doctor, guards, install, paths  # noqa: E402
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
@@ -85,8 +86,9 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
     sys.exit(2)
 
-MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json", ".dsh-plugin/package.json")
-LOADABLE = ("skills/", "synthesis/", "hooks/", ".claude-plugin/", ".codex-plugin/", ".muse-plugin/")
+MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json", ".dsh-plugin/package.json",
+             ".antigravity-plugin/plugin.json", ".opencode-plugin/package.json", "synthesis/adapters/opencode/guard/package.json")
+LOADABLE = ("skills/", "synthesis/", "hooks/", ".claude-plugin/", ".codex-plugin/", ".muse-plugin/", ".antigravity-plugin/", ".opencode-plugin/")
 IGNORED = ("__pycache__", ".DS_Store")
 GITHUB = guards.GITHUB_REMOTE
 # The repository a release publishes, which preflight requires (5.24.0), and the tap whose formula follows its tags.
@@ -762,8 +764,7 @@ def install_harness(label: str, client: str, binary: str, repo: Path, version: s
     finishes one that is not."""
     lines = []
     try:
-        said = (setup.install_muse(binary, repo, ref=f"v{version}", dry_run=dry_run) if client == "muse"
-                else setup.install_plugin(client, binary, dry_run=dry_run))
+        said = setup.install_plugin(client, binary, source=repo, at=f"v{version}", dry_run=dry_run)
         lines.append(label + said[len(client):] if label != client and said.startswith(f"{client}:") else said)
         if dry_run:
             return lines
@@ -954,7 +955,7 @@ def main(argv=None) -> int:
     parser.add_argument("--approved-tree", help="the exact Git tree in a conditional release decision")
     parser.add_argument("--start-by", help="its agreed last start in UTC, YYYY-MM-DDTHH:MM:SSZ")
     parser.add_argument("--clients", type=setup.client_selection, default=list(doctor.HARNESSES),
-                        help="comma-separated clients from claude, codex and muse. Add --dsh for DeepSeek Harness")
+                        help=f"comma-separated clients from {', '.join(doctor.HARNESSES)}. Add --dsh for DeepSeek Harness")
     parser.add_argument("--install-only", action="store_true", help="install and verify --tag from a fresh clone")
     parser.add_argument("--dry-run", action="store_true", help="check and print the plan; change nothing")
     parser.add_argument("--session", default="", help="this session's id (default: the harness's own)")
@@ -1016,6 +1017,8 @@ def main(argv=None) -> int:
             if "codex" in verified:  # Codex runs the guard from its own hooks.json alone, which runs that runtime (A47),
                 declared, said = installed_codex_hooks(paths.home(), verified["codex"])  # declared by its setup (A56);
                 lines, unfinished = lines + said, unfinished or not declared  # the doctor judges approvals by each Codex's own version
+            if "opencode" in verified:
+                folders.reload(doctor.find_client("opencode"))  # its guard is a file of that runtime
         if args.dsh:  # DeepSeek Harness only when asked: the adapter from the clone, on the principal's own code (C9)
             try:
                 lines += setup.install_dsh(clone, args.dry_run, {"session_id": args.session or paths.session_id()})

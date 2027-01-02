@@ -33,8 +33,7 @@ the script does not rerun the suite.
 
 1. **Claim the train before authoring the version bump:**
    `synthesis claim <main checkout>/CHANGELOG.md --goal "release vX.Y.Z"`.
-2. In a pull request, bump `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`
-   and `.muse-plugin/plugin.json` together and add the CHANGELOG entry for that
+2. In a pull request, bump `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.muse-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `.dsh-plugin/package.json`, `.opencode-plugin/package.json` and `synthesis/adapters/opencode/guard/package.json` together and add the CHANGELOG entry for that
    version. Merge once CI passes.
 3. From a clean checkout of the merged default branch, run the release launcher the installed
    runtime carries, alone on the line with absolute paths
@@ -70,7 +69,7 @@ variables the runtime was measured to read, with the system's own folders first 
 no `python3` placed earlier on PATH, user site file, `PYTHONPATH`, `DYLD_*` variable or
 compiled file in Apple's cache runs inside it (review round 1 of 5.23.1, P1, P3 and A4).
 
-Choose Claude Code, Codex and Muse with a comma-separated `--clients` list of `claude`, `codex` and `muse`. Each named app runs once. An unknown name or missing entry in a list stops the command before release preflight. The release tool accepts an explicitly empty list for zero client installations and reports a live run with no verified client as incomplete. Add `--dsh` to request the DeepSeek adapter. Its separate package approval covers the initialized profiles.
+Choose Claude Code, Codex, Muse, OpenCode and Google Antigravity with a comma-separated `--clients` list of `claude`, `codex`, `muse`, `opencode` and `antigravity`. Each named app runs once. An unknown name or missing entry in a list stops the command before release preflight. The release tool accepts an explicitly empty list for zero client installations and reports a live run with no verified client as incomplete. Add `--dsh` to request the DeepSeek adapter. Its separate package approval covers the initialized profiles.
 
 ### Conditional release
 
@@ -250,6 +249,7 @@ Installation calls onboarding's `scripts/setup.py`, so release and setup cannot 
 - **Muse:** the tag is exported into the local bundle Muse installed from (its recorded
   path must be absolute), then `muse plugins update synthesis-skills`. A first install
   uses `muse plugins install <bundle>`; Muse refuses a second install from another path.
+- **OpenCode and Antigravity:** setup writes the skills bundle from the tag into `~/.synthesis/v5/install/harness-plugins/synthesis-skills`, which OpenCode's link and Antigravity's list of plugins point at. OpenCode's guard plugin is part of the runtime.
 
 **Every Claude folder the doctor checks.** Another Claude account's seat runs Claude Code
 from a folder of its own (`CLAUDE_CONFIG_DIR`), listed in the config's `claude_homes` or
@@ -267,8 +267,7 @@ listed before its first sign-in, or whose sign-in lapsed, would otherwise stay b
 folder that is not there (it is never made), or whose install or verification fails, is
 named with the step that finishes it, and the release is not complete; so is every such
 folder when Claude Code is not on the Mac, and a config whose Claude folders cannot be
-read. The step is an install of the release for Claude Code alone, `--install-only --tag
-vX.Y.Z --clients claude`, which leaves Codex and Muse as they are. Before this (A49), the
+read. The step is an install of the release for Claude Code alone, `--install-only --tag vX.Y.Z --clients claude`, which leaves the other harnesses as they are. Before this (A49), the
 release installed only into the folder its own process names, each other folder fell a
 release behind, and the release stayed not complete until setup ran there by hand,
 `CLAUDE_CONFIG_DIR` naming it, on the principal's code. A release runs the installed

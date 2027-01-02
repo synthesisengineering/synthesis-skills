@@ -812,7 +812,7 @@ def test_with_no_harness_setup_stops_before_changing_anything(monkeypatch, capsy
     before = home_tree()
     assert setup.main(["all", "--no-input"]) == 1
     out = capsys.readouterr().out
-    assert out.startswith("stopped: no Claude Code, Codex or Muse on this Mac") and "claude.com/download" in out
+    assert out.startswith("stopped: no Claude Code, Codex, Muse, OpenCode or Antigravity on this Mac") and "claude.com/download" in out
     assert setup.RESTART not in out
     assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 1
     assert capsys.readouterr().out.startswith("stopped: no Codex on this Mac")
@@ -824,7 +824,7 @@ def test_uninstall_keeps_shared_files_when_the_client_cannot_remove_its_plugin(t
     """A busy package manager can be retried. The installed files must still be available to its plugin."""
     binary, log = fake_cli(tmp_path, client, {"plugin": (1, "package is in use")})
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == client else None)
-    monkeypatch.setattr(setup, "plugin_entry", lambda name, found: {"id": PLUGIN_ID})
+    monkeypatch.setattr(setup, "plugin_entry", lambda name, found: {"id": PLUGIN_ID} if name == client else None)
     cleanup = []
     monkeypatch.setattr(setup, "remove_collections", lambda *args: cleanup.append("collections") or [])
     monkeypatch.setattr(setup, "remove_codex_hooks",
@@ -847,7 +847,7 @@ def test_uninstall_keeps_shared_files_when_the_client_cannot_remove_its_plugin(t
 def test_uninstall_keeps_the_runtime_if_the_final_declaration_read_fails(tmp_path, monkeypatch, capsys):
     binary, _ = fake_cli(tmp_path, "claude", {"plugin": (0, "")})
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary)
-    monkeypatch.setattr(setup, "plugin_entry", lambda *args: {"id": PLUGIN_ID})
+    monkeypatch.setattr(setup, "plugin_entry", lambda client, *args: {"id": PLUGIN_ID} if client == "claude" else None)
     monkeypatch.setattr(setup, "remove_collections", lambda *args: [])
     calls_to_cleanup = []
 

@@ -558,7 +558,7 @@ def native_session(session=""):
     if native != {me} or not me or (session and session != me):
         raise ValueError("tab coordination needs one unambiguous native chat identity")
     if os.environ.get("CODEX_THREAD_ID") == me:
-        me = paths.codex_root(me) or me  # the parent chat can answer when its helper exits
+        me = paths.root_session(me) or me  # the parent chat can answer when its helper exits
     return me
 
 

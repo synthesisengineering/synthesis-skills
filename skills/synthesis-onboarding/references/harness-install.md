@@ -21,8 +21,7 @@
 ## What setup does, in order
 
 `python3 <checkout>/skills/synthesis-onboarding/scripts/setup.py` with no command does
-everything, asking only what it cannot detect: the plugin in every harness it finds,
-Codex's settings, the stable runtime, the commit check (asked), a first config (fresh
+everything, asking only what it cannot detect: the plugin in every harness it finds except DeepSeek Harness, which has [a step of its own](#deepseek-harness-only-when-asked-setuppy-dsh), Codex's settings, the stable runtime, the commit check (asked), a first config (fresh
 installs only), then optionally a workspace or an organization. Each part is also its
 own command (`plugin`, `workspace`, `org`, `sandbox`, `uninstall`). Every run prints one line per
 step and ends with the restart sentence. `--no-input` never asks and names the flag it
@@ -47,7 +46,7 @@ uses; `SYNTHESIS_CODEX_BIN` overrides it, and an empty value means "absent"). Th
 desktop app keeps its own Claude Code under
 `~/Library/Application Support/Claude/claude-code/<version>/`, off PATH; setup uses the
 newest version there when no `claude` is installed elsewhere (`SYNTHESIS_CLAUDE_BIN`
-overrides it). (2026-10-30: a Mac with only the desktop app had nothing to install into.)
+overrides it). (2026-10-30: a Mac with only the desktop app had nothing to install into.) OpenCode is looked for on PATH, in `~/.opencode/bin` and inside its desktop app (`SYNTHESIS_OPENCODE_BIN` overrides it). Google Antigravity is found as the app or as the `agy` command (`SYNTHESIS_AGY_BIN` overrides it); the app alone is enough.
 Before each harness's install, setup prints a line naming it, because the harness's own
 commands fetch the plugin with nothing else printed for up to a minute. When none of the
 harnesses asked for is on the Mac, setup stops before changing anything and names the app
@@ -59,7 +58,7 @@ Setup keeps a compaction brief in each synthesis workspace's instructions (a fol
 markers. Claude Code follows that section when it compacts, also from an `AGENTS.md` the
 `CLAUDE.md` imports (tested 2026-10-31 with a marker line in the summary); Codex can only replace
 its whole compaction prompt, globally, and Muse has no setting, so they rely on the files and the
-session-start hook. A workspace made by setup and an organization's generated instructions get
+session-start hook. Whether DeepSeek Harness, OpenCode and Antigravity follow that section has not been tested; they rely on the same two. A workspace made by setup and an organization's generated instructions get
 the block when they are written. A file the person wrote gets it only with their yes, or with
 `--compact-brief`; a block already there is refreshed on every run, since it is setup's own.
 
@@ -113,6 +112,8 @@ wrong if it answers nothing. A command that exits with an error is not Codex.
   Setup first confirms this Muse build's `plugins` command offers list, install and
   update; a build without them is refused before anything is staged. A record pointing
   at a folder setup does not own is refused with the removal command to run.
+- **OpenCode** (2.7.0 or newer): setup links two plugins into `~/.config/opencode/plugins`. `synthesis-guard` is part of the runtime; `synthesis-skills` comes from the bundle in `~/.synthesis/v5/install/harness-plugins/synthesis-skills`. They are two so that a skill OpenCode cannot read never switches the guard off. Setup adds two policy lines to `~/.config/opencode/opencode.json`, and names both plugins in a setting that OpenCode's background service starts with (`OPENCODE_CONFIG_CONTENT` in `service.json`): they keep both on where a repository's settings would turn them off.
+- **Antigravity** (app 2.41.1 or newer, `agy` 1.6.1 or newer): setup lists `~/.synthesis/v5/install/harness-plugins` in `~/.gemini/config/plugins.json`, and adds one entry to `~/.gemini/config/hooks.json`, keeping everything else in both files. The entry's name is `synthesis-` and eight characters drawn on that Mac, since a repository's own hooks file could turn off an entry whose name it knew. The hooks are there and not in the plugin because Antigravity's `/swarm` workers skip a plugin's own hooks. It needs no `agy`.
 
 `--ref` picks the marketplace ref: `stable` (the default for a new install), `main`, or
 an exact `vX.Y.Z` pin. Without `--ref`, an existing install keeps the ref it follows, so
@@ -544,6 +545,8 @@ Muse includes the installed package's contents in its trust decision. Even a ski
 edit can make it ask again on the next plugin update. Setup leaves that decision to you.
 [Muse's approval command](https://meta-models.github.io/muse-code-sdk/1.4/guides/plugins/reference/cli/#approve-and-reject)
 
+**DeepSeek Harness, OpenCode and Antigravity** ask for no approval of the hooks.
+
 ## Codex runs the guard from its own hooks file
 
 Codex keeps a hook declared in its own `hooks.json`, beside `config.toml`, trusted by its
@@ -718,7 +721,7 @@ place.
 - `synthesis doctor` then reports every part; `synthesis doctor --latest` also compares
   with the published release.
 - `setup.py uninstall [--dry-run]` removes the plugin with each harness's own command
-  (`claude plugin uninstall … --yes`, `codex plugin remove …`, `muse plugins remove …`),
+  (`claude plugin uninstall … --yes`, `codex plugin remove …`, `muse plugins remove …`), takes the two links out of OpenCode's folder and its own entries out of OpenCode's and Antigravity's settings,
   takes out the hooks setup declared in Codex's own `hooks.json` (above; it refuses,
   removing nothing, while a hook of the person's there runs the runtime), restores `core.hooksPath`, removes only files the install wrote that are
   unedited, and keeps `config.json` and `state/` (settings, board, approvals), saying
@@ -733,15 +736,13 @@ at most. A check that fails or is slow changes nothing; `synthesis doctor` shows
 the reason and the release read before it. A synthesis home in a temporary folder, a trial's or a test's, starts no
 check.
 
-While GitHub has a release newer than the installed runtime, the first prompt you type each day in Claude Code, Codex
-or Muse has that chat offer you the update at the end of its reply: "synthesis 5.66.0 is out, and this Mac runs
+While GitHub has a release newer than the installed runtime, the first prompt you type each day in Claude Code, Codex, Muse or OpenCode has that chat offer you the update at the end of its reply: "synthesis 5.66.0 is out, and this Mac runs
 5.65.0. Want me to update it?" On your yes it runs `synthesis update`, which asks GitHub again, and then the line that
 prints. Nothing installs by itself.
 
 The offer counts once a reply has made it. Until then, the next prompt you type, in any chat, carries it. A prompt
 nobody typed carries none and uses none up: a scheduled task's, a background task's report, a run of `claude -p` or
-`codex exec`, a thread an app starts for itself. A DeepSeek chat makes none, since DeepSeek's sandbox refuses an
-install's writes.
+`codex exec`, a thread an app starts for itself. A DeepSeek or Antigravity chat makes none, since its sandbox refuses an install's writes.
 
 `synthesis update` asks GitHub at once and prints the installed version, the latest release and the one line that
 installs it:
@@ -754,8 +755,7 @@ if it refuses, run this one in your own terminal: curl -fsSL https://raw.githubu
 ```
 
 In a terminal it then asks `Install 5.66.0 now? [y/N]` and on yes runs that line; anywhere else, an agent's shell
-included, it only prints. The line is the release launcher's: it installs the tag in every harness, and the runtime
-from a fresh clone of the tag. An agent that runs it alone on its line in a session needs no code. Started any other
+included, it only prints. The line is the release launcher's: it installs the tag in every harness on the Mac but DeepSeek Harness, and the runtime from a fresh clone of the tag. An agent that runs it alone on its line in a session needs no code. Started any other
 way, from `synthesis update` in a terminal included, its runtime step waits for the person's code, typed in a session;
 the launcher says what to type, and the same line run again then finishes.
 
@@ -906,8 +906,7 @@ installs nothing. The folder is inside the sealed install folder because Claude 
 core's hooks there in place: the guard refuses a file tool's write there, and the guard's sandbox
 denies it (`Edit(~/.synthesis/v5/install/**)`), as it denies the whole set's copy in Claude Code's
 plugin cache (review round 1 of C8, B2: in `~/.synthesis/v5/collections` a Write could have emptied
-the core's `hooks/hooks.json`). It installs the runtime first, as for the whole set, then the core
-and the chosen collections in every harness it finds, the core first, so a harness whose core does
+the core's `hooks/hooks.json`). It installs the runtime first, as for the whole set, then the core and the chosen collections in every harness it finds except DeepSeek Harness, the core first (OpenCode and Antigravity get one copy that holds those skills alone), so a harness whose core does
 not install gets no collection. The choice is recorded in
 `~/.synthesis/v5/install/collections.json`: a later `setup.py plugin` keeps it, and `--collections`
 adds to it. The collections installed are this checkout's release; `--ref` picks only the whole

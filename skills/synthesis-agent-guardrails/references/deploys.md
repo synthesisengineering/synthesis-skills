@@ -64,8 +64,7 @@ What the guard can't read here asks nobody: nothing runs, and the answer says ho
 repository is named by a value the line does not give (`git -C $r push` with `r` from a file, while any push-deploy
 repository is configured), and a pipeline whose request comes from a command's output.
 
-Every tool that runs a command line is read this way: Bash and its peers in Codex and Muse, and the Claude
-desktop app's terminal tab (`mcp__terminal__run_in_terminal`, judged in the folder its `cwd` names), whose
+Every tool that runs a command line is read this way: Bash and its peers in every other harness, and the Claude desktop app's terminal tab (`mcp__terminal__run_in_terminal`, judged in the folder its `cwd` names), whose
 commands passed every shell guard until 2026-10-30.
 
 ## Approval

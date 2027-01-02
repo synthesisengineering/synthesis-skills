@@ -3,8 +3,7 @@
 The project records (CONTEXT.md, REFERENCE.md, session logs) are the curated memory: small enough to load, written
 by an agent at the moments it chooses. Underneath them is the full conversation, which each harness keeps in its own
 folder and format. Claude Code deletes its copies 30 days after a session's last use unless `cleanupPeriodDays` is
-set, Codex is moving its rollouts into a database, and Muse keeps an event log. The transcript archive keeps every
-session in one form that outlives each of them.
+set, Codex is moving its rollouts into a database, and Muse keeps an event log. The transcript archive keeps every session of these three in one form that outlives each of them. Conversations in DeepSeek Harness, OpenCode and Google Antigravity stay in their own apps.
 
 ## What is kept
 
@@ -119,8 +118,7 @@ and a pull that fails is undone so the repo stays on its branch.
 Never in a hook: R8.3 bars a hook from writing per-call state that grows, and nothing needs a copy per turn, because
 each harness writes its own transcript to disk as the session runs. The copy is made where it is read:
 
-- `synthesis resume <project>` exports the last two days, then shows the project's latest prompts and replies from
-  every harness. That is how work moved from one harness to another carries the conversation, not only the records.
+- `synthesis resume <project>` exports the last two days, then shows the project's latest prompts and replies from Claude Code, Codex and Muse. That is how work moved between those three carries the conversation, not only the records.
 - `synthesis handoff` and the day-end ritual run `synthesis sessions sync`, which exports first; the conversations
   leave the Mac at the same moments as the records, so the two never disagree about where the work stood.
 - Anyone may run `synthesis sessions export` (add `--all` for everything on the Mac) before reading or citing.

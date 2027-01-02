@@ -62,7 +62,7 @@ NO_WAY_INSIDE = ("ps top crontab traceroute "  # set-uid programs, which it does
                  "open osascript launchctl docker ollama "  # another program that acts for them
                  "swift xcrun xcodebuild sandbox-exec "  # a sandbox, or services, of their own
                  "gcloud gsutil bq aws az "  # a saved sign-in it hides
-                 "claude codex muse").split()  # an agent, whose own records the seal keeps from a shell
+                 "claude codex muse opencode agy").split()  # an agent, whose own records the seal keeps from a shell
 # What everyday programs lacked in Claude Code's sandbox in the pilot of 2026-12-25: the code hosts by name; the service `gh`, a Go program, has macOS check a certificate with (this key opens it);
 # and the one `pgrep` reads the process list from, since `ps` does not start there. None of them writes a file for the shell. Data can
 # leave by the hosts and, as Claude Code's documentation warns, by the certificate service: the seal keeps writes out, not data in.

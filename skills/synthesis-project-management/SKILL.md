@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "4.3.1"
+  version: "4.4.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -15,7 +15,7 @@ metadata:
 # Synthesis Project Management
 
 Projects live as plain markdown in git under `ai-knowledge-{workspace}/projects/`,
-so any session in Claude Code, Codex or Muse, on this Mac or another, continues
+so any session in any supported harness, on this Mac or another, continues
 from files rather than chat. This skill sets projects up and runs them, and
 keeps parallel sessions from overwriting each other through the `synthesis`
 board (one small file per session).

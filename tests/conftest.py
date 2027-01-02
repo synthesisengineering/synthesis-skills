@@ -19,8 +19,10 @@ def isolated_home(tmp_path, monkeypatch):
     home = tmp_path / "synthesis-home"
     monkeypatch.setenv("SYNTHESIS_HOME", str(home))
     for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CODEX_THREAD_ID", "MUSE_SESSION_ID",
-                "MUSE_PLUGIN_ROOT"):
+                "MUSE_PLUGIN_ROOT", "OPENCODE_SESSION_ID", "OPENCODE_CONFIG_DIR", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "ANTIGRAVITY_CONVERSATION_ID"):
         monkeypatch.delenv(key, raising=False)
+    for key in ("SYNTHESIS_OPENCODE_BIN", "SYNTHESIS_AGY_BIN"):  # never this Mac's own, whose settings lie in the home folder
+        monkeypatch.setenv(key, "")
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text("[user]\n\temail = test@example.com\n\tname = test\n", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))  # no machine-wide hooks or identity

@@ -11,6 +11,9 @@ Describe the source change and its public interface.
 - Claude Code:
 - Codex (desktop or CLI):
 - Muse:
+- DeepSeek Harness:
+- OpenCode:
+- Google Antigravity:
 
 ## Evidence
 

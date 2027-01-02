@@ -598,9 +598,9 @@ def unapproved(hits: list, repo: str, store, approved: dict) -> list[str]:
         if key in approved:
             continue
         code = approvals.request("disclosure-line", {"fp": key}, f"line {number} of {os.fsdecode(path)} in {repo}")
-        found.append(f"{_show(path, number, line)}  <- unapproved disclosure for this repository's audience; if it belongs, ask "
-                     f"the principal to type {approvals.how(code)}, then commit again: the hook keeps the line once this session's "
-                     "record shows the code typed")
+        found.append(f"{_show(path, number, line)}  <- unapproved disclosure for this repository's audience; " + (approvals.shut(None) or (
+                     f"if it belongs, ask the principal to type {approvals.how(code)}, then commit again: the hook keeps the line once "
+                     "this session's record shows the code typed")))
     return found
 
 
@@ -650,7 +650,7 @@ def claims(repo_root: str, session_id: str, staged: list[str]) -> tuple[list[str
             json.loads(entry.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return [f"the coordination board can't be read ({exc}); repair or remove that entry, then commit"], ""
-    found, root = [], paths.codex_root(session_id)  # a thread an agent spawned owns with its session (R5, R11)
+    found, root = [], paths.root_session(session_id)  # a thread an agent spawned owns with its session (R5, R11)
     seats = board.sessions()  # read once, however many paths are staged (A98)
     for rel in staged:
         holders = board.holders(os.path.join(repo_root, rel), exclude=session_id, root=root, among=seats)
@@ -958,7 +958,7 @@ def outgrown(session_id: str, deadline: float) -> str:
     Every chat commits as one author, so a fix with its test passes whatever the others added. A commit that adds no test
     lines, net, always passes."""
     from synthesis import finish
-    line = finish._mine(paths.codex_root(session_id) or session_id)[0] if session_id else None
+    line = finish._mine(paths.root_session(session_id) or session_id)[0] if session_id else None
     if line is None or line.runs or not line.started:
         return ""
     stat = ["--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"]

@@ -21,7 +21,7 @@ projects and lessons are named, and how agents record provenance.
 When working with AI assistants on multi-session projects:
 - **Context compaction** (conversation summarization) loses detailed progress
 - **Session boundaries** create information gaps
-- **Tool switching** between Claude Code, Codex, Muse, and other agents can strand context in tool-specific transcripts
+- **Tool switching** between Claude Code, Codex, Muse, DeepSeek Harness, OpenCode, Google Antigravity and other agents can strand context in tool-specific transcripts
 - **Multiple projects** create confusion about current state
 - **Parallel root sessions** can edit the same repository without seeing each
   other's in-flight state
@@ -107,8 +107,7 @@ machine, for a single session's worth of context. It is not a substitute for
 this system, for three structural reasons:
 
 - **Single-tool.** A memory file your tool writes for itself is invisible to
-  every other agent you use. If you work across Claude Code, Codex, Muse, or
-  others — even occasionally — that memory doesn't travel with you.
+  every other agent you use. If you work across several harnesses — even occasionally — that memory doesn't travel with you.
 - **Single-machine.** These features are typically scoped to the machine they
   run on, with no built-in sync. Work on a second machine, and the memory
   starts over from zero.
@@ -264,8 +263,7 @@ title: Pattern Name
 
 ## Agent attribution — full rules
 
-When multiple agents contribute materially to a project — Claude Code, Codex,
-Muse, subagents, or different model/effort settings — record provenance
+When multiple agents contribute materially to a project — different harnesses, subagents, or different model/effort settings — record provenance
 where it helps future work. Git authorship alone cannot distinguish agents
 (different tools commonly commit as the same human), so the session log
 carries it: one italic line per contributing agent at the end of the entry in

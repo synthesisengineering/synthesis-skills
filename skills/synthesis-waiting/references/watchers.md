@@ -16,6 +16,7 @@ says how it was learned and when. Where a capability was not shown, the table sa
 | Codex | `codex queue --thread <id> --message <text>` stores a message for an existing session. An ended non-interactive session did not take it, and resuming one from the queue needs a local daemon. A live desktop thread: not shown. | Run against a throwaway session, codex-cli 0.167.0-alpha.4.1, 2026-11-11. |
 | Codex | Its own finished background command: not shown. | Not probed. |
 | Muse | `muse session-message` sends to a live session; `muse sessions` lists them. With no live session there was nothing to send to. | `muse sessions` printed an empty list, 2026-11-11. |
+| DeepSeek Harness, OpenCode, Google Antigravity | Nothing. A message waits on the board for the chat's next prompt. | No command of theirs wakes a chat from outside it (`synthesis/wait.py`), 2027-01. |
 
 A turn that arrives by any of these routes is recorded as what it is. None counts as the principal's typed prompt,
 so none can grant an approval: the approval check reads only prompts the person typed.

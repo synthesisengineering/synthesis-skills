@@ -171,14 +171,14 @@ def test_the_hook_trusts_the_session_its_harness_names_never_a_seats_word(thread
                                           ("01a22886-0000-7000-8000-000000000007", ""),  # a thread with no rollout here
                                           ("../../etc", ""), ("", "")])
 def test_the_session_a_thread_works_in_is_read_from_its_rollout(threads, thread, root):
-    assert paths.codex_root(thread) == root
+    assert paths.root_session(thread) == root
 
 
 def test_an_archived_rollout_names_the_session_too(threads):
     archived = paths.codex_home() / "archived_sessions" / Path(threads[A]).name
     archived.parent.mkdir(parents=True, exist_ok=True)
     os.replace(threads[A], archived)
-    assert paths.codex_root(A) == ROOT
+    assert paths.root_session(A) == ROOT
 
 
 @pytest.mark.parametrize("first", ["not json", "[1, 2]", '{"payload": [1, 2]}', '{"payload": "thread"}',
@@ -188,7 +188,7 @@ def test_a_rollout_whose_first_line_names_no_session_gives_none(first):
     path = paths.codex_home() / "sessions" / "2026" / "11" / "29" / f"rollout-2026-11-29T13-20-09-{A}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(first + "\n", encoding="utf-8")
-    assert paths.codex_root(A) == ""
+    assert paths.root_session(A) == ""
 
 
 # --- every other check of who owns a path asks the same owner ------------------------------------------------------------

@@ -1,11 +1,11 @@
 ---
 name: synthesis-skills-manager
-description: "Release the synthesis-skills plugin and keep installs true to source in Claude Code, Codex and Muse. Use to release or update skills."
+description: "Release the synthesis-skills plugin and keep installs true to source in Claude Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity. Use to release or update skills."
 license: "CC0-1.0"
 depends_on: ["synthesis-onboarding"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.14.0"
+  version: "3.15.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -47,7 +47,7 @@ to its source, resolving drift by synthesis merge in source rather than by overw
 ### Release the public plugin
 
 1. Claim the train: `synthesis claim <main checkout>/CHANGELOG.md --goal "release vX.Y.Z"`.
-2. In a pull request, bump the four manifests (three plugins, dsh's package) together and add the CHANGELOG
+2. In a pull request, bump every manifest together ([release.md](references/release.md) names them) and add the CHANGELOG
    entry for that version. Merge once CI passes.
 3. From a clean checkout of the merged default branch, run the release launcher the installed
    runtime carries, alone on the line with absolute paths; run so, it needs no code, while a

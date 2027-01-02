@@ -660,7 +660,7 @@ def validate_org_manifest(data) -> dict:
         raise setup.SetupError("ecosystem.plugin must be true or false")
     clients = eco.get("clients", ["claude", "codex"])
     if not isinstance(clients, list) or not clients or set(clients) - set(setup.doctor.HARNESSES):
-        raise setup.SetupError("ecosystem.clients may name only claude, codex and muse")
+        raise setup.SetupError(f"ecosystem.clients may name only {', '.join(setup.doctor.HARNESSES)}")
     if eco.get("channel", "stable") not in ("stable", "edge"):
         raise setup.SetupError("ecosystem.channel must be stable or edge")
     if eco.get("version_pin") is not None and not re.fullmatch(r"\d+\.\d+\.\d+", str(eco["version_pin"])):

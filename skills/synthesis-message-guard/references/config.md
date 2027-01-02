@@ -23,8 +23,7 @@ The guard keeps a deadline of its own, 4 seconds from when the hook starts judgi
 (5.21.1): past it the send is held, and any process the guard started is stopped, so a slow guard
 answers closed in every harness inside its 5-second limit. What still lets a send through in Muse,
 and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its deadline is
-set: Python itself slow to start by more than about a second. An unreadable config and an error
-inside a guard still block in all three, since the guard catches those itself.
+set: Python itself slow to start by more than about a second. In OpenCode the guard plugin holds a send whose hook does not answer. In Google Antigravity a hook that runs out of the harness's own limit lets the send through. An unreadable config and an error inside a guard still block in every harness, since the guard catches those itself.
 
 ## What asks the principal, and what never does (5.84.0)
 
@@ -61,7 +60,7 @@ the code of exactly that command.
 | `signature.markers` | Strings that mark a persona signature (for example the persona's emoji). |
 | `signature.domains` | Persona domains that must appear only inside a link on a link-capable channel. The check reads the message's own text, never its addressing (2026-11-15: an email the principal had approved was refused because its recipient's address was at a persona domain). A marker or a domain in these fields, at any depth, is not the signature, so it neither starts the check nor counts as the domain shown in words: the recipients and the account the call acts as (`to`, `cc`, `bcc`, `recipient`, `recipients`, `space_id`, `space_name`, `user_google_email`, `from_account`, `from_email`, `account`, `user_email`, `sender`, `calendar`), the sender and reply address (`from`, `from_name`, `fromName`, `fromEmail`, `reply_to`, `replyTo`), the message it answers (`in_reply_to`, `references`, `inReplyTo`, `in_reply_to_id`), the `subject`, and an invitation's guests and calendar (`attendees`, `attendeeEmails`, `addedAttendees`, `addedAttendeeEmails`, `removedAttendeeEmails`, `calendar_id`, `calendarId`). Every other field is read, so a footer that shows the domain as text in a body (HTML or plain), a description, a comment or a chat message is still refused. |
 | `signature.plain_url_tools` | Tool globs whose channel cannot render links, where the visible domain is the right form. Fields that never render a link are left out of the check in any tool: an RSVP's comment (`rsvp_comment`, `responseComment`), which reaches the organizer as plain text (2026-10-22). |
-| `own_repos` | Repository globs (`owner/*`, `owner/name`) whose PRs, issues and comments are the principal's own work, not sends: GitHub connector tools (of a server or app named `github`, or listed in `github_tools`) naming that `owner`/`repo`, or both in one as Codex's GitHub app does (`repository_full_name`), and `gh` commands whose `-R`, API path or `origin` remote names it. Another service's tool is a send whatever repository its call also names. A list: a bare text names none. |
+| `own_repos` | Repository globs (`owner/*`, `owner/name`) whose PRs, issues and comments are the principal's own work, not sends: GitHub connector tools (of a server or app named `github`, or listed in `github_tools`) naming that `owner`/`repo`, or both in one as Codex's GitHub app does (`repository_full_name`), and `gh` commands that name it: by `-R` or `GH_REPO`, by the address of the pull request or issue, by the API path, or, where the line names none, by the folder's `origin` remote. Another service's tool is a send whatever repository its call also names. A list: a bare text names none. |
 | `github_tools` | Globs of GitHub's tools on a server whose own name is not `github`, such as a connector named by an id (`mcp__3f0c2b6e-…__*`). What they write in one of `own_repos` needs no code. None by default. |
 | `own_hosts` | The principal's other machines, as Codex's app names each in `hostId` (for example `remote-control:env_…`, which a held message to a chat there shows). A message to a Codex chat on one needs no code, and its text is reviewed ([below](#messages-between-the-principals-own-chats)). None by default. |
 | `not_send_tools` | Tool globs never treated as sends, for a tool whose name reads like one but reaches no person. A message to the principal's own chat needs no entry here ([below](#messages-between-the-principals-own-chats)). |
@@ -679,7 +678,7 @@ keeps the session's record, as its prompt hook noted it, else the environment it
 before any code is issued, a connector entry whose name that hook never gives a call, naming the one it gives, or, where
 a listing joined an app and its tool with one `_`, each one it may be: the right one is the one whose `<app>` is the
 app's own name, as Codex lists its namespace (`mcp__codex_apps__<app>`). A Claude Code session takes no name of Codex's
-apps connector, and outside a Claude Code or Codex session (a Muse session gets no approval) a batch with a connector
+apps connector, and outside a Claude Code or Codex session (a Muse, OpenCode or Antigravity session gets no approval) a batch with a connector
 entry is refused, since no hook's names are known there to check it by: run the command in the session that will send
 it. A spend still compares the name exactly, so no spelling spends an entry written with another.
 
@@ -713,8 +712,7 @@ Slack gives no slot for one. Once the code has opened the batch, in the same cha
 
 Nothing is shared before the third step. When a slot has expired (Slack answers 401 after about an hour) or an upload
 failed, ask for a new slot and run the command with its ID: the same code covers it. When the answer of the third step is
-lost, the entry stays spent, so read the conversation back before anything else. This works in Claude Code and Codex, whose
-records hold what the connector answered; elsewhere each call takes its own code.
+lost, the entry stays spent, so read the conversation back before anything else. This works in Claude Code and Codex, whose records hold what the connector answered. In DeepSeek Harness each call takes its own code; in Muse, OpenCode and Antigravity none counts.
 
 **Reviewing a batch.** `synthesis sends batch <file>` prints the file path, count, digest and exact command to request review in the same chat within 15 minutes. The digest is the SHA-256 of the canonical UTF-8 JSON with sorted keys and compact separators. `--show` displays the listing without preparing a review. Run the printed review command for the guard’s preview of every recipient and text. Every listing quotes each text as JSON and prints as it
 is a letter, mark, digit, punctuation or symbol, a plain space and a line break; every other character (a control,
@@ -1473,8 +1471,7 @@ tool is called, and waits as before.
 
 ## Wiring and health
 
-The plugin's hooks file registers the PreToolUse hook for every harness, matching shell
-tools and every MCP tool whose name holds send, draft, reply, forward or schedule (plus
+Each harness's own wiring registers the PreToolUse hook, matching at least shell tools and every MCP tool whose name holds send, draft, reply, forward or schedule (plus
 the calendar and sharing verbs the account guard needs), and `synthesis doctor` proves
 each harness actually calls it. A tool added through `send_tools` must also match that
 matcher, or it never reaches the guard. There is no per-client patterns file and no

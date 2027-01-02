@@ -201,6 +201,8 @@ def test_a_push_or_merge_to_a_repository_that_publishes_needs_approval(tmp_path)
     assert "production" in guards.check("Bash", {"command": "gh pr merge 13 -R acme/homebrew-tap --merge"}, config)
     assert "production" in guards.check("Bash", {"command": "gh pr merge 13 --merge"}, config, cwd=str(tap))
     assert guards.check("Bash", {"command": "gh pr merge 13 -R acme/other --merge"}, config) is None
+    assert "production" in guards.check("Bash", {"command": "gh pr merge https://github.com/acme/homebrew-tap/pull/13 --merge"}, config)
+    assert guards.check("Bash", {"command": "gh pr merge https://github.com/acme/other/pull/13 --merge"}, config, cwd=str(tap)) is None
     assert guards.check("Bash", {"command": f"git -C {tap} push origin main"}, {}) is None
 
 
