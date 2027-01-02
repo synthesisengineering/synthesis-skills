@@ -5756,7 +5756,7 @@ PLUGIN_BUDGET += 31 + 5
 CORE_BUDGET += 47 + 2
 PLUGIN_BUDGET += 47 + 2
 
-# 5.87.0 OpenCode and Google Antigravity get what the other four harnesses get (2027-01-01, the principal's request). CORE, 1,266 more.
+# 5.87.0 OpenCode and Google Antigravity get what the other four harnesses get (2027-01-01, the principal's request). CORE, 1,274 more.
 # antigravity.py, 691: each of its four events in Claude Code's shape and the answer back (45, a docstring of 42 that says what each tool is
 # to the guard, and 49 of names and words), a call by the names the guard reads (101), a step in a browser or in another app (130), its
 # undocumented transcript read for a prompt, a compaction, a reply and what a command was typed (138), its folders and a helper that runs
@@ -5766,9 +5766,10 @@ PLUGIN_BUDGET += 47 + 2
 # settings' places and sessions (19), what a browser's page is there (2), typed input (2), and no code shown where none counts (2). hook.py,
 # 45: the harness's module on both sides of an event, and a brief that comes with a prompt. doctor.py, 44: each one's version, plugin and
 # hooks. paths.py, 43: their folders, programs and session ids. approvals.py, 15: the harnesses where no code counts, each with its reason.
-# install.py, 2, and wait.py, 1. PLUGIN, 153 more: folders.py, which installs into both (136), setup.py (14) and release.py (3).
-CORE_BUDGET += 691 + 211 + 132 + 82 + 45 + 44 + 43 + 15 + 2 + 1
-PLUGIN_BUDGET += 1266 + 136 + 14 + 3
+# sends.py, 8: the repository a `gh` command names. install.py, 2, and wait.py, 1. PLUGIN, 153 more: folders.py, which installs into both
+# (136), setup.py (14) and release.py (3).
+CORE_BUDGET += 691 + 211 + 132 + 82 + 45 + 44 + 43 + 15 + 8 + 2 + 1
+PLUGIN_BUDGET += 1274 + 136 + 14 + 3
 
 
 def test_core_stays_within_its_budget():

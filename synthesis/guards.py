@@ -3881,9 +3881,9 @@ def _targets(command: str, config: dict, cwd: str) -> list[tuple[str, str | None
     remotes = [str(r) for r in config.get("deploy_remotes") or []]
     for words, directory in commands if remotes else []:
         if [os.path.basename(words[0])] + words[1:3] == ["gh", "pr", "merge"]:  # a merge to a repository that publishes
-            named = [b for a, b in zip(words, words[1:]) if a in ("-R", "--repo")] + [
-                w.split("=", 1)[1] for w in words if w.startswith("--repo=")]
-            if (named and named[0].lower() in {r.lower() for r in remotes}) or (not named and _publishes_to(directory, remotes)):
+            from synthesis import sends
+            named = {name.lower() for name in sends.gh_repos(words, _line_values(command).get("GH_REPO", ()))}
+            if named & {r.lower() for r in remotes} or (not named and _publishes_to(directory, remotes)):
                 targets.append((directory, None))
     if not readable and not targets and any(re.search(p, command) for p in patterns):
         targets = [(cwd, None)]  # unreadable text with a deploy word in it: judged on the raw words
@@ -16718,7 +16718,7 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if any(words == w and where == h for w, h, _ in found):
             continue
         read = [w + (_curl_config(w, where) if os.path.basename(w[0]) == "curl" else []) for w in (_filled(words, values) if values else [words])]
-        chan = max((sends.command_send(w, where, config) for w in read), key=lambda c: (c == "calendar", bool(c)))  # the message
+        chan = max((sends.command_send(w, where, config, values.get("GH_REPO", ())) for w in read), key=lambda c: (c == "calendar", bool(c)))  # the message
         # is read from the words as written: a token the line takes from a command is no part of it (review round 2, R2-B1)
         if chan == "calendar":  # a calendar's web API, or a Calendar app script read here (A61): said as what it does
             acts.append(WEB_CALENDAR if os.path.basename(words[0]) in sends.WEB else OSA_CALENDAR_SAYS["writes"])

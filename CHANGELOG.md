@@ -20,6 +20,10 @@ Synthesis now works in six agentic AI harnesses. OpenCode and Google Antigravity
 
 - No approval code counts in OpenCode or Antigravity, as in Muse, because synthesis can't be sure there that it was you who typed it. In these three, a held call now says so plainly and shows no code. Do the step yourself, or have a chat in Claude Code, Codex or DeepSeek Harness do it, where you can approve it. Muse used to show a code that could do nothing.
 
+### Fixed
+
+- A `gh` command that names a pull request or an issue by its address now goes by the repository in that address. Before, the guard looked only at `-R` and at the folder. So from the folder of one of your own repositories, a comment on somebody else's pull request went out with no approval, and an edit of your own pull request from another folder asked for a code it did not need. Merges that publish a site are read the same way.
+
 ## [5.86.1] - 2027-01-01
 
 What you save reaches GitHub on the first try. A picture, a checksum or a built file no longer stops a commit as if it held a key, and a large repository publishes in seconds.
