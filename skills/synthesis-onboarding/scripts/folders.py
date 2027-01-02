@@ -28,7 +28,7 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
 MODULES = {"opencode": opencode, "antigravity": antigravity}
 
 
-def put(client: str, binary: str, source: Path, ref: str = "HEAD", dry_run: bool = False, chosen=None) -> str:
+def install(client: str, binary: str, source: Path, ref: str = "HEAD", dry_run: bool = False, chosen=None) -> str:
     """Write the release's copy and name it in the app's settings. With `chosen` the copy holds the core's skills and those of
     these collections. An install keeps its shape, also when a release updates it: a copy with the whole set has every
     collection, and one with fewer skills keeps to the collections chosen before. An app that is too old for the guard is
@@ -69,7 +69,7 @@ def _held(copy: Path) -> str:
 
 
 def take(client: str, binary, dry_run: bool = False) -> list:
-    """Take out what `put` named, then the release's copy once neither app uses it."""
+    """Take out what `install` named, then the release's copy once neither app uses it."""
     module, copy = MODULES[client], paths.plugin_copy()
     if not module.installed():
         return [f"{client}: {setup.PLUGIN} not installed"]

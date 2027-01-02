@@ -1295,9 +1295,9 @@ def shut(session: dict | None) -> str:
 
 
 def unasked(reason: str, session: dict | None) -> str:
-    """A hold as its chat is told it: where no code counts, what the call is and why none does, with no ask in it."""
-    closed = shut(session)
-    return re.split(r"(?<=[.)])\s+(?=[A-Z])", reason, maxsplit=1)[0] + " " + closed if closed else reason
+    """A hold as its chat is told it: where no code counts, all it says before the sentence that asks for one, and why none does."""
+    closed, before = shut(session), re.match(r"(?s).*[.)](?=\s+[A-Z])", reason.partition("approve followed by the code ")[0])
+    return f"{before[0] if before else 'This call waits for the principal.'} {closed}" if closed else reason
 
 
 def granted(kind: str, subject, session: dict | None = None, why: list | None = None) -> bool:

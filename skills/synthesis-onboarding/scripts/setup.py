@@ -228,7 +228,7 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
         return install_muse(binary, source, at, dry_run)
     if client in FOLDERS:
         import folders
-        return folders.put(client, binary, source, at, dry_run, chosen)
+        return folders.install(client, binary, source, at, dry_run, chosen)
     SEEN.pop(client, None)  # what this listing shows, never an earlier one's
     entry, current = plugin_entry(client, binary), configured_ref(client)
     target = ref or (current if entry else "stable")
