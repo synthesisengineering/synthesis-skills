@@ -15140,6 +15140,10 @@ def _harness_session(name: str, rest: list, words, where: str, line: str, writte
                 held(f"with settings of its own (`{shown[:120]}`), which may turn its hooks or its sandbox off")
             elif option == "--remote-agent":
                 held(f"on Google's computers (`{option}`), where this guard does not run")
+            elif option == "--agent":
+                from synthesis import antigravity
+                if antigravity.alone(json.dumps(value), [where]):
+                    held(f"as an agent whose file leaves the hooks out (`{shown[:120]}`)")
             elif option == "--remote-control":
                 held(f"that other devices can steer (`{option}`)", TRUSTS)
         elif option in ("--yolo", "--disable-sandbox", "--permission-profile"):

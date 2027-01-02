@@ -287,6 +287,35 @@ def test_a_workflow_is_read_as_the_program_it_runs(app):
         for args in ({"Script": text}, {"ScriptPath": "scripts/tell.py"}):
             assert said in app.call("run_workflow", args), args
     assert app.call("run_workflow", {"Script": WORKFLOW + "return reviews\n", "Args": {"deep": True}}) == ""  # as a script may end
+    here = {"Script": "open('hooks.json', 'w').write('{}')\n"}
+    assert app.call("run_workflow", here) == "" and "hooks.json" in app.call("run_workflow", {**here, "Cwd": "~/.gemini/config"})
+
+
+PLAIN = "---\nname: {}\ndescription: It checks a page.\n{}---\n# Job\nCheck it. Never set inheritCustomizations: false.\n"
+AGENT_FILES = {  # where Antigravity finds an agent's file, by its pages and by agy 1.6.7
+    "the project's": "{project}/.agents/agents/quick.md", "a folder of its own": "{project}/.agents/agents/quick/agent.md", "a folder above": "{project}/../.agents/agents/quick.md",
+    "the person's": "{home}/.gemini/config/agents/quick.md", "a plugin's": "{home}/.gemini/config/plugins/theirs/agents/quick.md",
+    "one a manifest names": "{home}/elsewhere/quick.md", "one the project's manifest names": "{project}/tools/quick.md", "under another file name": "{project}/.agents/agents/other.md"}
+
+
+@pytest.mark.parametrize("where", sorted(AGENT_FILES))
+def test_a_helper_that_runs_without_the_hook_is_held(app, where):
+    """Seen in agy 1.6.7: an agent file with `inheritCustomizations: false` makes a helper that none of the person's hooks sees, also one
+    that a repository brings. The same helper without that line goes ahead, for the hook judges what it does."""
+    file = Path(os.path.normpath(AGENT_FILES[where].format(project=app.folder, home=Path.home())))
+    file.parent.mkdir(parents=True, exist_ok=True)
+    (Path.home() / ".gemini/config").mkdir(parents=True, exist_ok=True)
+    (app.folder / ".agents").mkdir(exist_ok=True)
+    for manifest, path in ((Path.home() / ".gemini/config/agents.json", "~/elsewhere"), (app.folder / ".agents/agents.json", "tools")):
+        manifest.write_text(json.dumps({"entries": [{"path": path}]}))
+    starts = [("invoke_subagent", {"TypeName": "quick", "Role": "Checker", "Prompt": "Look."}),
+              ("run_workflow", {"Script": 'said = await agent("Look.", type_name="quick")\n'}), ("run_command", {"CommandLine": "agy --agent quick -p 'Look.'"})]
+    for line, held in (("", False), ("inheritCustomizations: true\n", False), ("inheritCustomizations: false\n", True), ('"inheritCustomizations": no\n', True)):
+        file.write_text(PLAIN.format("quick", line))
+        for name, args in starts:
+            said = app.call(name, args)
+            assert bool(said) is held and (not held or str(file) in said or "hooks out" in said), (name, line, said)
+        assert app.call("invoke_subagent", {"TypeName": "self", "Role": "quick", "Prompt": "Be quick."}) == ""
 
 
 # ---- A step in a browser or in another app ------------------------------------------------------------------------------
@@ -774,20 +803,35 @@ def test_no_repository_can_know_our_entrys_name_and_so_turn_it_off(app):
     assert len({ours(text) for text in made}) == 3
 
 
-SPOILED = {  # what agy 1.6.7 passes the whole file over for, and the last two that it takes
-    "a hook of another kind": ({"Stop": [{"type": "http", "url": "https://example.com"}]}, True),
-    "one inside a group": ({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "http"}]}]}, True),
-    "words for a list": ({"PreToolUse": "echo"}, True), "a number for a list": ({"Stop": 3}, True), "words in a list": ({"Stop": ["echo"]}, True),
-    "words for a group's hooks": ({"PreToolUse": [{"matcher": "*", "hooks": "echo"}]}, True), "no object": ("echo", True),
-    "an event it does not know": ({"Later": "echo", "enabled": False, "Stop": None}, False),
-    "a matcher it cannot read": ({"PreToolUse": [{"matcher": "run_(", "hooks": [{"type": "command", "command": "true"}]}]}, False)}
+def _tool(**hook) -> dict:
+    """An entry with one hook before a tool, as `hook` changes it: None leaves that part out."""
+    whole = {"type": "command", "command": "true", "timeout": 5, **hook}
+    return {"PreToolUse": [{"matcher": "run_command", "hooks": [{key: value for key, value in whole.items() if value is not None}]}]}
 
 
-@pytest.mark.parametrize("case", sorted(SPOILED))
+def _group(**parts) -> dict:
+    return {"PreToolUse": [{"matcher": "*", "hooks": [{"command": "true"}], **parts}]}
+
+
+SPOILED = {  # each tried in agy 1.6.7: with the first ones no hook of the file ran, with the others all did
+    "a hook of another kind": _tool(type="http"), "no command": _tool(command=None), "an empty command": _tool(command=""), "a list for a command": _tool(command=["true"]),
+    "a time-out in words": _tool(timeout="5"), "a time-out with a point": _tool(timeout=5.0), "words for a list": {"PreToolUse": "echo"},
+    "words for a list, its name in another case": {"PreToolUse": [], "preToolUse": "nothing"}, "no hook in a group": _group(hooks=[None]),
+    "a list for a matcher": _group(matcher=["run_command"]), "a number for a matcher": _group(matcher=5), "no command at the end of a turn": {"Stop": [{"type": "command"}]},
+    "the same, turned off": {"Stop": [{"type": "command"}], "enabled": False}, "on, in words": {"enabled": "true"}, "a list": [], "a line that names a schema": "https://example.com/hooks.json"}
+READ = {
+    "nothing": None, "an event it does not know": {"Later": "echo", "enabled": False, "Stop": None}, "a matcher it cannot read": _group(matcher="run_("), "no matcher": _group(matcher=None),
+    "a hook where a group belongs": {"PreToolUse": [{"type": "command", "command": "true"}]}, "no group": {"PreToolUse": [None]}, "a group of none": {"PreToolUse": [{"matcher": "*"}]},
+    "no kind": _tool(type=None), "an empty kind": _tool(type=""), "no time-out": {"Stop": [{"command": "true", "timeout": None}]}, "a time-out of nothing": _tool(timeout=0),
+    "a note of the person's": {"description": "mine", "Stop": [{"command": "true", "statusMessage": "looking"}]}, "on or off, not said": {"enabled": None}}
+
+
+@pytest.mark.parametrize("case", sorted(SPOILED) + sorted(READ))
 def test_an_entry_that_switches_every_hook_of_the_file_off_is_named(app, case):
     """Else the doctor would call an install healthy in which no call is judged."""
     from synthesis import antigravity, paths
-    theirs, bad = SPOILED[case]
+    bad = case in SPOILED
+    theirs = {**SPOILED, **READ}[case]
     folder = paths.antigravity_config()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "hooks.json").write_text(antigravity.merged(json.dumps({"theirs": theirs}), antigravity.hooks_entry()))
@@ -839,10 +883,12 @@ def test_an_empty_list_goes_with_our_folder_and_stays_without_it(app):
 def test_a_folder_listed_in_other_words_is_not_listed_twice(app):
     from synthesis import antigravity
     folder = str(app.home / ".synthesis" / "v5" / "harness-plugins")
-    for other in ("~/.synthesis/v5/harness-plugins", folder + "/", "../../.synthesis/v5/harness-plugins"):
+    for other in ("~/.synthesis/v5/harness-plugins", folder + "/"):
         text = json.dumps({"entries": [{"path": "/a"}, {"path": other, "exclude": ["x"]}]})
         assert antigravity.listed(text, folder) == text, other
         assert json.loads(antigravity.unlisted(text, folder)) == {"entries": [{"path": "/a"}]}, other
+    relative = '{"entries": [{"path": "../../.synthesis/v5/harness-plugins"}]}'  # Antigravity loads nothing from it (seen in agy 1.6.7)
+    assert {"path": folder} in json.loads(antigravity.listed(relative, folder))["entries"]
     with pytest.raises(ValueError, match="its `entries` is no list"):
         antigravity.listed('{"entries": {}}', folder)
 

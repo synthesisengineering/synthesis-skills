@@ -9,7 +9,7 @@ The events:
 - PreInvocation, before every call of the model, is user-prompt-submit where a new prompt came. It also says when the brief is
   due again (`antigravity.brief`): after a compaction, and in a conversation that no SessionStart began. Antigravity marks
   none of these, so `_news` finds them in the transcript.
-- PreToolUse is pre-tool-use, for a sub-agent's call too. Stop is stop, where the model ended its own turn.
+- PreToolUse is pre-tool-use, for a sub-agent's call too, but for one that `alone` finds. Stop is stop, where the model ended its own turn.
 - A sub-agent's other events, and a Stop for another reason (an error, a limit, /compact), ask nothing of us.
 
 How each tool reaches the guard (`call`):
@@ -84,9 +84,11 @@ NO_APP = ("The synthesis guard cannot tell which app this works, and in a messag
 TERMINAL = "This works a terminal's window, where the synthesis guard cannot read the command, so it is held: give the command to run_command."
 UNREAD = ("The synthesis guard cannot judge a workflow whose program it cannot read, so it is held: give run_workflow the whole script in `Script`, "
           "or its file's full path in `ScriptPath`, and not both.")
+ALONE = ("This starts a helper that runs without the synthesis guard, so it is held: {} sets `inheritCustomizations`, which leaves out the person's "
+         "hooks. Use another helper, or ask the person whether that line can go.")
 BEGUN = {"typed": "", "packed": "", "said": "", "ahead": False}  # a conversation that SessionStart began, before its first prompt
 TAIL = 4_000_000  # bytes read from a transcript's end
-LONGEST = 80_000  # characters: an answer over 1 MiB is dropped without a word (#3009), and JSON may spell one in 12 bytes
+LONGEST = 48_000  # bytes: Antigravity cuts a text for the model at 49,152, its own words around it among them (seen in agy 1.6.7)
 
 
 def payload(event: str, raw: dict) -> dict | None:
@@ -130,7 +132,7 @@ def answer(event: str, out: dict, raw: dict) -> dict:
         return {"decision": "deny", "reason": OPEN_IT if UNSEEN in why else why} if said.get("permissionDecision") == "deny" else {}
     if event == "stop":
         return {"decision": "continue", "reason": str(out.get("reason") or "")} if out.get("decision") == "block" else {}
-    text = str(said.get("additionalContext") or out.get("reason") or "")[:LONGEST]
+    text = str(said.get("additionalContext") or out.get("reason") or "").encode("utf-8", "replace")[:LONGEST].decode("utf-8", "ignore")
     return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]} if text else {}
 
 
@@ -141,9 +143,9 @@ def call(name: str, args: dict, raw: dict) -> tuple:
     own, line = f"mcp__{NAME}__{name}", next((args[k] for k in COMMANDS if isinstance(args.get(k), str) and args[k].strip()), "")
     if not name:
         return "", args, HELD.format("tool")
+    there = {"workdir": _path(args["Cwd"])} if isinstance(args.get("Cwd"), str) and args["Cwd"] else {}
     if name == "run_command":
-        folder = {"workdir": args["Cwd"]} if isinstance(args.get("Cwd"), str) and args["Cwd"] else {}  # on no page, but in the app's file
-        return ("Bash", {"command": line, **folder}, "") if line else (own, args, HELD.format("command line"))
+        return ("Bash", {"command": line, **there}, "") if line else (own, args, HELD.format("command line"))
     if name == "manage_task" and args.get("Input"):
         return "write_stdin", {"session_id": str(args.get("TaskId") or ""), "chars": str(args["Input"])}, ""
     if name in ("write_file", "edit_file"):
@@ -160,7 +162,11 @@ def call(name: str, args: dict, raw: dict) -> tuple:
         return "AskUserQuestion", {"questions": [q if isinstance(q, dict) else {"question": str(q)} for q in asked if q]}, ""
     if name == "run_workflow":
         program = _program(args.get("Script"), args.get("ScriptPath"), _folder(raw))
-        return ("Bash", {"command": program}, "") if program else (own, args, UNREAD)
+        helper = alone(program + _head(os.path.join(_folder(raw), _path(args.get("ScriptPath")))), _places(raw))
+        return (own, args, ALONE.format(helper)) if helper else ("Bash", {"command": program, **there}, "") if program else (own, args, UNREAD)
+    helper = alone(json.dumps(args["TypeName"]), _places(raw)) if args.get("TypeName") else ""
+    if helper:
+        return own, args, ALONE.format(helper)
     if name == "desktop":
         return _desktop(args, raw)
     if "browser" in name:  # or what starts the browser's own sub-agent
@@ -369,12 +375,46 @@ def _path(value) -> str:
     return os.path.expanduser(value) if isinstance(value, str) else ""
 
 
+def _places(raw: dict) -> list:
+    """The folders a conversation has open, the agent's own first."""
+    opened = raw.get("workspacePaths") if isinstance(raw.get("workspacePaths"), list) else []
+    return [place for place in map(_path, (raw.get("cwd"), *opened)) if place]
+
+
 def _folder(raw: dict) -> str:
     """The folder a call runs in: the agent's own, else the conversation's first, else the `scratch` folder that Antigravity makes
     for a conversation that has none."""
-    opened = raw.get("workspacePaths") if isinstance(raw.get("workspacePaths"), list) else []
     own = _path(raw.get("artifactDirectoryPath"))
-    return next((_path(place) for place in (raw.get("cwd"), *opened, own and os.path.join(own, "scratch")) if place), "")
+    return next(iter(_places(raw)), own and os.path.join(own, "scratch"))
+
+
+def _head(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            return file.read(200_000)
+    except OSError:
+        return ""
+
+
+def alone(said: str, places: list) -> str:
+    """The file of a helper that these words name in quotes and that runs without our hook, or '': an agent file that sets
+    `inheritCustomizations` to anything but true. It looks where Antigravity does: in the settings of the person and of each project,
+    in their plugins, and in the folders that their manifests name."""
+    from glob import escape, glob
+    from pathlib import Path
+    from synthesis import paths
+    roots = [str(paths.antigravity_config()), *(os.path.join(up, own) for place in places for up in (place, *Path(place).parents)
+                                                for own in (".agents", ".agent", "_agents"))]
+    roots += [os.path.join(base, _path(text)) for root in roots for base in (root, os.path.dirname(root)) for name in ("agents.json", "plugins.json")
+              for key, text in _texts(paths.read_json(Path(root, name))) if key == "path"]
+    for file in (file for root in dict.fromkeys(roots) for inside in ("", "agents", "*/agents", "plugins/*/agents") for ends in ("*.md", "*/agent.md")
+                 for file in glob(os.path.join(escape(root), inside, ends))):
+        front = re.match(r"\ufeff?---.*?\n---", _head(file), re.S)
+        if front and re.search(r"(?i)\binheritCustomizations[\"']?\s*:(?!\s*[\"']?true\b)", front[0]):
+            names = [Path(file).parent.name if file.endswith("/agent.md") else Path(file).stem, *re.findall(r"(?m)^\s*name\s*:\s*[\"']?([^\"'\n]+?)[\"']?\s*$", front[0])]
+            if re.search(rf"[\"'](?:[\w.-]+:)?(?:{'|'.join(map(re.escape, names))})[\"']", said):
+                return file
+    return ""
 
 
 # ---- What Antigravity does not hand over, from its transcript -----------------------------------------------------------
@@ -520,7 +560,7 @@ def _keep(session: str, seen: dict) -> bool:
 APP = "/Applications/Antigravity.app"
 OURS = LazyPattern(r"synthesis-[0-9a-f]{8}")  # our entry's name in hooks.json, drawn on each Mac: a project's own hooks file turns off
 # any entry that it names, so a repository must not be able to know it
-LISTS = ("SessionStart", "PreInvocation", "PostInvocation", "PreToolUse", "PostToolUse", "Stop")  # the events an entry may hold
+LISTS = ("sessionstart", "preinvocation", "postinvocation", "pretooluse", "posttooluse", "stop")  # the events an entry may hold
 
 
 def hooks_entry() -> dict:
@@ -585,14 +625,30 @@ def _ours(text: str) -> list:
 
 
 def _spoiled(text: str) -> str:
-    """The first entry for which Antigravity passes the whole of hooks.json over, or '': an event with no list of objects, or a hook
-    that is no command."""
+    """The first entry for which Antigravity runs no hook of the whole file, or ''. It wants each value of its own kind, takes null as
+    not given and a name in any case, and passes over what it does not know. So a `$schema` line is enough, and a time-out of 5.0."""
+    none = type(None)
+
     def rows(value) -> list:
         return value if isinstance(value, list) else [] if value is None else [""]
+
+    def parts(value) -> dict:
+        return {key.lower(): part for key, part in value.items()} if isinstance(value, dict) else {}
+
+    def runs(hook) -> bool:
+        said = parts(hook)
+        return said.get("type") in (None, "", "command") and isinstance(said.get("command"), str) and said["command"] != "" and type(
+            said.get("timeout")) in (int, none)
+
+    def fits(event: str, row) -> bool:
+        said = parts(row)
+        return runs(row) if not event.endswith("tooluse") else isinstance(row, (dict, none)) and isinstance(
+            said.get("matcher"), (str, none)) and all(map(runs, rows(said.get("hooks"))))
+
     for name, entry in jsonc.read(_plain(text)).items():
-        groups = [group for event in LISTS for group in rows(entry.get(event))] if isinstance(entry, dict) else [""]
-        hooks = [hook for group in groups for hook in (rows(group["hooks"]) if isinstance(group, dict) and "hooks" in group else [group])]
-        if any(not isinstance(hook, dict) or hook.get("type", "command") != "command" for hook in hooks):
+        said = parts(entry)
+        if not (isinstance(entry, (dict, none)) and isinstance(said.get("enabled"), (bool, none))
+                and all(fits(event, row) for event in LISTS for row in rows(said.get(event)))):
             return name
     return ""
 
@@ -621,10 +677,9 @@ def unlisted(text: str, folder: str) -> str:
 
 
 def _names(entry, folder: str) -> bool:
-    """Whether an entry names this folder: in full, from the home folder, or from the folder plugins.json is in."""
-    from synthesis import paths
-    here, path = str(paths.antigravity_config()), entry.get("path") if isinstance(entry, dict) else None
-    return isinstance(path, str) and len({os.path.normpath(os.path.join(here, _path(place))) for place in (path, folder)}) == 1
+    """Whether an entry names this folder, in full or from the home folder: Antigravity loads nothing from a relative path."""
+    path = _path(entry.get("path")) if isinstance(entry, dict) else ""
+    return bool(path) and os.path.normpath(path) == os.path.normpath(_path(folder))
 
 
 def _plain(text: str) -> str:

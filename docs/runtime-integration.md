@@ -2080,7 +2080,9 @@ What Antigravity leaves open:
 - A first message sent right after Antigravity starts can run before the hooks load (2860). That turn has no brief and no
   guard.
 - An agent file that sets `inheritCustomizations: false` makes an agent that runs without hooks, so the guard sees nothing it
-  does.
+  does. A call, a workflow or an `agy --agent` that starts one is held, by the name in the file, wherever Antigravity finds
+  such files (`antigravity.alone`). An agent of this kind that the person starts runs unguarded, and so does one whose name a
+  workflow puts together while it runs.
 - A workflow's script is a Python program, and the guard reads it as it reads one that a shell line starts. It finds a call
   to a server's tool there and the control of another app. A message that the program sends with its own code, through an
   HTTP library or a `curl` it starts, goes out unseen, as from a Python program in every harness. What the workflow's agents
@@ -2089,6 +2091,7 @@ What Antigravity leaves open:
   messaging site a press, a key or typed text is held. After a click that leads to another site it still goes by the page before.
 - Its sandbox hides `~/.synthesis` from the agent's shell. A skill that runs the `synthesis` command needs a rule that the
   person adds, such as `command(synthesis)`.
+- After a compaction in the middle of a turn, the model makes one call before the brief is back: no event comes between the two.
 - The transcript's format is not documented. Where a record does not read as expected, a compaction is not seen and the
   turn-end check has no reply to read.
 - The workers of a `/swarm` get none of the skills.
